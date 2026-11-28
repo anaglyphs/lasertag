@@ -1,0 +1,4 @@
+<!-- Spaces creates its subsystem providers by reflection, which code stripping can't see -->
+<linker>
+    <assembly fullname="Snapdragon.Spaces.Runtime" preserve="all"/>
+</linker>

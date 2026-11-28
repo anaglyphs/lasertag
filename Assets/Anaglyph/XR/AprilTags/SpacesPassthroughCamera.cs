@@ -1,0 +1,74 @@
+using UnityEngine.XR.ARFoundation;
+#if SNAPDRAGON_SPACES
+using System;
+using Qualcomm.Snapdragon.Spaces;
+using UnityEngine;
+using UnityEngine.InputSystem;
+#endif
+
+namespace Anaglyph.XR.AprilTags
+{
+	/// <summary>
+	/// Snapdragon Spaces camera frame access: AR Foundation's image, with the lens placed by the
+	/// camera pose Spaces reports for each frame. Spaces publishes that pose, in OpenXR app space,
+	/// only through its camera input device.
+	/// </summary>
+	public static class SpacesPassthroughCamera
+	{
+		public static bool IsActive(ARCameraManager cameraManager) =>
+#if SNAPDRAGON_SPACES
+			cameraManager != null && cameraManager.subsystem is CameraSubsystem;
+#else
+			false;
+#endif
+
+#if SNAPDRAGON_SPACES
+		private static string lastLoggedFailure;
+
+		private static bool Fail(string reason)
+		{
+			if (reason == lastLoggedFailure) return false;
+			lastLoggedFailure = reason;
+			Debug.LogWarning($"[{nameof(SpacesPassthroughCamera)}] no frame: {reason}");
+			return false;
+		}
+#endif
+
+		public static bool TryAcquireFrame(ARCameraManager cameraManager, out PassthroughFrame frame)
+		{
+			frame = default;
+#if SNAPDRAGON_SPACES
+			if (!IsActive(cameraManager)) return Fail($"camera subsystem is {cameraManager?.subsystem?.GetType().FullName ?? "null"}");
+			if (HeadPoseAtTimeFeature.Instance == null) return Fail("HeadPoseAtTimeFeature not running");
+
+			CameraAccessInputDevice cameraPoseDevice = InputSystem.GetDevice<CameraAccessInputDevice>();
+			if (cameraPoseDevice == null) return Fail("no CameraAccessInputDevice");
+
+			Quaternion lensRotationInAppSpace = cameraPoseDevice.ColorCameraRotation.ReadValue();
+			if (Quaternion.Dot(lensRotationInAppSpace, lensRotationInAppSpace) < 0.5f) return Fail("camera pose device has no rotation yet");
+			Vector3 lensPositionInAppSpace = cameraPoseDevice.ColorCameraPosition.ReadValue();
+
+			if (!cameraManager.TryGetIntrinsics(out frame.intrinsics)) return Fail("no intrinsics");
+			if (!cameraManager.TryAcquireLatestCpuImage(out frame.image)) return Fail("no CPU image");
+
+			frame.timestampNs = (long)Math.Round(frame.image.timestamp * 1e9);
+			if (!HeadPoseAtTimeFeature.Instance.TryLocateViewPose(frame.timestampNs, out Pose headInAppSpace))
+			{
+				frame.image.Dispose();
+				frame.image = default;
+				return Fail($"no head pose at frame time {frame.timestampNs}");
+			}
+
+			Quaternion headInverse = Quaternion.Inverse(headInAppSpace.rotation);
+			frame.lensInHead = new Pose(
+				headInverse * (lensPositionInAppSpace - headInAppSpace.position),
+				headInverse * lensRotationInAppSpace);
+			frame.lensPosition = LensPosition.Unknown;
+			lastLoggedFailure = null;
+			return true;
+#else
+			return false;
+#endif
+		}
+	}
+}

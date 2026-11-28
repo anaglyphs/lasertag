@@ -37,7 +37,7 @@ namespace Anaglyph.LaserTag
 			bool handheld = Anaglyph.XR.HandheldAR.IsActive;
 			bool usingXR = XRSettings.enabled || simulateXR || handheld;
 			if (!usingXR && Application.isMobilePlatform)
-				Debug.LogError("[ModeSpawner] no XR runtime started on this phone: ARKit or ARCore is missing from XR Plug-in Management for this platform");
+				Debug.LogError("[ModeSpawner] no XR runtime started on this device: see the XR loader errors above (on phones, ARKit or ARCore may be missing from XR Plug-in Management)");
 			GameObject g = Instantiate(usingXR ? xrModePrefab : desktopOperatorModePrefab);
 
 			if (handheld)

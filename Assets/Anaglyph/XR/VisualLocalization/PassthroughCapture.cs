@@ -124,7 +124,7 @@ namespace Anaglyph.XR.VisualLocalization
 					intrinsics = frame.intrinsics;
 					timestampNs = frame.timestampNs;
 					lens = frame.lensPosition;
-					if (frame.lensInHead.HasValue && !lookedForLens)
+					if (frame.lensInHead.HasValue)
 					{
 						lookedForLens = true;
 						lensPose = frame.lensInHead.Value;

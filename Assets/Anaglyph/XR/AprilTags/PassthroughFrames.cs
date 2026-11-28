@@ -20,8 +20,8 @@ namespace Anaglyph.XR.AprilTags
 	}
 
 	/// <summary>
-	/// Picks the passthrough camera source: Meta's camera API where its subsystem runs, Android's
-	/// Camera2 on other headsets. False from <see cref="TryAcquire"/> leaves the caller to AR
+	/// Picks the passthrough camera source: Meta's or Snapdragon Spaces' camera API where its subsystem
+	/// runs, Android's Camera2 on other headsets. False from <see cref="TryAcquire"/> leaves the caller to AR
 	/// Foundation's generic image, as on phones.
 	/// </summary>
 	public static class PassthroughFrames
@@ -40,14 +40,30 @@ namespace Anaglyph.XR.AprilTags
 		}
 
 		public static bool UsesCamera2(ARCameraManager cameraManager) =>
-			Camera2PassthroughCamera.CanRun && (ForceCamera2 || !MetaPassthroughCamera.IsActive(cameraManager));
+			Camera2PassthroughCamera.CanRun && (ForceCamera2 ||
+			!MetaPassthroughCamera.IsActive(cameraManager) && !SpacesPassthroughCamera.IsActive(cameraManager));
 
 		/// <summary>No generic AR Foundation image either: Camera2 is being tested in its place.</summary>
 		public static bool GenericImageAllowed => !ForceCamera2;
 
+		private static string loggedSource;
+
+		private static void LogSourceOnChange(string source, ARCameraManager cameraManager)
+		{
+			if (source == loggedSource) return;
+			loggedSource = source;
+			Debug.Log($"[{nameof(PassthroughFrames)}] source {source}, camera subsystem {cameraManager?.subsystem?.GetType().FullName ?? "null"}");
+		}
+
 		public static bool TryAcquire(ARCameraManager cameraManager, out PassthroughFrame frame)
 		{
-			if (UsesCamera2(cameraManager)) return Camera2PassthroughCamera.TryAcquireFrame(out frame);
+			if (UsesCamera2(cameraManager))
+			{
+				LogSourceOnChange("Camera2", cameraManager);
+				return Camera2PassthroughCamera.TryAcquireFrame(out frame);
+			}
+			LogSourceOnChange(SpacesPassthroughCamera.IsActive(cameraManager) ? "Spaces" : "Meta", cameraManager);
+			if (SpacesPassthroughCamera.IsActive(cameraManager)) return SpacesPassthroughCamera.TryAcquireFrame(cameraManager, out frame);
 			return MetaPassthroughCamera.TryAcquireFrame(cameraManager, out frame);
 		}
 	}
