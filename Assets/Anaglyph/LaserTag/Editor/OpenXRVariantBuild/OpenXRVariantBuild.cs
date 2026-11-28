@@ -158,6 +158,23 @@ namespace Anaglyph.LaserTag.Editor
 					plugin.SetIncludeInBuildDelegate(included ? null : _ => false);
 		}
 
+		/// <summary>
+		/// Leaves out Meta's development-build OpenXR layers (MetaXROperator), which Meta's own build step adds
+		/// and which break hand tracking on other runtimes. Runs after Meta's step.
+		/// </summary>
+		private class ExcludeMetaDevelopmentLayers : IPreprocessBuildWithReport
+		{
+			public int callbackOrder => 100000;
+
+			public void OnPreprocessBuild(BuildReport report)
+			{
+				if (ProfileInProgress == null) return;
+				foreach (PluginImporter plugin in PluginImporter.GetAllImporters())
+					if (Path.GetFileName(plugin.assetPath).StartsWith("XrApiLayer_METAX_", StringComparison.Ordinal))
+						plugin.SetIncludeInBuildDelegate(_ => false);
+			}
+		}
+
 		// a copy of the Release profile, under its own name and app id, signed with the debug key
 		public static BuildProfile EnsureProfile(Variant variant)
 		{

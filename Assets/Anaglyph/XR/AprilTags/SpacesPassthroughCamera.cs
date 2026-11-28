@@ -24,6 +24,7 @@ namespace Anaglyph.XR.AprilTags
 
 #if SNAPDRAGON_SPACES
 		private static string lastLoggedFailure;
+		private static float nextPoseLog;
 
 		private static bool Fail(string reason)
 		{
@@ -57,6 +58,15 @@ namespace Anaglyph.XR.AprilTags
 				frame.image.Dispose();
 				frame.image = default;
 				return Fail($"no head pose at frame time {frame.timestampNs}");
+			}
+
+			if (Debug.isDebugBuild && Time.unscaledTime >= nextPoseLog)
+			{
+				nextPoseLog = Time.unscaledTime + 2;
+				Transform liveHead = Camera.main != null ? Camera.main.transform : null;
+				Debug.Log($"[{nameof(SpacesPassthroughCamera)}] frame t={frame.timestampNs} now={HeadPoseHistory.MonotonicNs()} " +
+				          $"head at frame {headInAppSpace.position:F3} live head {(liveHead ? liveHead.localPosition.ToString("F3") : "none")} " +
+				          $"lens in app {lensPositionInAppSpace:F3}");
 			}
 
 			Quaternion headInverse = Quaternion.Inverse(headInAppSpace.rotation);

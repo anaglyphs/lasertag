@@ -340,7 +340,7 @@ namespace Anaglyph.XR
 
 		private const int CLOCK_MONOTONIC = 1;
 
-		private static long MonotonicNs()
+		public static long MonotonicNs()
 		{
 			clock_gettime(CLOCK_MONOTONIC, out Timespec ts);
 			return ts.tvSec * 1_000_000_000L + ts.tvNsec;
@@ -349,7 +349,7 @@ namespace Anaglyph.XR
 		// Editor / non-Android fallback. AR frame timestamps in the simulator
 		// won't line up with this, but AprilTag detection isn't functional there
 		// anyway (BGRA path throws), so it doesn't matter in practice.
-		private static long MonotonicNs() =>
+		public static long MonotonicNs() =>
 			(long)(Time.timeAsDouble * 1e9);
 #endif
 	}
