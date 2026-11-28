@@ -17,8 +17,8 @@ Rules marked **Hard rule** are never broken.
 - A part of a reusable system gets its own assembly when it brings a dependency the rest should not require (`SharedSpaces` holds the part of `XR` that needs `Netcode`). Deleting that assembly must leave the rest compiling.
 - Configuration reaches reusable code through serialized fields in the scene or setup calls from the game assembly.
 - Reusable code never exposes a delegate for the game to fill in as a back-door dependency (`public Func<bool> TrackingReady`). Two replacements:
-  - The game pushes state in (`provider.TrackingReady = true`). A game class subscribes to the source's change event and pushes again from its handler.
-  - The game implements an interface, when the answer must be current at call time.
+    - The game pushes state in (`provider.TrackingReady = true`). A game class subscribes to the source's change event and pushes again from its handler.
+    - The game implements an interface, when the answer must be current at call time.
 - Prefer composition over inheritance. An abstract `MonoBehaviour` base class is a last resort: raise it before writing one.
 - A class may mix responsibilities while nothing else depends on it. Split it when a second consumer appears or part of it is wanted elsewhere.
 - Large classes and functions are fine if everything inside is necessary.
@@ -101,9 +101,9 @@ private void HandleRespawn() { }
 - A static event raised by instances of a multi-instance class passes the instance as its first argument. Singletons do not.
 - Do not poll. Never check a value every frame or in a loop to detect that it changed: raise an event where it changes.
 - Three exceptions:
-  - Reading a value that changes constantly, such as a moving object's pose.
-  - Deferring work to a specific point in the frame, such as a flag set in an input callback and consumed in `Update`.
-  - Waiting for a job that outlasts a frame.
+    - Reading a value that changes constantly, such as a moving object's pose.
+    - Deferring work to a specific point in the frame, such as a flag set in an input callback and consumed in `Update`.
+    - Waiting for a job that outlasts a frame.
 
 ## Burst jobs
 
@@ -114,9 +114,9 @@ private void HandleRespawn() { }
 
 - A broken setup fails loudly. A required serialized field, `GetComponent` result or singleton that is null must throw: no null check, `try`/`catch` or fallback around it.
 - Everything else is handled as ordinary logic:
-  - A reference that can legitimately be gone during play, such as a despawned player.
-  - Outside input: files, network, permissions and device state.
-  - Cancellation of an `Awaitable`.
+    - A reference that can legitimately be gone during play, such as a despawned player.
+    - Outside input: files, network, permissions and device state.
+    - Cancellation of an `Awaitable`.
 
 ## Networking
 
@@ -148,9 +148,9 @@ Stop and ask before adding any of these:
 - Group related fields, events and methods together.
 - Members are `private` until something needs them.
 - Exposing state:
-  - Read from outside, set in code: `public float Health { get; private set; }`.
-  - Read from outside, set in the inspector: `[SerializeField] private WeaponVisual visual;` with `public WeaponVisual Visual => visual;`.
-  - Written from outside: a public field.
+    - Read from outside, set in code: `public float Health { get; private set; }`.
+    - Read from outside, set in the inspector: `[SerializeField] private WeaponVisual visual;` with `public WeaponVisual Visual => visual;`.
+    - Written from outside: a public field.
 - Use structs for small, plain data. Use a class when the data is large, mutated in place or shared.
 - Extension methods are only for types this project does not control. They live in a static helper class in the narrowest namespace that covers their callers. An extension used by one class may sit in that class's file.
 

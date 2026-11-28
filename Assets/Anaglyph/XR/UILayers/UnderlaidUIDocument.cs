@@ -271,7 +271,6 @@ namespace Anaglyph.XR.UILayers
 			mirrorCamera.clearFlags = CameraClearFlags.SolidColor;
 			mirrorCamera.backgroundColor = Color.clear;
 			mirrorCamera.targetTexture = layerTexture;
-			mirrorCamera.stereoTargetEye = StereoTargetEyeMask.None;
 			mirrorCamera.allowHDR = false;
 			mirrorCamera.allowMSAA = false;
 			mirrorCamera.useOcclusionCulling = false;
@@ -280,6 +279,7 @@ namespace Anaglyph.XR.UILayers
 
 			var urpCamera = mirrorCamera.GetUniversalAdditionalCameraData();
 			urpCamera.SetRenderer(mirrorCameraRendererIndex);
+			urpCamera.allowXRRendering = false;
 			urpCamera.renderPostProcessing = false;
 			urpCamera.antialiasing = AntialiasingMode.None;
 			urpCamera.requiresDepthTexture = false;

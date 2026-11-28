@@ -1,6 +1,10 @@
 {
 	"file_scan_exclusions": [
-		"**/.*",
+		"**/.git",
+		"**/.DS_Store",
+		".idea",
+		".utmp",
+		".pi",
 		"**/*~",
 		"*.csproj",
 		"*.sln",
@@ -56,6 +60,10 @@
 		"logs",
 		"Logs"
 	],
+	"file_types": {
+		"CSS": ["uss"],
+		"XML": ["uxml"]
+	},
 	"languages": {
 		"CSharp": {
 			"hard_tabs": true,

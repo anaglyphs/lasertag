@@ -125,7 +125,7 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 
 		private MapObject currentSpawnObject;
 		private GameObject previewObject;
-		private float spawnRotation;
+		private float spawnTurnFromFacingUser;
 
 		private MapObject grabbedObject;
 		private Vector3 grabOffset;
@@ -226,9 +226,11 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 			if (spawnObject != null) previewObject = InstantiateObjectAsPreview(spawnObject);
 		}
 
-		private Quaternion GetSpawnRotation()
+		private Quaternion GetSpawnRotation(Vector3 spawnPosition)
 		{
-			return Quaternion.Euler(0, spawnRotation, 0);
+			Vector3 towardUser = Vector3.ProjectOnPlane(spawnPosition - transform.position, Vector3.up);
+			float yawFacingUser = towardUser.sqrMagnitude > 1e-6f ? Quaternion.LookRotation(towardUser).eulerAngles.y : 0;
+			return Quaternion.Euler(0, yawFacingUser + spawnTurnFromFacingUser, 0);
 		}
 
 		// ------- map objects -------------------------------------
@@ -254,7 +256,7 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 			if (!Raycast(out RaycastHit hit) || IsMapObject(hit))
 				return false;
 
-			return SpawnMapObject(currentSpawnObject, hit.point, GetSpawnRotation());
+			return SpawnMapObject(currentSpawnObject, hit.point, GetSpawnRotation(hit.point));
 		}
 
 		public bool TryGrab()
@@ -334,9 +336,9 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 		private bool CanActOnTag()
 		{
 			return CurrentMode == Mode.Tags &&
-			       this == DominantHand &&
-			       !handSubject.Current.InputBlocked &&
-			       SpaceManager.Instance != null;
+				   this == DominantHand &&
+				   !handSubject.Current.InputBlocked &&
+				   SpaceManager.Instance != null;
 		}
 
 		public bool TryRegisterTag()
@@ -357,7 +359,7 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 		public bool TryUnregisterTag()
 		{
 			return CanActOnTag() && TryGetAimedTag(out TagPose tag) &&
-			       SpaceManager.Instance.Alignment.UnregisterTag(tag.ID);
+				   SpaceManager.Instance.Alignment.UnregisterTag(tag.ID);
 		}
 
 		private void ReleaseTagHighlight()
@@ -507,10 +509,10 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 			}
 			else if (previewObject != null)
 			{
-				spawnRotation += rotationDelta * Time.deltaTime * rotationSpeed;
+				spawnTurnFromFacingUser += rotationDelta * Time.deltaTime * rotationSpeed;
 
 				previewObject.transform.position = hit.point;
-				previewObject.transform.rotation = GetSpawnRotation();
+				previewObject.transform.rotation = GetSpawnRotation(hit.point);
 				previewObject.SetActive(didHit && !IsMapObject(hit) && CheckCanPlace());
 			}
 
@@ -527,7 +529,7 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 
 			float degrees = -sidewaysPixels / (Screen.width * ScreenWidthsPerFullTurn) * 360f;
 			if (grabbedObject != null) grabRotation += degrees;
-			else spawnRotation += degrees;
+			else spawnTurnFromFacingUser += degrees;
 		}
 
 		private bool FingerHasSwiped => fingerTravelPixels > TapTravelInches * (Screen.dpi > 0 ? Screen.dpi : 160);

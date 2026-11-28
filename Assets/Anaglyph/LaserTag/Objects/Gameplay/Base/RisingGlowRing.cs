@@ -19,7 +19,7 @@ namespace Anaglyph.LaserTag.Objects.Gameplay.Base
 		private new Renderer renderer;
 		private MaterialPropertyBlock propertyBlock;
 
-		private void Awake()
+		private void OnEnable()
 		{
 			renderer = GetComponent<Renderer>();
 			propertyBlock = new MaterialPropertyBlock();
