@@ -17,13 +17,13 @@ namespace Anaglyph.LaserTag.Objects.Gameplay.Base
 		[SerializeField] private MeshRenderer meshRenderer;
 		[SerializeField] private Collider volume;
 		[SerializeField] private RisingGlowRing[] glowRings;
-		[SerializeField] private Transform weaponRack;
+		[SerializeField] private Transform[] weaponRackParts;
 		[SerializeField, Min(0)] private float weaponRackSecondsIntoRound = 20;
 		[SerializeField, Min(0.01f)] private float loweredMeshHeight = 0.5f;
 		[SerializeField, Min(0.01f)] private float transitionSeconds = 1f;
 
 		private float raisedMeshHeight;
-		private Vector3 raisedWeaponRackPosition;
+		private Vector3[] raisedWeaponRackPositions;
 		private float weaponRackSinkDepth;
 		private float meshLoweredFraction;
 		private float weaponRackSunkFraction;
@@ -50,7 +50,7 @@ namespace Anaglyph.LaserTag.Objects.Gameplay.Base
 			AllBases.Add(this);
 
 			raisedMeshHeight = meshRenderer.transform.localScale.y;
-			raisedWeaponRackPosition = weaponRack.localPosition;
+			raisedWeaponRackPositions = System.Array.ConvertAll(weaponRackParts, part => part.localPosition);
 		}
 
 		private void Update()
@@ -85,19 +85,23 @@ namespace Anaglyph.LaserTag.Objects.Gameplay.Base
 		private void AnimateWeaponRack(bool sunk)
 		{
 			if (sunk && weaponRackSunkFraction == 0)
-				weaponRackSinkDepth = MeasureHeightAboveBase(weaponRack);
+				weaponRackSinkDepth = MeasureHeightAboveBase(weaponRackParts);
 
 			float step = Time.deltaTime / transitionSeconds;
 			weaponRackSunkFraction = Mathf.MoveTowards(weaponRackSunkFraction, sunk ? 1 : 0, step);
 			float eased = weaponRackSunkFraction * weaponRackSunkFraction;
 
-			weaponRack.localPosition = raisedWeaponRackPosition + Vector3.down * (weaponRackSinkDepth * eased);
-			weaponRack.gameObject.SetActive(weaponRackSunkFraction < 1);
+			for (int i = 0; i < weaponRackParts.Length; i++)
+			{
+				weaponRackParts[i].localPosition = raisedWeaponRackPositions[i] + Vector3.down * (weaponRackSinkDepth * eased);
+				weaponRackParts[i].gameObject.SetActive(weaponRackSunkFraction < 1);
+			}
 		}
 
-		private float MeasureHeightAboveBase(Transform root)
+		private float MeasureHeightAboveBase(Transform[] roots)
 		{
 			float top = transform.position.y;
+			foreach (Transform root in roots)
 			foreach (Renderer childRenderer in root.GetComponentsInChildren<Renderer>())
 				top = Mathf.Max(top, childRenderer.bounds.max.y);
 
