@@ -41,6 +41,8 @@ namespace Anaglyph.LaserTag.Interface
 
 		public MatchSettings Settings => matchSettings;
 		public Button StartButton { get; }
+		/// <summary>Opens map setup, where a menu has one; a menu without hides it.</summary>
+		public Button SetupMapButton { get; }
 
 		public MatchSettingsBinder(VisualElement root)
 		{
@@ -53,6 +55,7 @@ namespace Anaglyph.LaserTag.Interface
 			respawnField = Require<DetentField>(root, "respawn-field");
 			spawnZombiesToggle = Require<Toggle>(root, "spawn-zombies-toggle");
 			StartButton = Require<Button>(root, "start-button");
+			SetupMapButton = Require<Button>(root, "setup-map-button");
 
 			roundTimeField.SetSegments(MinutesAddedByEachChoice());
 			roundTimeField.FormatValue = choice => $"{(int)RoundMinuteChoices[ClampChoice(choice, RoundMinuteChoices.Length)]}:00";

@@ -28,8 +28,7 @@ namespace Anaglyph.LaserTag.Tests
 			controller = root.GetComponent<MainMenuController>();
 			gate = root.GetComponentInChildren<GateMenu>(true);
 			gatePanel = gate.GetComponent<UIToolkitPanelXRSetup>();
-			panels = ((Transform[])Get(controller, "panels"))
-				.Select(t => t.GetComponent<UIToolkitPanelXRSetup>()).ToArray();
+			panels = new[] { controller.ConnectionPanel, controller.GamePanel, controller.SettingsPanel };
 			previousConfiguration = HeadsetConfiguration.Instance;
 			HeadsetConfiguration configuration = root.GetComponent<HeadsetConfiguration>();
 			Set(configuration, "requireMenuPassword", true);
@@ -37,7 +36,8 @@ namespace Anaglyph.LaserTag.Tests
 			typeof(HeadsetConfiguration).GetProperty("Instance")?.SetValue(null, configuration);
 			Set(controller, "gateMenu", gate);
 			Set(controller, "gatePanel", gatePanel);
-			Set(controller, "menuPanels", panels);
+			Set(controller, "inSession", true);
+			Set(controller, "gamePanelPresence", 1f);
 			Set(controller, "sessionDiscoveryController", root.GetComponent<SessionDiscoveryController>());
 			Set(controller, "initializedVisibility", true);
 			Set(controller, "lastAccess", GateMenu.AccessState.Granted);
@@ -107,16 +107,16 @@ namespace Anaglyph.LaserTag.Tests
 		[Test]
 		public void GamePanelIsShownOnlyInASessionAndTheOthersCloseTheGap()
 		{
-			Call(controller, "FindSessionPanel");
-			int game = Array.FindIndex(panels, p => p.GetComponent<GameMenu>() != null);
-			Assert.That(game, Is.EqualTo(1));
+			const int game = 1;
+			Set(controller, "inSession", false);
+			Set(controller, "gamePanelPresence", 0f);
 			Set(controller, "transitionProgress", 1f);
 			Call(controller, "SetVisibility", true, false);
 			Call(controller, "ApplyPanelLayout");
 			AssertPanel(panels[game], false, false);
 			AssertPanel(panels[0], true, true);
 			AssertPanel(panels[2], true, true);
-			Assert.That(controller.IsPanelAvailable(game), Is.False);
+			Assert.That(controller.IsPanelAvailable(controller.GamePanel), Is.False);
 			float gapWithoutGame = panels[2].transform.localPosition.x - panels[0].transform.localPosition.x;
 			Assert.That(panels[0].transform.localPosition.x, Is.EqualTo(-panels[2].transform.localPosition.x).Within(1e-4f),
 				"Out of a session the center is between the two panels.");
@@ -128,7 +128,7 @@ namespace Anaglyph.LaserTag.Tests
 			Call(gate, "RefreshAccess", false);
 			Call(controller, "SetVisibility", true, false);
 			AssertPanel(panels[game], true, true);
-			Set(controller, "sessionPanelPresence", 1f);
+			Set(controller, "gamePanelPresence", 1f);
 			Call(controller, "ApplyPanelLayout");
 			Assert.That(panels[game].transform.localPosition.x, Is.EqualTo(0).Within(1e-4f));
 			Assert.That(panels[2].transform.localPosition.x - panels[0].transform.localPosition.x, Is.GreaterThan(gapWithoutGame * 1.5f));
@@ -136,22 +136,71 @@ namespace Anaglyph.LaserTag.Tests
 
 			Call(controller, "OnNetworkStateChanged", NetcodeState.Disconnected);
 			AssertPanel(panels[game], false, true);
-			Set(controller, "sessionPanelPresence", 0f);
+			Set(controller, "gamePanelPresence", 0f);
 			Call(controller, "ApplyPanelVisibility");
 			AssertPanel(panels[game], false, false);
 		}
 
 		[Test]
+		public void GamePanelOnTheHandSendsTheOtherPanelsAwayUntilItReturns()
+		{
+			const int game = 1;
+			Set(controller, "inSession", true);
+			Set(controller, "gamePanelPresence", 1f);
+			Set(controller, "transitionProgress", 1f);
+			Call(controller, "SetVisibility", true, false);
+			int changes = 0;
+			controller.GamePanelOnHandChanged += () => changes++;
+
+			controller.SetGamePanelOnHand(true);
+			Assert.That(controller.GamePanelOnHand, Is.True);
+			Assert.That(changes, Is.EqualTo(1));
+			AssertPanel(panels[game], true, true);
+			AssertPanel(panels[0], false, true);
+			AssertPanel(panels[2], false, true);
+			Set(controller, "gamePanelOnHandProgress", 0.5f);
+			Set(controller, "otherPanelsAwayProgress", 1f);
+			Call(controller, "ApplyPanelVisibility");
+			AssertPanel(panels[game], true, true);
+			// the other panels are gone before the game panel's jump ends
+			AssertPanel(panels[0], false, false);
+			AssertPanel(panels[2], false, false);
+
+			controller.SetGamePanelOnHand(false);
+			Assert.That(changes, Is.EqualTo(2));
+			AssertPanel(panels[0], true, true);
+			AssertPanel(panels[2], true, true);
+		}
+
+		[Test]
+		public void ClosingImmediatelyFromTheHandSkipsBothAnimations()
+		{
+			Set(controller, "inSession", true);
+			Set(controller, "gamePanelPresence", 1f);
+			Set(controller, "transitionProgress", 1f);
+			Call(controller, "SetVisibility", true, false);
+			controller.SetGamePanelOnHand(true);
+			Set(controller, "gamePanelOnHandProgress", 1f);
+			Set(controller, "otherPanelsAwayProgress", 1f);
+
+			controller.CloseImmediately();
+			Assert.That(controller.IsVisible, Is.False);
+			Assert.That(controller.IsClosing, Is.False);
+			Assert.That(controller.GamePanelOnHand, Is.False);
+			Assert.That(Get(controller, "gamePanelOnHandProgress"), Is.EqualTo(0f));
+			Assert.That(Get(controller, "otherPanelsAwayProgress"), Is.EqualTo(0f));
+			foreach (var panel in panels) AssertPanel(panel, false, false);
+		}
+
+		[Test]
 		public void PhoneLeavesTheGamePanelWhenTheSessionEnds()
 		{
-			Call(controller, "FindSessionPanel");
-			Call(controller, "OnNetworkStateChanged", NetcodeState.Connected);
-			controller.ShowOnScreen(1);
-			Assert.That(controller.ScreenPanel, Is.EqualTo(1));
+			controller.ShowOnScreen(controller.GamePanel);
+			Assert.That(controller.ScreenPanel, Is.SameAs(controller.GamePanel));
 			Call(controller, "OnNetworkStateChanged", NetcodeState.Disconnected);
-			Assert.That(controller.ScreenPanel, Is.EqualTo(0));
-			controller.ScreenPanel = 1;
-			Assert.That(controller.ScreenPanel, Is.EqualTo(0), "The game panel is not available out of a session.");
+			Assert.That(controller.ScreenPanel, Is.SameAs(controller.ConnectionPanel));
+			controller.ScreenPanel = controller.GamePanel;
+			Assert.That(controller.ScreenPanel, Is.SameAs(controller.ConnectionPanel), "The game panel is not available out of a session.");
 		}
 
 		[Test]

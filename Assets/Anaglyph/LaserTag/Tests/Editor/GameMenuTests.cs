@@ -29,6 +29,7 @@ namespace Anaglyph.LaserTag.Tests
 		private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
 		private GameObject owner;
 		private GameMenu menu;
+		private MapEditor.MapObjectDatabase objects;
 		private MenuPresentationTestWindow window;
 		private VisualElement root;
 		private NavView maps, match;
@@ -66,7 +67,21 @@ namespace Anaglyph.LaserTag.Tests
 			owner.SetActive(false);
 			owner.AddComponent<MapManagerUI>();
 			menu = owner.AddComponent<GameMenu>();
+			objects = AssetDatabase.LoadAssetAtPath<MapEditor.MapObjectDatabase>("Assets/Anaglyph/LaserTag/Objects/Map Object Databse.asset");
+			var serializedMenu = new SerializedObject(menu);
+			serializedMenu.FindProperty("objectDatabase").objectReferenceValue = objects;
+			serializedMenu.ApplyModifiedPropertiesWithoutUndo();
 			Bind();
+		}
+
+		private bool StartOffered => root.Q<Button>("start-button").style.display.value == DisplayStyle.Flex;
+		private Button Entry(string prefabId) => match.Q<Button>("match-object-" + prefabId);
+		private MapEditor.MapObject Prefab(Func<MapEditor.MapObject, bool> matches)
+		{
+			foreach (var category in objects.Categories)
+				foreach (var entry in category.Objects)
+					if (entry.Prefab != null && entry.OfferedInPalette(false) && matches(entry.Prefab)) return entry.Prefab;
+			return null;
 		}
 
 		private void Bind()
@@ -177,85 +192,94 @@ namespace Anaglyph.LaserTag.Tests
 		}
 
 		[UnityTest]
-		public IEnumerator NextOpensObjectPlacementAndStartWaitsForBothBases()
+		public IEnumerator SetupMapIsAlwaysOfferedAndStartOnlyOnceTheMapIsReady()
 		{
-			var next = root.Q<Button>("start-button");
-			var start = root.Q<Button>("start-match-button");
-			var score = root.Q<DetentField>("score-target-field");
-			score.value = 17;
-			Assert.That(next.text, Is.EqualTo("Next"));
-
+			var setup = root.Q<Button>("setup-map-button");
+			var startOnHand = root.Q<Button>("start-match-button");
+			Call("RefreshMatchObjects");
 			yield return Layout();
-			Press(next);
+			Assert.That(setup.text, Is.EqualTo("Set up map"));
+			Assert.That(setup.resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex));
+			Assert.That(StartOffered, Is.False);
+
+			Press(setup);
 			Assert.That(match.CurrentPage.name, Is.EqualTo(MatchObjectsBinder.PageName));
 			Assert.That(MapEditor.MapEditor.IsActive, Is.True);
-			Assert.That(Shown("missing-bases-warning"), Is.True);
-			Assert.That(Shown("missing-flags-warning"), Is.False);
-			Assert.That(Shown("place-objects-button"), Is.False);
-			Assert.That(start.enabledSelf, Is.False);
+			Assert.That(match.Query<Button>(className: MatchObjectsBinder.EntryUssClassName).ToList().Count, Is.EqualTo(4));
+			var redBase = Prefab(p => p.GetComponent<TeamBase>() != null);
+			Assert.That(Entry(redBase.PrefabId).ClassListContains(MatchObjectsBinder.NeededUssClassName), Is.True);
+			Assert.That(startOnHand.enabledSelf, Is.False);
 
 			AddBase(Teams.Red);
 			Call("RefreshMatchObjects");
-			Assert.That(Shown("missing-bases-warning"), Is.True);
+			Assert.That(startOnHand.enabledSelf, Is.False);
 			AddBase(Teams.Blue);
 			Call("RefreshMatchObjects");
-			Assert.That(Shown("missing-bases-warning"), Is.False);
-			Assert.That(start.enabledSelf, Is.True);
-			yield return Layout();
-			Press(start);
-			Assert.That(match.CurrentPage.name, Is.EqualTo("match-page"));
+			Assert.That(startOnHand.enabledSelf, Is.True);
+			Assert.That(Entry(redBase.PrefabId).ClassListContains(MatchObjectsBinder.NeededUssClassName), Is.False);
+
+			match.GoBack();
 			Assert.That(MapEditor.MapEditor.IsActive, Is.False);
-			Assert.That(score.value, Is.EqualTo(17));
+			Assert.That(StartOffered, Is.True, "A map that is set up starts from the match page.");
 		}
 
 		[Test]
-		public void FlagCapturePointsWaitUntilAFlagIsPlaced()
+		public void SetupStartsWithTheRedBaseArmedAndPressingAnEntryArmsItsObject()
+		{
+			Call("ShowMatchObjects");
+			var armedFirst = MapEditor.Tools.MapEditorTool.SelectedObject;
+			Assert.That(MapEditor.Tools.MapEditorTool.CurrentMode, Is.EqualTo(MapEditor.Tools.MapEditorTool.Mode.Place));
+			Assert.That(armedFirst.GetComponent<TeamBase>(), Is.Not.Null);
+			Assert.That(armedFirst.GetComponentInChildren<TeamOwner>(true).Team, Is.EqualTo(Teams.Red));
+			Call("RefreshMatchObjects");
+			Assert.That(Entry(armedFirst.PrefabId).ClassListContains(MatchObjectsBinder.ArmedUssClassName), Is.True);
+
+			var flag = Prefab(p => p.GetComponent<TeamFlag>() != null);
+			Call("ArmObjectForPlacing", flag);
+			Assert.That(match.CurrentPage.name, Is.EqualTo(MatchObjectsBinder.PageName));
+			Assert.That(MapEditor.MapEditor.IsActive, Is.True);
+			Assert.That(MapEditor.Tools.MapEditorTool.CurrentMode, Is.EqualTo(MapEditor.Tools.MapEditorTool.Mode.Place));
+			Assert.That(MapEditor.Tools.MapEditorTool.SelectedObject, Is.SameAs(flag));
+			Assert.That(Entry(flag.PrefabId).ClassListContains(MatchObjectsBinder.ArmedUssClassName), Is.True);
+			Assert.That(Entry(armedFirst.PrefabId).ClassListContains(MatchObjectsBinder.ArmedUssClassName), Is.False);
+			Call("ArmObjectForPlacing", flag);
+			Assert.That(MapEditor.Tools.MapEditorTool.SelectedObject, Is.SameAs(flag), "An armed entry stays armed when pressed again.");
+		}
+
+		[Test]
+		public void FlagCapturePointsNeedBothTeamFlagsInEveryRespawnMode()
 		{
 			AddBase(Teams.Red);
 			AddBase(Teams.Blue);
 			var points = root.Q<DetentField>("points-field");
-			var start = root.Q<Button>("start-match-button");
+			var respawn = root.Q<DetentField>("respawn-field");
+			var flag = Prefab(p => p.GetComponent<TeamFlag>() != null);
 
 			points.value = 0;
-			Call("ShowMatchObjects");
-			Assert.That(start.enabledSelf, Is.True, "Kills need no flag.");
+			Call("RefreshMatchObjects");
+			Assert.That(StartOffered, Is.True, "Kills need no flag.");
 
 			points.value = 1;
-			Call("RefreshMatchObjects");
-			Assert.That(Shown("missing-bases-warning"), Is.False);
-			Assert.That(Shown("missing-flags-warning"), Is.True);
-			Assert.That(start.enabledSelf, Is.False);
-
 			AddFlag(Teams.Red);
-			Assert.That(MapRequirements.HasAnyFlag, Is.True);
-			Call("RefreshMatchObjects");
-			Assert.That(start.enabledSelf, Is.True);
-		}
+			for (int respawnChoice = 0; respawnChoice < 2; respawnChoice++)
+			{
+				respawn.value = respawnChoice;
+				Call("RefreshMatchObjects");
+				Assert.That(StartOffered, Is.False, "One team's flag is not enough.");
+				Assert.That(Entry(flag.PrefabId).ClassListContains(MatchObjectsBinder.NeededUssClassName), Is.True);
+			}
 
-		[Test]
-		public void OneTeamsFlagStartsOnlyWithNextRoundRespawn()
-		{
-			const int nextRound = 0, atBase = 1;
-			AddBase(Teams.Red);
-			AddBase(Teams.Blue);
-			AddFlag(Teams.Red);
-			root.Q<DetentField>("points-field").value = 1;
-			var respawn = root.Q<DetentField>("respawn-field");
-			var start = root.Q<Button>("start-match-button");
-
-			respawn.value = atBase;
-			Call("ShowMatchObjects");
-			Assert.That(Shown("missing-flags-warning"), Is.False);
-			Assert.That(start.enabledSelf, Is.False);
-
-			respawn.value = nextRound;
-			Call("RefreshMatchObjects");
-			Assert.That(start.enabledSelf, Is.True);
-
-			respawn.value = atBase;
 			AddFlag(Teams.Blue);
+			for (int respawnChoice = 0; respawnChoice < 2; respawnChoice++)
+			{
+				respawn.value = respawnChoice;
+				Call("RefreshMatchObjects");
+				Assert.That(StartOffered, Is.True);
+			}
+
+			points.value = 0;
 			Call("RefreshMatchObjects");
-			Assert.That(start.enabledSelf, Is.True);
+			Assert.That(StartOffered, Is.True);
 		}
 
 		[Test]
@@ -279,15 +303,6 @@ namespace Anaglyph.LaserTag.Tests
 		}
 
 		[Test]
-		public void MissingBasesAndFlagsAreListedTogether()
-		{
-			root.Q<DetentField>("points-field").value = 1;
-			Call("ShowMatchObjects");
-			Assert.That(Shown("missing-bases-warning"), Is.True);
-			Assert.That(Shown("missing-flags-warning"), Is.True);
-		}
-
-		[Test]
 		public void RequirementsFollowTeamChangesAndExcludeInactiveBases()
 		{
 			var red = AddBase(Teams.Red);
@@ -305,18 +320,15 @@ namespace Anaglyph.LaserTag.Tests
 			Assert.That(MapRequirements.HasBothTeamBases, Is.True);
 		}
 
-		[UnityTest]
-		public IEnumerator ClosingTheEditorKeepsThePlacementPageAndPlaceObjectsReopensIt()
+		[Test]
+		public void ClosingTheEditorKeepsTheSetupPageAndAnEntryReopensIt()
 		{
 			Call("ShowMatchObjects");
 			Assert.That(MapEditor.MapEditor.IsActive, Is.True);
 			MapEditor.MapEditor.SetActive(false);
 			Assert.That(match.CurrentPage.name, Is.EqualTo(MatchObjectsBinder.PageName));
-			Assert.That(Shown("place-objects-button"), Is.True);
-			yield return Layout();
-			Press(root.Q<Button>("place-objects-button"));
+			Call("ArmObjectForPlacing", Prefab(p => p.GetComponent<TeamBase>() != null));
 			Assert.That(MapEditor.MapEditor.IsActive, Is.True);
-			Assert.That(Shown("place-objects-button"), Is.False);
 			match.GoBack();
 			Assert.That(match.CurrentPage.name, Is.EqualTo("match-page"));
 			Assert.That(MapEditor.MapEditor.IsActive, Is.False);
@@ -425,8 +437,7 @@ namespace Anaglyph.LaserTag.Tests
 			typeof(TeamBase).GetField("teamOwner", Private).SetValue(homeBase, teamOwner);
 			SetTeam(homeBase, team);
 			baseObject.SetActive(true);
-			if (!TeamBase.AllBases.Contains(homeBase))
-				typeof(TeamBase).GetMethod("Awake", Private).Invoke(homeBase, null);
+			if (!TeamBase.AllBases.Contains(homeBase)) TeamBase.AllBases.Add(homeBase);
 			return homeBase;
 		}
 

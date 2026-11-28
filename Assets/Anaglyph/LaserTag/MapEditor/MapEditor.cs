@@ -10,6 +10,17 @@ namespace Anaglyph.LaserTag.MapEditor
 		public static bool IsActive { get; private set; }
 		public static event Action<bool> ActiveChanged = delegate { };
 
+		/// <summary>Another interface offers the editor's tools: the hand palette stays away.</summary>
+		public static bool HandPaletteHidden { get; private set; }
+		public static event Action HandPaletteHiddenChanged = delegate { };
+
+		public static void SetHandPaletteHidden(bool hidden)
+		{
+			if (HandPaletteHidden == hidden) return;
+			HandPaletteHidden = hidden;
+			HandPaletteHiddenChanged.Invoke();
+		}
+
 		/// <summary>Someone asked the editor to show space alignment and its tag tools.</summary>
 		public static event Action TagRegistrationRequested = delegate { };
 
@@ -18,6 +29,8 @@ namespace Anaglyph.LaserTag.MapEditor
 		{
 			ActiveChanged = delegate { };
 			TagRegistrationRequested = delegate { };
+			HandPaletteHiddenChanged = delegate { };
+			HandPaletteHidden = false;
 			SetActive(false);
 		}
 

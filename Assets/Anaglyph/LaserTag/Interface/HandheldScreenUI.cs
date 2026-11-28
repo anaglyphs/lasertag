@@ -65,7 +65,11 @@ namespace Anaglyph.LaserTag.Interface
 		private CameraModeScreen cameraScreen;
 		private HandheldWeaponPicker weaponPicker;
 		private readonly System.Collections.Generic.List<VisualElement> scoreRoots = new();
+		private UIToolkitPanelXRSetup[] panels;
 		private UIDocument[] menuDocuments;
+
+		/// <summary>The menu panels, in tab order.</summary>
+		public System.Collections.Generic.IReadOnlyList<UIToolkitPanelXRSetup> Panels => panels;
 		private UIDocument gateDocument, hudDocument, editorDocument;
 		private UIToolkitPanelXRSetup editorPanel;
 		private VisualElement placedEditorRoot;
@@ -92,7 +96,8 @@ namespace Anaglyph.LaserTag.Interface
 			}
 
 			gateDocument = menu.Gate.GetComponent<UIDocument>();
-			menuDocuments = System.Array.ConvertAll(menu.Panels, panel => panel.GetComponent<UIDocument>());
+			panels = new[] { menu.ConnectionPanel, menu.GamePanel, menu.SettingsPanel };
+			menuDocuments = System.Array.ConvertAll(panels, panel => panel.GetComponent<UIDocument>());
 			screenPanel = CreateScreenPanel(gateDocument.panelSettings);
 
 			MoveToScreen(gateDocument);
@@ -199,7 +204,7 @@ namespace Anaglyph.LaserTag.Interface
 		private bool IsEditorShown => IsEditingObjects && !menu.IsVisible && !IsFilming;
 
 		private UIDocument ShownMenuDocument =>
-			menu.Gate.Access == GateMenu.AccessState.Granted ? menuDocuments[menu.ScreenPanel] : gateDocument;
+			menu.Gate.Access == GateMenu.AccessState.Granted ? menu.ScreenPanel.GetComponent<UIDocument>() : gateDocument;
 
 		private static bool IsDraggable(VisualElement element)
 		{
@@ -267,17 +272,11 @@ namespace Anaglyph.LaserTag.Interface
 			root.style.position = Position.Absolute;
 		}
 
-		private int DefaultPanel()
+		private UIToolkitPanelXRSetup DefaultPanel()
 		{
 			Unity.Netcode.NetworkManager network = Unity.Netcode.NetworkManager.Singleton;
 			bool inSession = network != null && network.IsListening;
-			for (int i = 0; i < menu.Panels.Length; i++)
-				if (!inSession && menu.Panels[i].GetComponent<ConnectionMenu>() != null)
-					return i;
-			for (int i = 0; i < menu.Panels.Length; i++)
-				if (menu.Panels[i].GetComponent<GameMenu>() != null)
-					return i;
-			return 0;
+			return inSession ? menu.GamePanel : menu.ConnectionPanel;
 		}
 
 		private void BuildOverlay()
@@ -317,13 +316,13 @@ namespace Anaglyph.LaserTag.Interface
 			tabBar.style.marginLeft = tabBar.style.marginRight = 0;
 			root.Add(tabBar);
 
-			tabs = new Button[menu.Panels.Length];
+			tabs = new Button[panels.Length];
 			for (int i = 0; i < tabs.Length; i++)
 			{
-				int index = i;
-				Button tab = new(() => menu.ScreenPanel = index) { name = $"handheld-tab-{i}" };
+				UIToolkitPanelXRSetup panel = panels[i];
+				Button tab = new(() => menu.ScreenPanel = panel) { name = $"handheld-tab-{i}" };
 				tab.AddToClassList("game-menu-tab");
-				tab.AddToClassList(PanelColorClass(menu.Panels[i]));
+				tab.AddToClassList(PanelColorClass(panel.transform));
 				tabs[i] = tab;
 				tabBar.Add(tab);
 			}
@@ -389,7 +388,7 @@ namespace Anaglyph.LaserTag.Interface
 		{
 			if (tabs == null) return;
 			for (int i = 0; i < tabs.Length; i++)
-				tabs[i].text = TabLabel(menu.Panels[i]);
+				tabs[i].text = TabLabel(panels[i].transform);
 			if (cameraTab != null) cameraTab.text = Anaglyph.MenuCopy.Get("HUDMenu", "camera.tab");
 		}
 
@@ -424,8 +423,8 @@ namespace Anaglyph.LaserTag.Interface
 			weaponPicker?.Refresh(granted && !menuShown && !filming && !editing);
 			for (int i = 0; i < tabs.Length; i++)
 			{
-				tabs[i].EnableInClassList("game-menu-tab-selected", i == menu.ScreenPanel);
-				tabs[i].SetEnabled(menu.IsPanelAvailable(i));
+				tabs[i].EnableInClassList("game-menu-tab-selected", panels[i] == menu.ScreenPanel);
+				tabs[i].SetEnabled(menu.IsPanelAvailable(panels[i]));
 			}
 
 			IPanel panel = overlay.rootVisualElement.panel;

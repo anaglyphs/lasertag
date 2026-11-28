@@ -1,7 +1,12 @@
-// Clears color and alpha to zero where nothing nearer has been drawn, so an
+// Clears color and alpha to zero where it passes _ZTest, so an
 // underlay composition layer shows through the eye buffer.
 Shader "Anaglyph/XR/Composition Layer Hole"
 {
+	Properties
+	{
+		[Enum(UnityEngine.Rendering.CompareFunction)] _ZTest ("ZTest", Float) = 4
+	}
+
 	SubShader
 	{
 		Tags { "RenderType"="Opaque" "Queue"="AlphaTest+1" "RenderPipeline"="UniversalPipeline" }
@@ -10,7 +15,7 @@ Shader "Anaglyph/XR/Composition Layer Hole"
 		{
 			Name "Hole"
 			ZWrite On
-			ZTest LEqual
+			ZTest [_ZTest]
 			Cull Off
 			Blend One Zero
 

@@ -2,6 +2,7 @@
   "dependencies": {
     "com.adamgryu.inspectorhistory": "https://github.com/adamgryu/InspectorHistory-Unity.git",
     "com.anatawa12.custom-localization-for-editor-extension": "1.2.1",
+    "com.maligan.unity-zed": "https://github.com/maligan/unity-zed.git",
     "com.darktable.xrgizmos": "https://github.com/darktable/XRGizmos.git",
     "com.meta.xr.sdk.core": "209.0.0",
     "com.meta.xr.sdk.haptics": "209.0.0",

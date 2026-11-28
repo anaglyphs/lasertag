@@ -94,10 +94,17 @@
                 </Bindings>
             </ui:Toggle>
         </ui:ScrollView>
-        <ui:Button name="start-button">
-            <Bindings>
-                <UnityEngine.Localization.LocalizedString property="text" table="GameMenu" entry="GameMatchSettingsPage.start-button.text"/>
-            </Bindings>
-        </ui:Button>
+        <ui:VisualElement name="match-actions" class="match-actions">
+            <ui:Button name="setup-map-button">
+                <Bindings>
+                    <UnityEngine.Localization.LocalizedString property="text" table="GameMenu" entry="match-objects.setup"/>
+                </Bindings>
+            </ui:Button>
+            <ui:Button name="start-button">
+                <Bindings>
+                    <UnityEngine.Localization.LocalizedString property="text" table="GameMenu" entry="GameMatchSettingsPage.start-button.text"/>
+                </Bindings>
+            </ui:Button>
+        </ui:VisualElement>
     </ui:VisualElement>
 </ui:UXML>

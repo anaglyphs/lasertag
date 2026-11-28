@@ -6,7 +6,7 @@ using UnityEngine;
 namespace Anaglyph.LaserTag.Matches
 {
 	[System.Flags]
-	public enum MissingMatchObjects { None = 0, BothTeamBases = 1, AnyFlag = 2, BothTeamFlags = 4 }
+	public enum MissingMatchObjects { None = 0, BothTeamBases = 1, BothTeamFlags = 2 }
 
 	public static class MapRequirements
 	{
@@ -14,9 +14,8 @@ namespace Anaglyph.LaserTag.Matches
 		public static MissingMatchObjects MissingFor(MatchSettings settings)
 		{
 			MissingMatchObjects missing = HasBothTeamBases ? MissingMatchObjects.None : MissingMatchObjects.BothTeamBases;
-			if (settings.pointsPerFlagCapture <= 0) return missing;
-			if (OneTeamsFlagsAreEnoughFor(settings)) return HasAnyFlag ? missing : missing | MissingMatchObjects.AnyFlag;
-			return HasBothTeamFlags ? missing : missing | MissingMatchObjects.BothTeamFlags;
+			if (settings.pointsPerFlagCapture > 0 && !HasBothTeamFlags) missing |= MissingMatchObjects.BothTeamFlags;
+			return missing;
 		}
 
 		public static bool HasBothTeamBases
@@ -63,10 +62,6 @@ namespace Anaglyph.LaserTag.Matches
 				return hasRed ? Teams.Red : Teams.Blue;
 			}
 		}
-
-		/// <summary>Whether these settings can be played with one team's flags, the other team only defending.</summary>
-		public static bool OneTeamsFlagsAreEnoughFor(MatchSettings settings) =>
-			settings.respawnCondition == RespawnCondition.NextRound;
 
 		private static void FindTeamsWithFlags(out bool hasRed, out bool hasBlue)
 		{

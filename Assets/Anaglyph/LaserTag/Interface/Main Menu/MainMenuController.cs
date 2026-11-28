@@ -1,14 +1,23 @@
 using System;
+using Anaglyph.LaserTag.Interface.HUD;
+using Anaglyph.LaserTag.Weapons;
+using Anaglyph.Menu;
 using Anaglyph.Netcode;
+using Anaglyph.VariableObjects;
 using Anaglyph.XR;
+using Anaglyph.XR.Input;
+using Anaglyph.XR.UILayers;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.UIElements;
+using static Anaglyph.Menu.UIQuery;
 
 namespace Anaglyph.LaserTag.Interface
 {
 	public class MainMenuController : MonoBehaviour
 	{
 		private const float AutoCloseDistance = 5f;
+		private const string TriggerActionName = "OnFire";
 
 		[SerializeField] private InputAction showMenuAction;
 
@@ -16,17 +25,34 @@ namespace Anaglyph.LaserTag.Interface
 		[SerializeField] private float protectedMenuClickWindow = 0.8f;
 
 		[SerializeField] private float radius = 1;
-		[SerializeField] private Transform[] panels;
+		[SerializeField] private UIToolkitPanelXRSetup connectionPanel;
+		[SerializeField] private UIToolkitPanelXRSetup gamePanel;
+		[SerializeField] private UIToolkitPanelXRSetup settingsPanel;
 		[SerializeField] private float panelWidth = 0.6f;
-		[SerializeField] private int centerIndex;
 		[SerializeField] private float transitionLength = 0.2f;
-		[SerializeField] private float sessionPanelTransitionLength = 0.2f;
 		[SerializeField] private AnimationCurve transitionCurve = AnimationCurve.EaseInOut(0, 0, 1, 1);
-		[SerializeField] private float sessionPanelScaleWhenAbsent = 0.8f;
-		
+		[SerializeField] private float gamePanelScaleWhenAbsent = 0.8f;
+
+		[Tooltip("The game panel's size beside the off hand, as a share of its size in the menu")]
+		[SerializeField] private float gamePanelScaleOnHand = 0.4f;
+		[Tooltip("From the off hand to the panel's center, away from the other hand")]
+		[SerializeField] private float gamePanelDistanceBesideHandInMeters = 0.22f;
+		[SerializeField] private float gamePanelHandTransitionLength = 0.35f;
+		[Tooltip("How far above the straight line the panel rises at the middle of its jump to or from the hand")]
+		[SerializeField] private float gamePanelJumpHeightInMeters = 0.3f;
+
+		[Tooltip("On the back of the game panel, facing the other way: shown to a player who walks behind it")]
+		[SerializeField] private UIToolkitPanelXRSetup secretsPanel;
+		[SerializeField] private float secretsPanelGapBehindGamePanelInMeters = 0.1f;
+		[SerializeField] private BoolObject hostPrototypeZombiesSetting;
+
 		[SerializeField] private UIToolkitPanelXRSetup statusBar;
-		[SerializeField] private UIToolkitPanelXRSetup closeBar;
 		[SerializeField] private float barGapInMeters = 0.02f;
+
+		[SerializeField, Range(0f, 1f)] private float passthroughBrightnessWhileOpen = 0.35f;
+		[SerializeField, Min(0f)] private float passthroughFadeSeconds = 0.2f;
+		private float passthroughBrightness = 1f;
+		private float targetPassthroughBrightness = 1f;
 
 		private Transform camTransform => MainXRRig.Camera.transform;
 
@@ -34,18 +60,24 @@ namespace Anaglyph.LaserTag.Interface
 		private bool isWaitingForOpeningPose;
 		private bool openingRequestsRecovery;
 		private float transitionProgress;
-		// the game panel: shown only in a session, in the center, the other panels closing the gap without it
-		private int sessionPanelIndex = -1;
-		private Vector3 sessionPanelScale = Vector3.one;
-		private float sessionPanelPresence;
+		// the game panel shows only in a session, in the center; without it the other two close the gap
+		private Vector3 gamePanelScale = Vector3.one;
+		private float gamePanelPresence;
 		private bool inSession;
+		// the eased share of the way from the menu to the hand
+		private float gamePanelOnHandProgress;
+		private float gamePanelOnHandProgressAtTransitionStart;
+		private float gamePanelHandTransitionTime = 1;
+		// the connection and settings panels step away for the hand panel at the menu's usual pace
+		private float otherPanelsAwayProgress;
 		private GateMenu gateMenu;
 		private UIToolkitPanelXRSetup gatePanel;
-		private UIToolkitPanelXRSetup[] menuPanels;
 		private SessionDiscoveryController sessionDiscoveryController;
 		private GateMenu.AccessState lastAccess;
 		private GateMenu.AccessState displayedAccess;
 		private bool initializedVisibility;
+		private readonly UIEventBindings secretsBindings = new();
+		private Toggle hostPrototypeZombiesToggle;
 		private int protectedMenuPressCount;
 		private float firstProtectedMenuPressTime = float.NegativeInfinity;
 
@@ -53,8 +85,67 @@ namespace Anaglyph.LaserTag.Interface
 		public bool IsClosing => !IsVisible && transitionProgress > 0;
 
 		public GateMenu Gate => gateMenu;
-		public Transform[] Panels => panels;
+		public UIToolkitPanelXRSetup ConnectionPanel => connectionPanel;
+		public UIToolkitPanelXRSetup GamePanel => gamePanel;
+		public UIToolkitPanelXRSetup SettingsPanel => settingsPanel;
 		public event Action VisibilityChanged = delegate { };
+
+		/// <summary>
+		/// The game panel has left the menu for the player's off hand, as a palette: the other panels are away
+		/// and the room is the player's to work in.
+		/// </summary>
+		public bool GamePanelOnHand { get; private set; }
+
+		// where panels overlap in a headset: the game panel arrives behind its neighbours and jumps over them
+		private const int BehindOtherPanels = -1, InFrontOfOtherPanels = 1, InFrontOfEverything = 2;
+		private UnderlaidUIDocument gamePanelLayer;
+
+		private void ApplyGamePanelDrawPriority()
+		{
+			if (gamePanelLayer == null) return;
+			bool onOrNearHand = GamePanelOnHand || gamePanelOnHandProgress > 0;
+			gamePanelLayer.DrawPriority = onOrNearHand ? InFrontOfOtherPanels : BehindOtherPanels;
+		}
+		public event Action GamePanelOnHandChanged = delegate { };
+		/// <summary>The game panel is on its way to the hand, not there yet.</summary>
+		public bool GamePanelIsJumpingToHand => GamePanelOnHand && gamePanelOnHandProgress < 1;
+		/// <summary>The game panel landed: on the hand, or back in the menu.</summary>
+		public event Action GamePanelJumpEnded = delegate { };
+		/// <summary>The menu button was pressed while the game panel is on the hand.</summary>
+		public event Action MenuRequestedWhileGamePanelOnHand = delegate { };
+
+		private static HandInput OffHand => HandInput.Get(Dominance.Hand == Handedness.Left ? Handedness.Right : Handedness.Left);
+		public static bool OffHandIsTracked => OffHand is var hand && hand != null && hand.IsTracking;
+
+		/// <summary>Coming back, the menu is placed in front of the player again.</summary>
+		public void SetGamePanelOnHand(bool onHand)
+		{
+			onHand &= !OnScreen;
+			if (GamePanelOnHand == onHand) return;
+			GamePanelOnHand = onHand;
+			gamePanelOnHandProgressAtTransitionStart = gamePanelOnHandProgress;
+			gamePanelHandTransitionTime = 0;
+			ApplyGamePanelDrawPriority();
+			if (!onHand && IsVisible) SetPose();
+			ApplyPanelVisibility();
+			ApplyMenuPresentation();
+			GamePanelOnHandChanged.Invoke();
+		}
+
+		/// <summary>Closes the menu at once: nothing animates shut, and a game panel on the hand does not fly back.</summary>
+		public void CloseImmediately()
+		{
+			bool wasOnHand = GamePanelOnHand;
+			GamePanelOnHand = false;
+			gamePanelOnHandProgress = 0;
+			gamePanelHandTransitionTime = 1;
+			ApplyGamePanelDrawPriority();
+			otherPanelsAwayProgress = 0;
+			transitionProgress = 0;
+			isWaitingForOpeningPose = false;
+			ApplyVisibility(false, false);
+			if (wasOnHand) GamePanelOnHandChanged.Invoke();
+		}
 
 		/// <summary>
 		/// On a phone the panels are flat on the screen, one at a time: none are placed in the room, none
@@ -62,27 +153,27 @@ namespace Anaglyph.LaserTag.Interface
 		/// </summary>
 		public bool OnScreen { get; private set; }
 
-		private int screenPanel;
+		private UIToolkitPanelXRSetup screenPanel;
 
-		/// <summary>Which of <see cref="Panels"/> shows while <see cref="OnScreen"/>.</summary>
-		public int ScreenPanel
+		/// <summary>The panel that shows while <see cref="OnScreen"/>.</summary>
+		public UIToolkitPanelXRSetup ScreenPanel
 		{
 			get => screenPanel;
 			set
 			{
-				int panel = Mathf.Clamp(value, 0, panels.Length - 1);
-				if (!IsPanelAvailable(panel)) return;
-				screenPanel = panel;
+				if (!IsPanelAvailable(value)) return;
+				screenPanel = value;
 				ApplyPanelVisibility();
 			}
 		}
 
 		/// <summary>The game panel is available only in a session.</summary>
-		public bool IsPanelAvailable(int panel) => panel != sessionPanelIndex || inSession;
+		public bool IsPanelAvailable(UIToolkitPanelXRSetup panel) => panel != gamePanel || inSession;
 
-		public void ShowOnScreen(int initialPanel)
+		public void ShowOnScreen(UIToolkitPanelXRSetup initialPanel)
 		{
 			OnScreen = true;
+			screenPanel = connectionPanel;
 			ScreenPanel = initialPanel;
 		}
 
@@ -98,17 +189,16 @@ namespace Anaglyph.LaserTag.Interface
 			if (gatePanel == null || sessionDiscoveryController == null)
 				throw new InvalidOperationException(
 					"MainMenuController requires a gate panel and SessionConnectionController.");
-			menuPanels = new UIToolkitPanelXRSetup[panels.Length];
-			for (int i = 0; i < panels.Length; i++)
-			{
-				menuPanels[i] = panels[i].GetComponent<UIToolkitPanelXRSetup>();
-				if (menuPanels[i] == null)
-					throw new InvalidOperationException("Every menu panel requires UIToolkitPanelXRSetup.");
-			}
-			if (statusBar == null || closeBar == null)
-				throw new InvalidOperationException("MainMenuController requires a status bar and a close bar.");
+			if (connectionPanel == null || gamePanel == null || settingsPanel == null)
+				throw new InvalidOperationException("MainMenuController requires its connection, game and settings panels.");
+			if (statusBar == null || secretsPanel == null)
+				throw new InvalidOperationException("MainMenuController requires a status bar and a secrets panel.");
 
-			FindSessionPanel();
+			gamePanelScale = gamePanel.transform.localScale;
+			secretsPanel.SetVisible(false);
+			gamePanelLayer = gamePanel.GetComponent<UnderlaidUIDocument>();
+			ApplyGamePanelDrawPriority();
+			if (secretsPanel.TryGetComponent(out UnderlaidUIDocument secretsLayer)) secretsLayer.DrawPriority = InFrontOfEverything;
 
 			showMenuAction.performed += OnShowMenuPerformed;
 
@@ -118,18 +208,14 @@ namespace Anaglyph.LaserTag.Interface
 			ApplyPanelLayout();
 		}
 
-		private void FindSessionPanel()
-		{
-			for (int i = 0; i < panels.Length; i++)
-				if (panels[i].GetComponent<GameMenu>() != null)
-				{
-					sessionPanelIndex = i;
-					sessionPanelScale = panels[i].localScale;
-				}
-		}
-
 		private void OnShowMenuPerformed(InputAction.CallbackContext _)
 		{
+			if (GamePanelOnHand)
+			{
+				MenuRequestedWhileGamePanelOnHand.Invoke();
+				return;
+			}
+
 			if (IsVisible || !HeadsetConfiguration.MenuPasswordRequired)
 			{
 				SmartToggleVisible();
@@ -180,24 +266,20 @@ namespace Anaglyph.LaserTag.Interface
 		private void OnNetworkStateChanged(NetcodeState state)
 		{
 			inSession = state == NetcodeState.Connected;
-			if (!IsPanelAvailable(screenPanel)) ScreenPanel = FirstAvailablePanel();
+			if (!IsPanelAvailable(screenPanel)) ScreenPanel = connectionPanel;
 			if (state == NetcodeState.Connected && !NetcodeManagement.IsHosting &&
 				gateMenu.Access != GateMenu.AccessState.Permissions)
 				SetVisibility(false, false);
 			else if (state == NetcodeState.Disconnected && !IsVisible && !HeadsetConfiguration.MenuPasswordRequired)
 				SetVisibility(true, false);
 			else ApplyPanelVisibility();
-		}
-
-		private int FirstAvailablePanel()
-		{
-			for (int i = 0; i < panels.Length; i++)
-				if (IsPanelAvailable(i)) return i;
-			return 0;
+			ApplyMenuPresentation();
 		}
 
 		private void OnDestroy()
 		{
+			secretsBindings.Dispose();
+			if (hostPrototypeZombiesToggle != null) hostPrototypeZombiesSetting.Changed -= OnHostPrototypeZombiesChanged;
 			showMenuAction.performed -= OnShowMenuPerformed;
 			showMenuAction.Disable();
 		}
@@ -212,12 +294,33 @@ namespace Anaglyph.LaserTag.Interface
 
 		private void Start()
 		{
+			BindSecrets();
 			Subscribe();
-			sessionPanelPresence = inSession ? 1 : 0;
+			gamePanelPresence = inSession ? 1 : 0;
 			if (gateMenu.HasCheckedPermissions) OnAccessChanged();
 			ApplyPanelLayout();
 			ApplyPanelVisibility();
+			ApplyMenuPresentation();
 			SetPoseAfterStartupDelay().RunUntilCancelled();
+		}
+
+		private void BindSecrets()
+		{
+			VisualElement root = secretsPanel.GetComponent<UIDocument>().rootVisualElement;
+			hostPrototypeZombiesToggle = Require<Toggle>(root, "host-prototype-zombies-toggle");
+			secretsBindings.Value(hostPrototypeZombiesToggle, change => hostPrototypeZombiesSetting.Value = change.newValue);
+			hostPrototypeZombiesSetting.Changed += OnHostPrototypeZombiesChanged;
+			OnHostPrototypeZombiesChanged(hostPrototypeZombiesSetting.Value);
+		}
+
+		private void OnHostPrototypeZombiesChanged(bool enabled) => hostPrototypeZombiesToggle.SetValueWithoutNotify(enabled);
+
+		private bool IsCameraBehindGamePanel()
+		{
+			Camera viewer = MainXRRig.Camera;
+			if (viewer == null) return false;
+			Transform front = gamePanel.transform;
+			return Vector3.Dot(viewer.transform.position - front.position, front.forward) > 0;
 		}
 
 		private void Subscribe()
@@ -241,22 +344,32 @@ namespace Anaglyph.LaserTag.Interface
 			if (gateMenu.HasCheckedPermissions) OnAccessChanged();
 			ApplyPanelLayout();
 			ApplyPanelVisibility();
+			ApplyMenuPresentation();
+			HandInput.Registered += ListenForTrigger;
+			foreach (HandInput hand in HandInput.Hands.Values)
+				ListenForTrigger(hand);
 		}
 
 		private void OnDisable()
 		{
+			HandInput.Registered -= ListenForTrigger;
+			foreach (HandInput hand in HandInput.Hands.Values)
+				if (FindTrigger(hand) is InputAction trigger)
+					trigger.performed -= OnTriggerPerformed;
 			MainXRRig.Recentered -= SetPose;
 			HeadsetConfiguration.MenuAccessChanged -= OnMenuAccessChanged;
 			NetcodeManagement.StateChanged -= OnNetworkStateChanged;
+			ResetMenuPresentation();
 			if (gateMenu == null) return;
 			gateMenu.AccessChanged -= OnAccessChanged;
 			transitionProgress = IsVisible ? 1 : 0;
 			ApplyPanelVisibility();
+			secretsPanel.SetVisible(false);
 		}
 
 		private void Update()
 		{
-			if (!OnScreen && IsVisible && hasPose && NetcodeManagement.State == NetcodeState.Connected &&
+			if (!OnScreen && IsVisible && hasPose && !GamePanelOnHand && NetcodeManagement.State == NetcodeState.Connected &&
 				MainXRRig.Camera != null)
 				CheckAutoCloseDistance(camTransform.position);
 
@@ -270,26 +383,103 @@ namespace Anaglyph.LaserTag.Interface
 			}
 
 			float presenceTarget = inSession ? 1 : 0;
-			if (sessionPanelPresence != presenceTarget)
+			if (gamePanelPresence != presenceTarget)
 			{
 				// nothing to watch while the menu is closed or flat on a screen
-				bool animated = !OnScreen && transitionProgress > 0 && sessionPanelTransitionLength > 0;
-				sessionPanelPresence = !animated ? presenceTarget
-					: Mathf.MoveTowards(sessionPanelPresence, presenceTarget, Time.unscaledDeltaTime / sessionPanelTransitionLength);
+				bool animated = !OnScreen && transitionProgress > 0 && transitionLength > 0;
+				gamePanelPresence = !animated ? presenceTarget
+					: Mathf.MoveTowards(gamePanelPresence, presenceTarget, Time.unscaledDeltaTime / transitionLength);
 				ApplyPanelLayout();
-				if (sessionPanelPresence == presenceTarget) ApplyPanelVisibility();
+				if (gamePanelPresence == presenceTarget) ApplyPanelVisibility();
+			}
+
+			float onHandTarget = GamePanelOnHand ? 1 : 0;
+			if (otherPanelsAwayProgress != onHandTarget)
+			{
+				bool animated = transitionProgress > 0 && transitionLength > 0;
+				otherPanelsAwayProgress = !animated ? onHandTarget
+					: Mathf.MoveTowards(otherPanelsAwayProgress, onHandTarget, Time.unscaledDeltaTime / transitionLength);
+				ApplyPanelLayout();
+				if (otherPanelsAwayProgress == onHandTarget) ApplyPanelVisibility();
+			}
+
+			if (gamePanelOnHandProgress != onHandTarget)
+			{
+				bool animated = transitionProgress > 0 && gamePanelHandTransitionLength > 0;
+				gamePanelHandTransitionTime = !animated ? 1
+					: Mathf.MoveTowards(gamePanelHandTransitionTime, 1, Time.unscaledDeltaTime / gamePanelHandTransitionLength);
+				// the curve plays forward both ways
+				gamePanelOnHandProgress = gamePanelHandTransitionTime == 1 ? onHandTarget
+					: Mathf.Lerp(gamePanelOnHandProgressAtTransitionStart, onHandTarget, transitionCurve.Evaluate(gamePanelHandTransitionTime));
+				ApplyPanelLayout();
+				if (gamePanelOnHandProgress == onHandTarget)
+				{
+					ApplyPanelVisibility();
+					ApplyGamePanelDrawPriority();
+					GamePanelJumpEnded.Invoke();
+				}
+			}
+			// the hand moves every frame
+			else if (gamePanelOnHandProgress > 0) ApplyPanelLayout();
+
+			secretsPanel.SetVisible(gamePanel.IsVisible && gamePanel.IsPlacedInWorld && gamePanelOnHandProgress == 0 &&
+				IsCameraBehindGamePanel());
+
+			if (passthroughBrightness != targetPassthroughBrightness)
+			{
+				passthroughBrightness = passthroughFadeSeconds <= 0f ? targetPassthroughBrightness
+					: Mathf.MoveTowards(passthroughBrightness, targetPassthroughBrightness, Time.unscaledDeltaTime / passthroughFadeSeconds);
+				PassthroughStylingFeature.SetBrightness(passthroughBrightness);
 			}
 		}
 
-		/// <summary>Where a panel sits around the player, in panel widths from the center.</summary>
-		private float SlotOf(int panel, float sessionPanelLerp)
+		/// <summary>
+		/// While open, weapons are put away, passthrough is dimmed and rays always show. The dimming and rays lift
+		/// while the game panel is on the hand: the room is then what the player works in.
+		/// </summary>
+		private void ApplyMenuPresentation()
 		{
-			float slotInSession = panel - centerIndex;
-			if (sessionPanelIndex < 0 || panel == sessionPanelIndex) return slotInSession;
-			int indexAmongTheOthers = panel > sessionPanelIndex ? panel - 1 : panel;
-			float slotOutOfSession = indexAmongTheOthers - (panels.Length - 2) * 0.5f;
-			return Mathf.Lerp(slotOutOfSession, slotInSession, sessionPanelLerp);
+			if (WeaponSwitcher.Instance != null) WeaponSwitcher.Instance.SetWeaponsPutAway(this, IsVisible);
+			bool menuHasThePlayersAttention = IsVisible && !GamePanelOnHand;
+			HandInput.RaysShownWithoutTarget = menuHasThePlayersAttention;
+			targetPassthroughBrightness = menuHasThePlayersAttention ? passthroughBrightnessWhileOpen : 1f;
 		}
+
+		private void ResetMenuPresentation()
+		{
+			if (WeaponSwitcher.Instance != null) WeaponSwitcher.Instance.SetWeaponsPutAway(this, false);
+			HandInput.RaysShownWithoutTarget = false;
+			passthroughBrightness = targetPassthroughBrightness = 1f;
+			PassthroughStylingFeature.SetBrightness(1f);
+		}
+
+		// Registered fires on every enable of a hand, so drop any earlier subscription first
+		private void ListenForTrigger(HandInput hand)
+		{
+			if (FindTrigger(hand) is not InputAction trigger) return;
+			trigger.performed -= OnTriggerPerformed;
+			trigger.performed += OnTriggerPerformed;
+		}
+
+		private static InputAction FindTrigger(HandInput hand) =>
+			hand != null ? hand.Actions.FindAction(TriggerActionName) : null;
+
+		/// <summary>A trigger pulled while that hand's ray is off the menu closes it, unless the game panel is on the hand.</summary>
+		private void OnTriggerPerformed(InputAction.CallbackContext context)
+		{
+			if (!IsVisible || OnScreen || GamePanelOnHand || gateMenu.Access == GateMenu.AccessState.Permissions)
+				return;
+
+			foreach (HandInput hand in HandInput.Hands.Values)
+			{
+				if (FindTrigger(hand) != context.action) continue;
+				if (!IsPartOfMenu(hand.RayHoveredDocument)) SetVisible(false);
+				return;
+			}
+		}
+
+		private bool IsPartOfMenu(UIDocument document) =>
+			document != null && document.transform.IsChildOf(transform);
 
 		private void CheckAutoCloseDistance(Vector3 userPosition)
 		{
@@ -304,30 +494,58 @@ namespace Anaglyph.LaserTag.Interface
 		{
 			if (OnScreen) return;
 			float lerp = transitionCurve.Evaluate(transitionProgress);
-			float sessionPanelLerp = transitionCurve.Evaluate(sessionPanelPresence);
-			for (int i = 0; i < panels.Length; i++)
+			float gamePanelLerp = transitionCurve.Evaluate(gamePanelPresence);
+			float panelWidthsBesideCenter = Mathf.Lerp(0.5f, 1, gamePanelLerp);
+			float onHandLerp = gamePanelOnHandProgress;
+			// the other panels step back, as when closing, while the game panel is on the hand
+			float besideLerp = lerp * (1 - transitionCurve.Evaluate(otherPanelsAwayProgress));
+			PlaceAroundPlayer(connectionPanel, -panelWidthsBesideCenter, besideLerp, 0);
+			PlaceAroundPlayer(settingsPanel, panelWidthsBesideCenter, besideLerp, 0);
+			PlaceAroundPlayer(gamePanel, 0, lerp, (1 - gamePanelLerp) * 0.2f);
+			Transform gamePanelTransform = gamePanel.transform;
+			Vector3 scale = gamePanelScale * Mathf.Lerp(gamePanelScaleWhenAbsent, 1, gamePanelLerp);
+			if (onHandLerp > 0 && TryGetPoseBesideOffHand(out Pose besideHand))
 			{
-				float slot = SlotOf(i, sessionPanelLerp);
-				float radiusOffs = radius + Mathf.Abs(slot) * 0.2f + 0.2f;
-				float r = Mathf.Lerp(radiusOffs, radius, lerp);
-				if (i == sessionPanelIndex)
-				{
-					r += (1 - sessionPanelLerp) * 0.2f;
-					panels[i].localScale = sessionPanelScale * Mathf.Lerp(sessionPanelScaleWhenAbsent, 1, sessionPanelLerp);
-				}
-				float angle = Mathf.Lerp(0, slot * panelWidth / radius, lerp);
-				Vector3 pos = new(Mathf.Sin(angle) * r, 0, Mathf.Cos(angle) * r);
-				panels[i].localPosition = pos;
-				panels[i].forward = transform.TransformDirection(pos);
+				// a jump: up and over in an arc, shrinking mostly on the way down
+				float heightOfArc = gamePanelJumpHeightInMeters * 4 * onHandLerp * (1 - onHandLerp);
+				gamePanelTransform.SetPositionAndRotation(
+					Vector3.Lerp(gamePanelTransform.position, besideHand.position, onHandLerp) + Vector3.up * heightOfArc,
+					Quaternion.Slerp(gamePanelTransform.rotation, besideHand.rotation, onHandLerp));
+				scale = Vector3.Lerp(scale, gamePanelScale * gamePanelScaleOnHand, onHandLerp * onHandLerp);
 			}
+			gamePanelTransform.localScale = scale;
+			secretsPanel.transform.SetPositionAndRotation(
+				gamePanelTransform.position + gamePanelTransform.forward * secretsPanelGapBehindGamePanelInMeters,
+				gamePanelTransform.rotation * Quaternion.Euler(0, 180, 0));
 			// The permission/password panel occupies the center slot independently.
 			float centerDistance = Mathf.Lerp(radius + 0.2f, radius, lerp);
 			gateMenu.transform.localPosition = new Vector3(0, 0, centerDistance);
 
 			float statusBarBottom = gatePanel.EdgeHeightAbovePivot(1) + barGapInMeters;
-			float closeBarTop = gatePanel.EdgeHeightAbovePivot(-1) - barGapInMeters;
 			PlaceInCenterSlot(statusBar, statusBarBottom - statusBar.EdgeHeightAbovePivot(-1), centerDistance);
-			PlaceInCenterSlot(closeBar, closeBarTop - closeBar.EdgeHeightAbovePivot(1), centerDistance);
+		}
+
+		private void PlaceAroundPlayer(UIToolkitPanelXRSetup panel, float panelWidthsFromCenter, float openLerp, float extraDistance)
+		{
+			float closedDistance = radius + Mathf.Abs(panelWidthsFromCenter) * 0.2f + 0.2f;
+			float distance = Mathf.Lerp(closedDistance, radius, openLerp) + extraDistance;
+			float angle = Mathf.Lerp(0, panelWidthsFromCenter * panelWidth / radius, openLerp);
+			Vector3 position = new(Mathf.Sin(angle) * distance, 0, Mathf.Cos(angle) * distance);
+			panel.transform.localPosition = position;
+			panel.transform.forward = transform.TransformDirection(position);
+		}
+
+		/// <summary>
+		/// Beside the off hand's controller, on the side away from the other hand, facing the player's head.
+		/// A hand that loses tracking keeps its last pose.
+		/// </summary>
+		private bool TryGetPoseBesideOffHand(out Pose pose)
+		{
+			pose = default;
+			HandInput offHand = OffHand;
+			if (offHand == null || MainXRRig.Camera == null) return false;
+			pose = HandHUDPositioner.PoseBesideHand(offHand, gamePanelDistanceBesideHandInMeters * HandHUDPositioner.ControllerSide);
+			return true;
 		}
 
 		private static void PlaceInCenterSlot(UIToolkitPanelXRSetup panel, float height, float distance) =>
@@ -390,6 +608,7 @@ namespace Anaglyph.LaserTag.Interface
 			ApplyPanelVisibility();
 			if (!visible) gateMenu.ResetPasswordAccess();
 			sessionDiscoveryController.SetRecoveryMenuOpen(visible && recoveryRequested);
+			ApplyMenuPresentation();
 			if (changed) VisibilityChanged.Invoke();
 		}
 
@@ -397,16 +616,23 @@ namespace Anaglyph.LaserTag.Interface
 		{
 			if (IsVisible) displayedAccess = gateMenu.Access;
 			bool showMenu = displayedAccess == GateMenu.AccessState.Granted;
-			for (int i = 0; i < menuPanels.Length; i++)
-			{
-				bool shown = showMenu && (!OnScreen || i == screenPanel);
-				bool usable = shown && IsPanelAvailable(i);
-				bool leaving = shown && !usable && sessionPanelPresence > 0;
-				menuPanels[i].SetVisible(IsVisible && usable, IsClosing && usable || leaving && (IsVisible || IsClosing));
-			}
+			ApplyMenuPanelVisibility(connectionPanel, showMenu);
+			ApplyMenuPanelVisibility(settingsPanel, showMenu);
+			ApplyMenuPanelVisibility(gamePanel, showMenu);
 			gatePanel.SetVisible(IsVisible && !showMenu, IsClosing && !showMenu);
-			statusBar.SetVisible(IsVisible && !OnScreen, IsClosing && !OnScreen);
-			closeBar.SetVisible(IsVisible && !OnScreen, IsClosing && !OnScreen);
+			bool showStatusBar = !OnScreen && !GamePanelOnHand;
+			statusBar.SetVisible(IsVisible && showStatusBar, IsClosing && showStatusBar);
+		}
+
+		private void ApplyMenuPanelVisibility(UIToolkitPanelXRSetup panel, bool showMenu)
+		{
+			bool shown = showMenu && (!OnScreen || panel == screenPanel);
+			bool usable = shown && IsPanelAvailable(panel);
+			bool leaving = shown && !usable && gamePanelPresence > 0;
+			bool awayForHandPanel = usable && GamePanelOnHand && panel != gamePanel;
+			bool steppingBack = awayForHandPanel && otherPanelsAwayProgress < 1;
+			panel.SetVisible(IsVisible && usable && !awayForHandPanel,
+				IsClosing && usable && !awayForHandPanel || (leaving || steppingBack) && (IsVisible || IsClosing));
 		}
 
 		private void ResetProtectedMenuClicks()

@@ -143,24 +143,8 @@ MonoBehaviour:
     m_Key: match-objects.title
     m_Metadata:
       m_Items: []
-  - m_Id: 27055456886185992
-    m_Key: match-objects.instructions
-    m_Metadata:
-      m_Items: []
-  - m_Id: 27055456886185993
-    m_Key: match-objects.bases-required
-    m_Metadata:
-      m_Items: []
-  - m_Id: 27055456886185994
-    m_Key: match-objects.flag-required
-    m_Metadata:
-      m_Items: []
-  - m_Id: 27055456886185997
-    m_Key: match-objects.place
-    m_Metadata:
-      m_Items: []
   - m_Id: 27055456886185998
-    m_Key: match-objects.next
+    m_Key: match-objects.setup
     m_Metadata:
       m_Items: []
   m_Metadata:

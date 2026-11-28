@@ -1,5 +1,6 @@
 using System;
 using Anaglyph.LaserTag.Matches;
+using Anaglyph.LaserTag.MapEditor;
 using Anaglyph.LaserTag.MapEditor.Tools;
 using Anaglyph.LaserTag.Maps;
 using Anaglyph.Menu;
@@ -16,7 +17,10 @@ namespace Anaglyph.LaserTag.Interface
 		/// <summary>The menu shows one of two navigations: the match pages, or the space and map pages.</summary>
 		public enum Section { Match, Maps }
 
+		[SerializeField] private MapObjectDatabase objectDatabase;
+
 		private MenuErrorPresenter errors;
+		private MainMenuController menu;
 		private NavView navView;
 		private NavView mapsNavigation;
 		private NavView matchNavigation;
@@ -43,7 +47,12 @@ namespace Anaglyph.LaserTag.Interface
 
 		private MatchReferee Referee => MatchReferee.Instance;
 
-		private void Awake() => errors = new MenuErrorPresenter(MenuErrorArea.Game);
+		private void Awake()
+		{
+			errors = new MenuErrorPresenter(MenuErrorArea.Game);
+			menu = GetComponentInParent<MainMenuController>();
+		}
+
 		private void OnDestroy() => errors?.Dispose();
 
 		private void InitializeUI(VisualElement root)
@@ -72,8 +81,7 @@ namespace Anaglyph.LaserTag.Interface
 			mapProbe = new MapProbeBinder(Require<Button>(root, "probe-maps-button"));
 			loadedSpaceMaps = new LoadedSpaceMapsBinder(Require<VisualElement>(root, "loaded-space-maps-section"), ShowMapEditing);
 			matchSettings = new MatchSettingsBinder(root);
-			matchSettings.StartButton.SetBinding("text", MenuCopy.String("GameMenu", "match-objects.next"));
-			matchObjects = new MatchObjectsBinder(matchObjectsPage);
+			matchObjects = new MatchObjectsBinder(matchObjectsPage, objectDatabase, ArmObjectForPlacing);
 			mapName = new MapNameBinder(Require<VisualElement>(editingMapPage, "map-name-section"));
 			spaceDetails = new SpaceDetailsBinder(spaceDetailsPage);
 			spaceDetails.Alignment.Changing += OnAlignmentChanging;
@@ -81,8 +89,8 @@ namespace Anaglyph.LaserTag.Interface
 			mapsNavigation.Changed += OnNavPageChanged;
 			matchNavigation.Changed += OnMatchPageChanged;
 
-			bindings.Click(matchSettings.StartButton, ShowMatchObjects);
-			bindings.Click(matchObjects.PlaceObjectsButton, ShowMatchObjects);
+			bindings.Click(matchSettings.SetupMapButton, ShowMatchObjects);
+			bindings.Click(matchSettings.StartButton, QueueMatchIfReady);
 			bindings.Click(matchObjects.StartButton, QueueMatchIfReady);
 			bindings.Click(Require<Button>(root, "stop-button"), () => Referee?.EndMatch());
 			bindings.Click(Require<Button>(root, "finish-editing-button"),
@@ -97,6 +105,12 @@ namespace Anaglyph.LaserTag.Interface
 			NetcodeManagement.StateChanged += OnNetcodeStateChanged;
 			MapEditor.MapEditor.ActiveChanged += OnMapEditorStateChanged;
 			MapEditor.MapEditor.TagRegistrationRequested += ShowSpaceAlignment;
+			if (menu != null)
+			{
+				menu.MenuRequestedWhileGamePanelOnHand += LeaveMatchObjects;
+				menu.GamePanelJumpEnded += UpdateEditor;
+				menu.VisibilityChanged += OnMenuVisibilityChanged;
+			}
 
 			OnNetcodeStateChanged(NetcodeManagement.State);
 			if (MapEditor.MapEditor.IsActive && MapEditorTool.CurrentMode is MapEditorTool.Mode.Tags or MapEditorTool.Mode.MeasureTagSize)
@@ -118,14 +132,23 @@ namespace Anaglyph.LaserTag.Interface
 			loadedSpaceMaps = null;
 			matchSettings?.Dispose();
 			matchSettings = null;
+			matchObjects?.Dispose();
 			matchObjects = null;
 			MatchReferee.StateChanged -= OnMatchStateChanged;
 			NetcodeManagement.StateChanged -= OnNetcodeStateChanged;
 			MapEditor.MapEditor.ActiveChanged -= OnMapEditorStateChanged;
 			MapEditor.MapEditor.TagRegistrationRequested -= ShowSpaceAlignment;
+			if (menu != null)
+			{
+				menu.MenuRequestedWhileGamePanelOnHand -= LeaveMatchObjects;
+				menu.GamePanelJumpEnded -= UpdateEditor;
+				menu.VisibilityChanged -= OnMenuVisibilityChanged;
+			}
 			if (mapsNavigation != null) mapsNavigation.Changed -= OnNavPageChanged;
 			if (matchNavigation != null) matchNavigation.Changed -= OnMatchPageChanged;
 			SetEditorActive(false);
+			MapEditor.MapEditor.SetHandPaletteHidden(false);
+			menu?.SetGamePanelOnHand(false);
 			if (spaceDetails != null)
 			{
 				spaceDetails.Alignment.Changing -= OnAlignmentChanging;
@@ -142,8 +165,8 @@ namespace Anaglyph.LaserTag.Interface
 
 		private void Update()
 		{
-			if (matchObjects != null && shownSection == Section.Match && matchNavigation.CurrentPage == matchObjectsPage &&
-				Time.unscaledTime >= nextMatchObjectsRefresh) RefreshMatchObjects();
+			if (matchObjects != null && shownSection == Section.Match && Time.unscaledTime >= nextMatchObjectsRefresh)
+				RefreshMatchObjects();
 			if (shownSection != Section.Maps) return;
 			if (mapsNavigation?.CurrentPage == spaceDetailsPage)
 			{
@@ -162,7 +185,20 @@ namespace Anaglyph.LaserTag.Interface
 			OnNavPageChanged(mapsNavigation.CurrentPage);
 		}
 
-		/// <summary>Opens the page that asks for the match's bases and flags, with the editor on.</summary>
+		private void ArmObjectForPlacing(MapObject prefab)
+		{
+			ShowMatchObjects();
+			MapEditorTool.SetMode(MapEditorTool.Mode.Place, prefab);
+			RefreshMatchObjects();
+		}
+
+		// a menu closed in the room takes the hand panel with it; a phone's menu hides while its editor shows
+		private void OnMenuVisibilityChanged()
+		{
+			if (!menu.IsVisible && !menu.OnScreen) LeaveMatchObjects();
+		}
+
+		/// <summary>Opens the map setup page, with the editor on.</summary>
 		private void ShowMatchObjects()
 		{
 			placingMatchObjects = true;
@@ -184,16 +220,25 @@ namespace Anaglyph.LaserTag.Interface
 		private bool RefreshMatchObjects()
 		{
 			nextMatchObjectsRefresh = Time.unscaledTime + MatchObjectsRefreshSeconds;
-			return matchObjects.Refresh(matchSettings.Settings, placingMatchObjects);
+			bool ready = matchObjects.Refresh(matchSettings.Settings);
+			matchSettings.StartButton.style.display = ready ? DisplayStyle.Flex : DisplayStyle.None;
+			return ready;
 		}
 
 		private void QueueMatchIfReady()
 		{
 			if (!RefreshMatchObjects()) return;
+			CloseMenuAtOnceIfThePanelIsOnTheHand();
 			LeaveMatchObjects();
 			if (Referee == null) return;
 			Referee.QueueMatch(matchSettings.Settings);
-			GetComponentInParent<MainMenuController>()?.SetVisible(false);
+			menu?.SetVisible(false);
+		}
+
+		// a match starting from the palette puts everything away with no flight back to the menu
+		private void CloseMenuAtOnceIfThePanelIsOnTheHand()
+		{
+			if (menu != null && menu.GamePanelOnHand) menu.CloseImmediately();
 		}
 
 		private void OnMatchPageChanged(NavPage page)
@@ -241,7 +286,17 @@ namespace Anaglyph.LaserTag.Interface
 				(mapsNavigation.CurrentPage == editingMapPage || spaceTools);
 			bool placingForMatch = shownSection == Section.Match && placingMatchObjects &&
 				matchNavigation.CurrentPage == matchObjectsPage;
-			SetEditorActive(editingFromMaps || placingForMatch);
+			// in the room the game panel is the palette
+			bool gamePanelIsThePalette = placingForMatch && menu != null && !menu.OnScreen && menu.IsVisible;
+			MapEditor.MapEditor.SetHandPaletteHidden(gamePanelIsThePalette);
+			// it goes to the off hand if there is one, and stays there through lost tracking
+			menu?.SetGamePanelOnHand(gamePanelIsThePalette && (menu.GamePanelOnHand || MainMenuController.OffHandIsTracked));
+			// the tools wait for the panel to land on the hand
+			bool toolsReadyForMatch = placingForMatch && (menu == null || !menu.GamePanelIsJumpingToHand);
+			SetEditorActive(editingFromMaps || toolsReadyForMatch);
+			// setup always has an object armed
+			if (toolsReadyForMatch && MapEditorTool.CurrentMode != MapEditorTool.Mode.Place && matchObjects.DefaultObject != null)
+				MapEditorTool.SetMode(MapEditorTool.Mode.Place, matchObjects.DefaultObject);
 			if (editingFromMaps && spaceTools && MapEditorTool.CurrentMode is not (MapEditorTool.Mode.Tags or MapEditorTool.Mode.MeasureTagSize))
 				MapEditorTool.SetMode(MapEditorTool.Mode.Tags);
 		}
@@ -285,12 +340,14 @@ namespace Anaglyph.LaserTag.Interface
 				mapsNavigation.DismissModal(editingMapPage);
 				if (mapsNavigation.CurrentPage == spaceDetailsPage)
 					mapsNavigation.GoToPage(manageMapsPage);
+				UpdateEditor();
 			}
 		}
 
 		private void OnMatchStateChanged(MatchState state)
 		{
 			bool playing = state != MatchState.NotPlaying;
+			if (playing) CloseMenuAtOnceIfThePanelIsOnTheHand();
 			if (playing) MapEditor.MapEditor.SetActive(false);
 			if (playing) LeaveMatchObjects();
 			matchInProgress = playing;

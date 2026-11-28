@@ -10,13 +10,6 @@
     padding-bottom: 0;
 }
 
-.menu-close-bar__button {
-    flex-grow: 1;
-    margin: 0;
-    -unity-text-align: middle-center;
-    font-size: var(--font-size-title, 32px);
-}
-
 .battery {
     flex-direction: row;
     align-items: center;

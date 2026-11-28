@@ -36,3 +36,13 @@
     -unity-slice-top: 0;
     -unity-slice-bottom: 0;
 }
+
+.match-actions {
+    flex-direction: row;
+    flex-shrink: 0;
+}
+
+.match-actions > .unity-button {
+    flex-grow: 1;
+    flex-basis: 0;
+}

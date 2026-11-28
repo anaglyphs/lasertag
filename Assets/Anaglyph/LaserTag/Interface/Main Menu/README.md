@@ -8,7 +8,7 @@ declares navigation pages and instantiates smaller page documents.
 
 | Owner | Responsibility |
 | --- | --- |
-| `MainMenuController` | Menu input, headset-relative positioning, panel layout, opening/closing animation. |
+| `MainMenuController` | Menu input, headset-relative positioning, opening/closing animation, and the layout of the connection, game, settings, gate, status and secrets panels: the game panel shows only in a session, the secrets panel behind it. |
 | `GateMenu` | Permission/password access, limited-support acknowledgement, and the single decision about panel visibility. |
 | `SessionConnectionController` | Discovery activity and automatic pinned-host connection/retry policy. |
 | `ConnectionMenu` | Connection forms, discovery/session/alignment progress, and connectivity warnings. |

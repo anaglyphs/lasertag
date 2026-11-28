@@ -126,6 +126,8 @@ namespace Anaglyph.LaserTag.Operator
 			RefreshHeadsetConfigurationControls();
 
 			matchSettings = new MatchSettingsBinder(matchNav);
+			// map setup happens in the room, on a headset
+			matchSettings.SetupMapButton.style.display = DisplayStyle.None;
 			matchStartWarnings = new MatchStartWarningsBinder(matchNav);
 			BindMapEditing(root);
 

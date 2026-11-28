@@ -146,24 +146,8 @@ MonoBehaviour:
     m_Localized: Map
     m_Metadata:
       m_Items: []
-  - m_Id: 27055456886185992
-    m_Localized: Set up your space for matches. You need to place a red and blue base, plus any other objects your match settings require.
-    m_Metadata:
-      m_Items: []
-  - m_Id: 27055456886185993
-    m_Localized: You're missing bases!
-    m_Metadata:
-      m_Items: []
-  - m_Id: 27055456886185994
-    m_Localized: You're missing flags!
-    m_Metadata:
-      m_Items: []
-  - m_Id: 27055456886185997
-    m_Localized: Place objects
-    m_Metadata:
-      m_Items: []
   - m_Id: 27055456886185998
-    m_Localized: Next
+    m_Localized: Set up map
     m_Metadata:
       m_Items: []
   references:

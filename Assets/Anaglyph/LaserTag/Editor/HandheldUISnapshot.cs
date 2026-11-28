@@ -111,7 +111,7 @@ namespace Anaglyph.LaserTag.Editor
 			}
 
 			MainMenuController menu = ui.Menu;
-			int panels = menu.Panels.Length;
+			int panels = ui.Panels.Count;
 			// shots: each tab in portrait, each tab in landscape, then the menu hidden in both, camera mode in both, the map editor in both
 			int shots = 2 * panels + 6;
 			bool editing = shot >= 2 * panels + 4;
@@ -128,7 +128,7 @@ namespace Anaglyph.LaserTag.Editor
 			{
 				case 0:
 					menu.SetVisible(tab >= 0);
-					if (tab >= 0) menu.ScreenPanel = tab;
+					if (tab >= 0) menu.ScreenPanel = ui.Panels[tab];
 					if (CameraMode.Instance != null) CameraMode.Instance.SetActive(filming);
 					MapEditor.MapEditor.SetActive(editing);
 					break;
@@ -138,7 +138,7 @@ namespace Anaglyph.LaserTag.Editor
 					Render(ui, portrait ? device.portrait : device.Landscape);
 					break;
 				default:
-					Save($"{(tab >= 0 ? "menu-" + menu.Panels[tab].name : filming ? "camera" : editing ? "editor" : "playing")}-{(portrait ? "portrait" : "landscape")}", ui.SafeAreaForTests.Value);
+					Save($"{(tab >= 0 ? "menu-" + ui.Panels[tab].name : filming ? "camera" : editing ? "editor" : "playing")}-{(portrait ? "portrait" : "landscape")}", ui.SafeAreaForTests.Value);
 					shot++;
 					phase = -1;
 					break;

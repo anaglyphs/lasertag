@@ -154,7 +154,7 @@ RadioButton #unity-checkmark {
 }
 
 .menu-root .nav-view {
-    --nav-transition-duration-ms: 100;
+    --nav-transition-duration-ms: 150;
 }
 
 .nav-view,

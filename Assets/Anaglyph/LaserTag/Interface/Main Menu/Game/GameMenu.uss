@@ -43,3 +43,60 @@
 .game-menu-hidden {
     display: none;
 }
+
+/* Map setup: a checklist of bases and flags that is also the palette */
+.match-object-rows {
+    flex-grow: 1;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-content: flex-start;
+}
+
+.unity-button.match-object,
+.unity-button.match-object:hover {
+    width: 46%;
+    height: 44%;
+    margin: 2%;
+    padding: 4px;
+    align-items: center;
+    justify-content: center;
+    background-color: rgba(0, 0, 0, 0);
+}
+
+.unity-button.match-object--armed,
+.unity-button.match-object--armed:hover {
+    background-color: var(--highlight);
+}
+
+.match-object__icon {
+    width: 110px;
+    height: 110px;
+    -unity-background-scale-mode: scale-to-fit;
+}
+
+/* over the icon's bottom right corner: a plus, yellow and pulsing while the match needs the object, green once it is placed */
+.match-object__state {
+    position: absolute;
+    right: -18px;
+    bottom: -18px;
+    width: 56px;
+    height: 56px;
+    visibility: hidden;
+    background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/plus.svg?fileID=7388822144124034973&guid=9a1fa187910de450e893b1074e91461c&type=3#plus");
+    -unity-background-scale-mode: scale-to-fit;
+}
+
+.match-object--placed .match-object__state {
+    visibility: visible;
+    -unity-background-image-tint-color: rgb(80, 220, 120);
+    background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/check.svg?fileID=7388822144124034973&guid=b2465c5e2619e4911bd50a90f69a694c&type=3#check");
+}
+
+.match-object--needed .match-object__state {
+    visibility: visible;
+    -unity-background-image-tint-color: rgb(255, 255, 80);
+}
+
+.match-object-rows--pulse-low .match-object--needed .match-object__state {
+    opacity: 0.3;
+}

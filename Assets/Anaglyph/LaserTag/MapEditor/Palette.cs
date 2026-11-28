@@ -14,8 +14,9 @@ namespace Anaglyph.LaserTag.MapEditor
 
 		private void Start()
 		{
-			MapEditor.ActiveChanged += gameObject.SetActive;
-			gameObject.SetActive(MapEditor.IsActive);
+			MapEditor.ActiveChanged += OnEditorActiveChanged;
+			MapEditor.HandPaletteHiddenChanged += ShowWhileWanted;
+			ShowWhileWanted();
 
 			Dominance.Changed += FollowOffHand;
 			FollowOffHand();
@@ -23,9 +24,14 @@ namespace Anaglyph.LaserTag.MapEditor
 
 		private void OnDestroy()
 		{
-			MapEditor.ActiveChanged -= gameObject.SetActive;
+			MapEditor.ActiveChanged -= OnEditorActiveChanged;
+			MapEditor.HandPaletteHiddenChanged -= ShowWhileWanted;
 			Dominance.Changed -= FollowOffHand;
 		}
+
+		private void OnEditorActiveChanged(bool _) => ShowWhileWanted();
+
+		private void ShowWhileWanted() => gameObject.SetActive(MapEditor.IsActive && !MapEditor.HandPaletteHidden);
 
 		private void FollowOffHand()
 		{
