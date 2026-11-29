@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using AOT;
 using UnityEngine;
@@ -12,9 +13,9 @@ using UnityEngine.XR.ARSubsystems;
 namespace Anaglyph.XR
 {
 	/// <summary>
-	/// On a phone, draws the camera feed in place of ARCameraBackground: after the opaques, under them by the
-	/// alpha they wrote, as a headset's passthrough compositor does, styled by PassthroughStylingFeature.
-	/// Headsets keep ARCameraBackground.
+	/// On a phone or under XR Simulation, draws the camera feed in place of ARCameraBackground: after the opaques,
+	/// under them by the alpha they wrote, as a headset's passthrough compositor does, styled by PassthroughStylingFeature.
+	/// Headsets keep their own passthrough.
 	/// </summary>
 	[RequireComponent(typeof(Camera), typeof(ARCameraManager))]
 	public class HandheldCameraBackground : MonoBehaviour
@@ -37,7 +38,7 @@ namespace Anaglyph.XR
 
 		private void Awake()
 		{
-			if (!HandheldAR.IsActive || backgroundShader == null) return;
+			if (!(HandheldAR.IsActive || XRSimulationIsRunning()) || backgroundShader == null) return;
 
 			gameCamera = GetComponent<Camera>();
 			cameraManager = GetComponent<ARCameraManager>();
@@ -55,6 +56,13 @@ namespace Anaglyph.XR
 			// the feed fills in wherever the frame is left transparent
 			gameCamera.clearFlags = CameraClearFlags.SolidColor;
 			gameCamera.backgroundColor = Color.clear;
+		}
+
+		private static bool XRSimulationIsRunning()
+		{
+			List<XRCameraSubsystem> cameraSubsystems = new();
+			SubsystemManager.GetSubsystems(cameraSubsystems);
+			return cameraSubsystems.Exists(camera => camera.subsystemDescriptor.id.StartsWith("XRSimulation"));
 		}
 
 		private void OnEnable()

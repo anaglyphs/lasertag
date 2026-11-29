@@ -386,7 +386,17 @@ namespace Anaglyph.Menu
 			CurrentPage?.InvokeNavigatingHere();
 			if (version != navigationVersion) return;
 			Changed.Invoke(CurrentPage);
+			if (version != navigationVersion) return;
+			if (transition != TransitionKind.None) NavigatedEvent.Send(this, ToNavigationKind(transition));
 		}
+
+		private static NavigationKind ToNavigationKind(TransitionKind transition) => transition switch
+		{
+			TransitionKind.Forward => NavigationKind.Push,
+			TransitionKind.Back => NavigationKind.Back,
+			TransitionKind.PresentModal => NavigationKind.PresentModal,
+			_ => NavigationKind.DismissModal
+		};
 
 		private void UpdatePresentation()
 		{

@@ -20,7 +20,7 @@ namespace Anaglyph.Menu
 
 		public PressClickable(Action handler) : base(handler)
 		{
-			clicked += FlashTarget;
+			clicked += AnnounceAndFlashTarget;
 		}
 
 		/// <summary>Blinks the element out and back twice, like a retro desktop confirming a click.</summary>
@@ -35,9 +35,11 @@ namespace Anaglyph.Menu
 			}).StartingIn(FlashIntervalMs).Every(FlashIntervalMs).Until(() => step >= FlashSteps - 1);
 		}
 
-		private void FlashTarget()
+		private void AnnounceAndFlashTarget()
 		{
-			if (target != null && !target.ClassListContains(noFlashUssClassName))
+			if (target == null) return;
+			ControlActivatedEvent.Send(target);
+			if (!target.ClassListContains(noFlashUssClassName))
 				Flash(target);
 		}
 
@@ -90,17 +92,33 @@ namespace Anaglyph.Menu
 		}
 
 		public static void MakeActOnPress(this BaseBoolField field)
-			=> field.RegisterCallback<PointerDownEvent>(OnBoolFieldPressed, TrickleDown.TrickleDown);
+		{
+			field.RegisterCallback<PointerDownEvent>(OnBoolFieldPressed, TrickleDown.TrickleDown);
+			field.RegisterCallback<ClickEvent>(OnBoolFieldReleased);
+		}
+
+		private static bool BoolFieldActsOnRelease(BaseBoolField field) =>
+			ActsOnRelease || field.ClassListContains("destructive");
+
+		private static bool IsOnUnclickableLabel(BaseBoolField field, Vector2 position) =>
+			!field.toggleOnLabelClick && field.labelElement.worldBound.Contains(position);
+
+		private static void OnBoolFieldReleased(ClickEvent evt)
+		{
+			var field = (BaseBoolField)evt.currentTarget;
+			if (BoolFieldActsOnRelease(field) && evt.button == 0 && field.enabledInHierarchy &&
+			    !IsOnUnclickableLabel(field, evt.position))
+				ControlActivatedEvent.Send(field);
+		}
 
 		private static void OnBoolFieldPressed(PointerDownEvent evt)
 		{
 			var field = (BaseBoolField)evt.currentTarget;
-			if (ActsOnRelease || evt.button != 0 || !field.enabledInHierarchy || field.ClassListContains("destructive"))
-				return;
-			if (!field.toggleOnLabelClick && field.labelElement.worldBound.Contains(evt.position))
+			if (BoolFieldActsOnRelease(field) || evt.button != 0 || !field.enabledInHierarchy || IsOnUnclickableLabel(field, evt.position))
 				return;
 
 			evt.StopImmediatePropagation();
+			ControlActivatedEvent.Send(field);
 			field.Focus();
 			using var submit = NavigationSubmitEvent.GetPooled();
 			submit.target = field;

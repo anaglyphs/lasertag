@@ -29,3 +29,14 @@ VisualElement {}
     --font-italic: url("project://database/Assets/Resources/Fonts/DINishCondensed-Italic.ttf");
     --font-bold-italic: url("project://database/Assets/Resources/Fonts/DINishCondensed-BoldItalic.ttf");
 }
+
+/* Sound names for UISounds, from its UISoundSet. "none" is silent. */
+:root {
+    --click-sound: "click";
+    --increase-sound: "increase";
+    --decrease-sound: "decrease";
+    --nav-push-sound: "push";
+    --nav-back-sound: "back";
+    --nav-present-sound: "present";
+    --nav-dismiss-sound: "dismiss";
+}

@@ -22,6 +22,8 @@ namespace Anaglyph.Menu
 		public static readonly string tickMarksUssClassName = marksUssClassName + "--ticks";
 		public static readonly string litMarkUssClassName = DetentMark.ussClassName + "--lit";
 		public static readonly string hoveredMarkUssClassName = DetentMark.ussClassName + "--hovered";
+		public const string IncreaseSoundProperty = "--increase-sound";
+		public const string DecreaseSoundProperty = "--decrease-sound";
 
 		private readonly VisualElement marks;
 		private readonly Label valueText = new();
@@ -161,11 +163,14 @@ namespace Anaglyph.Menu
 			return nearest;
 		}
 
-		private void ChooseMarkUnder(Vector2 panelPosition)
+		/// <returns>Whether the chosen mark changed.</returns>
+		private bool ChooseMarkUnder(Vector2 panelPosition)
 		{
 			int nearest = NearestMarkIndex(panelPosition);
-			if (nearest >= 0)
-				value = nearest;
+			if (nearest < 0 || nearest == value)
+				return false;
+			value = nearest;
+			return true;
 		}
 
 		private void FlashChosenMarks()
@@ -175,13 +180,23 @@ namespace Anaglyph.Menu
 					PressClickable.Flash(marks[i]);
 		}
 
+		/// <summary>A cumulative field sounds its growing or shrinking; otherwise, and when unchanged, it clicks.</summary>
+		private void AnnounceChoiceFrom(int previousValue)
+		{
+			string soundProperty = !Cumulative || value == previousValue ? ControlActivatedEvent.ClickSoundProperty
+				: value > previousValue ? IncreaseSoundProperty : DecreaseSoundProperty;
+			ControlActivatedEvent.Send(this, soundProperty);
+		}
+
 		private void OnPointerDown(PointerDownEvent evt)
 		{
 			if (!enabledInHierarchy)
 				return;
 			marks.CapturePointer(evt.pointerId);
+			int previousValue = value;
 			ChooseMarkUnder(evt.position);
 			FlashChosenMarks();
+			AnnounceChoiceFrom(previousValue);
 			evt.StopPropagation();
 		}
 
@@ -189,8 +204,10 @@ namespace Anaglyph.Menu
 		{
 			if (enabledInHierarchy)
 				SetHoveredIndex(NearestMarkIndex(evt.position));
-			if (marks.HasPointerCapture(evt.pointerId))
-				ChooseMarkUnder(evt.position);
+			// each detent crossed while dragging clicks
+			int previousValue = value;
+			if (marks.HasPointerCapture(evt.pointerId) && ChooseMarkUnder(evt.position))
+				AnnounceChoiceFrom(previousValue);
 		}
 
 		private void OnPointerUp(PointerUpEvent evt)
@@ -209,8 +226,10 @@ namespace Anaglyph.Menu
 			};
 			if (step == 0 || marks.childCount == 0)
 				return;
+			int previousValue = value;
 			value = Mathf.Clamp(value + step, 0, marks.childCount - 1);
 			FlashChosenMarks();
+			AnnounceChoiceFrom(previousValue);
 			evt.StopPropagation();
 		}
 	}

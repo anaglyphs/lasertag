@@ -54,6 +54,12 @@ namespace Anaglyph.LaserTag.Interface
 		private float passthroughBrightness = 1f;
 		private float targetPassthroughBrightness = 1f;
 
+		[SerializeField] private AudioSource audioSource;
+		[SerializeField] private AudioClip openSound;
+		[SerializeField] private AudioClip closeSound;
+		[Tooltip("The game panel arriving in a menu that is already open")]
+		[SerializeField] private AudioClip gamePanelShownSound;
+
 		private Transform camTransform => MainXRRig.Camera.transform;
 
 		private bool hasPose;
@@ -256,6 +262,7 @@ namespace Anaglyph.LaserTag.Interface
 
 		private void OnNetworkStateChanged(NetcodeState state)
 		{
+			bool wasInSession = inSession;
 			inSession = state == NetcodeState.Connected;
 			if (!IsPanelAvailable(screenPanel)) ScreenPanel = connectionPanel;
 			if (state == NetcodeState.Connected && !NetcodeManagement.IsHosting &&
@@ -265,6 +272,7 @@ namespace Anaglyph.LaserTag.Interface
 				SetVisibility(true, false);
 			else ApplyPanelVisibility();
 			ApplyMenuPresentation();
+			if (!wasInSession && inSession && IsVisible && !OnScreen) PlaySound(gamePanelShownSound);
 		}
 
 		private void OnDestroy()
@@ -601,7 +609,14 @@ namespace Anaglyph.LaserTag.Interface
 			if (!visible) gateMenu.ResetPasswordAccess();
 			sessionDiscoveryController.SetRecoveryMenuOpen(visible && recoveryRequested);
 			ApplyMenuPresentation();
-			if (changed) VisibilityChanged.Invoke();
+			if (!changed) return;
+			PlaySound(visible ? openSound : closeSound);
+			VisibilityChanged.Invoke();
+		}
+
+		private void PlaySound(AudioClip clip)
+		{
+			if (clip != null && audioSource != null && audioSource.isActiveAndEnabled) audioSource.PlayOneShot(clip);
 		}
 
 		private void ApplyPanelVisibility()
