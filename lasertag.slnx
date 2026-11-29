@@ -34,6 +34,7 @@
   <Project Path="Anaglyph.LaserTag.PlayModeTests.csproj" />
   <Project Path="Anaglyph.Bluetooth.csproj" />
   <Project Path="Freecam.csproj" />
+  <Project Path="Anaglyph.LaserTag.SpacesBuild.Editor.csproj" />
   <Project Path="Anaglyph.Menu.Editor.csproj" />
   <Project Path="Unity.XR.Interaction.Toolkit.Samples.InteractionSimulator.Editor.csproj" />
   <Project Path="Anaglyph.LaserTag.AndroidXRBuild.Editor.csproj" />

@@ -27,6 +27,23 @@ namespace Anaglyph.XR.SharedSpaces
 	{
 		public static bool InProgress { get; private set; }
 
+		/// <summary>Development builds: creating this file (e.g. with adb shell touch) captures a diagnosis.</summary>
+		public static string CaptureRequestFile => Path.Combine(EnvScan.DefaultDirectory, "capture-diagnosis");
+
+		[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+		private static async void WatchForCaptureRequests()
+		{
+			if (!Debug.isDebugBuild || Application.isEditor) return;
+			while (Application.isPlaying)
+			{
+				await Awaitable.WaitForSecondsAsync(2);
+				if (!File.Exists(CaptureRequestFile)) continue;
+				File.Delete(CaptureRequestFile);
+				try { await CaptureAsync(); }
+				catch (Exception e) { Debug.LogException(e); }
+			}
+		}
+
 		/// <summary>Captures everything available; returns the folder written, or throws.</summary>
 		public static async Awaitable<string> CaptureAsync()
 		{

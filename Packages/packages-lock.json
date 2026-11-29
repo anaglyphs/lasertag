@@ -60,6 +60,16 @@
       },
       "url": "https://packages.unity.com"
     },
+    "com.qualcomm.snapdragon.spaces": {
+      "version": "file:com.qualcomm.snapdragon.spaces-1.0.4.tgz",
+      "depth": 0,
+      "source": "local-tarball",
+      "dependencies": {
+        "com.unity.xr.openxr": "1.10.0",
+        "com.unity.xr.arfoundation": "5.1.1",
+        "com.unity.xr.interaction.toolkit": "2.5.4"
+      }
+    },
     "com.ramtype0.meshia.mesh-simplification": {
       "version": "file:com.ramtype0.meshia.mesh-simplification",
       "depth": 0,
