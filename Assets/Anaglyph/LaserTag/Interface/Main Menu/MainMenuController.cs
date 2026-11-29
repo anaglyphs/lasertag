@@ -16,7 +16,6 @@ namespace Anaglyph.LaserTag.Interface
 {
 	public class MainMenuController : MonoBehaviour
 	{
-		private const float AutoCloseDistance = 5f;
 		private const string TriggerActionName = "OnFire";
 
 		[SerializeField] private InputAction showMenuAction;
@@ -25,6 +24,7 @@ namespace Anaglyph.LaserTag.Interface
 		[SerializeField] private float protectedMenuClickWindow = 0.8f;
 
 		[SerializeField] private float radius = 1;
+		[SerializeField] private float autoCloseDistance = 2f;
 		[SerializeField] private UIToolkitPanelXRSetup connectionPanel;
 		[SerializeField] private UIToolkitPanelXRSetup gamePanel;
 		[SerializeField] private UIToolkitPanelXRSetup settingsPanel;
@@ -96,16 +96,10 @@ namespace Anaglyph.LaserTag.Interface
 		/// </summary>
 		public bool GamePanelOnHand { get; private set; }
 
-		// where panels overlap in a headset: the game panel arrives behind its neighbours and jumps over them
+		// where panels overlap in a headset: the game panel is behind its neighbours only while coming in or out
 		private const int BehindOtherPanels = -1, InFrontOfOtherPanels = 1, InFrontOfEverything = 2;
 		private UnderlaidUIDocument gamePanelLayer;
 
-		private void ApplyGamePanelDrawPriority()
-		{
-			if (gamePanelLayer == null) return;
-			bool onOrNearHand = GamePanelOnHand || gamePanelOnHandProgress > 0;
-			gamePanelLayer.DrawPriority = onOrNearHand ? InFrontOfOtherPanels : BehindOtherPanels;
-		}
 		public event Action GamePanelOnHandChanged = delegate { };
 		/// <summary>The game panel is on its way to the hand, not there yet.</summary>
 		public bool GamePanelIsJumpingToHand => GamePanelOnHand && gamePanelOnHandProgress < 1;
@@ -125,7 +119,6 @@ namespace Anaglyph.LaserTag.Interface
 			GamePanelOnHand = onHand;
 			gamePanelOnHandProgressAtTransitionStart = gamePanelOnHandProgress;
 			gamePanelHandTransitionTime = 0;
-			ApplyGamePanelDrawPriority();
 			if (!onHand && IsVisible) SetPose();
 			ApplyPanelVisibility();
 			ApplyMenuPresentation();
@@ -139,7 +132,6 @@ namespace Anaglyph.LaserTag.Interface
 			GamePanelOnHand = false;
 			gamePanelOnHandProgress = 0;
 			gamePanelHandTransitionTime = 1;
-			ApplyGamePanelDrawPriority();
 			otherPanelsAwayProgress = 0;
 			transitionProgress = 0;
 			isWaitingForOpeningPose = false;
@@ -197,7 +189,6 @@ namespace Anaglyph.LaserTag.Interface
 			gamePanelScale = gamePanel.transform.localScale;
 			secretsPanel.SetVisible(false);
 			gamePanelLayer = gamePanel.GetComponent<UnderlaidUIDocument>();
-			ApplyGamePanelDrawPriority();
 			if (secretsPanel.TryGetComponent(out UnderlaidUIDocument secretsLayer)) secretsLayer.DrawPriority = InFrontOfEverything;
 
 			showMenuAction.performed += OnShowMenuPerformed;
@@ -415,7 +406,6 @@ namespace Anaglyph.LaserTag.Interface
 				if (gamePanelOnHandProgress == onHandTarget)
 				{
 					ApplyPanelVisibility();
-					ApplyGamePanelDrawPriority();
 					GamePanelJumpEnded.Invoke();
 				}
 			}
@@ -486,7 +476,7 @@ namespace Anaglyph.LaserTag.Interface
 			// Measure walking distance from the menu's placement origin, ignoring height.
 			Vector3 offset = userPosition - transform.position;
 			offset.y = 0;
-			if (IsVisible && offset.sqrMagnitude > AutoCloseDistance * AutoCloseDistance)
+			if (IsVisible && offset.sqrMagnitude > autoCloseDistance * autoCloseDistance)
 				SetVisibility(false, false);
 		}
 
@@ -495,6 +485,8 @@ namespace Anaglyph.LaserTag.Interface
 			if (OnScreen) return;
 			float lerp = transitionCurve.Evaluate(transitionProgress);
 			float gamePanelLerp = transitionCurve.Evaluate(gamePanelPresence);
+			if (gamePanelLayer != null)
+				gamePanelLayer.DrawPriority = gamePanelPresence < 1 ? BehindOtherPanels : InFrontOfOtherPanels;
 			float panelWidthsBesideCenter = Mathf.Lerp(0.5f, 1, gamePanelLerp);
 			float onHandLerp = gamePanelOnHandProgress;
 			// the other panels step back, as when closing, while the game panel is on the hand

@@ -89,11 +89,12 @@ MonoBehaviour:
   verticalOffset: -0.2
   protectedMenuClickWindow: 0.8
   radius: 1.5
+  autoCloseDistance: 3
   connectionPanel: {fileID: 6567378669736010760}
   gamePanel: {fileID: 1075698427333703147}
   settingsPanel: {fileID: 6691546867971027795}
   panelWidth: 0.6
-  transitionLength: 0.1
+  transitionLength: 0.15
   transitionCurve:
     serializedVersion: 2
     m_Curve:
@@ -122,11 +123,14 @@ MonoBehaviour:
   gamePanelScaleOnHand: 0.4
   gamePanelDistanceBesideHandInMeters: -0.15
   gamePanelHandTransitionLength: 0.5
+  gamePanelJumpHeightInMeters: 0.3
   secretsPanel: {fileID: 4584396281080603223}
   secretsPanelGapBehindGamePanelInMeters: 0.01
   hostPrototypeZombiesSetting: {fileID: 11400000, guid: 4fbff79f284a84521a5192562a1b40cb, type: 2}
   statusBar: {fileID: 6658489587478642456}
   barGapInMeters: 0.02
+  passthroughBrightnessWhileOpen: 0.5
+  passthroughFadeSeconds: 0.2
 --- !u!114 &7168057922247978476
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -370,8 +374,10 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Anaglyph.XR.UILayers::Anaglyph.XR.UILayers.UnderlaidUIDocument
   mirroredUnityLayerName: Composited UI
-  drawOverScene: 1
   holeShader: {fileID: 4800000, guid: cc6c2b055b7994b2b9c453deafc926a3, type: 3}
+  drawOverScene: 1
+  overSceneSortingOrder: 31000
+  drawPriority: 0
   mirrorCameraRendererIndex: 1
   panelPixelsPerUnit: 100
   textureScale: 1.5
@@ -580,8 +586,10 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Anaglyph.XR.UILayers::Anaglyph.XR.UILayers.UnderlaidUIDocument
   mirroredUnityLayerName: Composited UI
-  drawOverScene: 1
   holeShader: {fileID: 4800000, guid: cc6c2b055b7994b2b9c453deafc926a3, type: 3}
+  drawOverScene: 1
+  overSceneSortingOrder: 31000
+  drawPriority: 0
   mirrorCameraRendererIndex: 1
   panelPixelsPerUnit: 100
   textureScale: 1.5
@@ -815,8 +823,10 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Anaglyph.XR.UILayers::Anaglyph.XR.UILayers.UnderlaidUIDocument
   mirroredUnityLayerName: Composited UI
-  drawOverScene: 1
   holeShader: {fileID: 4800000, guid: cc6c2b055b7994b2b9c453deafc926a3, type: 3}
+  drawOverScene: 1
+  overSceneSortingOrder: 31000
+  drawPriority: 0
   mirrorCameraRendererIndex: 1
   panelPixelsPerUnit: 100
   textureScale: 1.5
@@ -1052,8 +1062,10 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Anaglyph.XR.UILayers::Anaglyph.XR.UILayers.UnderlaidUIDocument
   mirroredUnityLayerName: Composited UI
-  drawOverScene: 1
   holeShader: {fileID: 4800000, guid: cc6c2b055b7994b2b9c453deafc926a3, type: 3}
+  drawOverScene: 1
+  overSceneSortingOrder: 31000
+  drawPriority: 0
   mirrorCameraRendererIndex: 1
   panelPixelsPerUnit: 100
   textureScale: 1.5
@@ -1276,8 +1288,10 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Anaglyph.XR.UILayers::Anaglyph.XR.UILayers.UnderlaidUIDocument
   mirroredUnityLayerName: Composited UI
-  drawOverScene: 1
   holeShader: {fileID: 4800000, guid: cc6c2b055b7994b2b9c453deafc926a3, type: 3}
+  drawOverScene: 1
+  overSceneSortingOrder: 31000
+  drawPriority: 0
   mirrorCameraRendererIndex: 1
   panelPixelsPerUnit: 100
   textureScale: 1.5
@@ -1485,8 +1499,10 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Anaglyph.XR.UILayers::Anaglyph.XR.UILayers.UnderlaidUIDocument
   mirroredUnityLayerName: Composited UI
-  drawOverScene: 1
   holeShader: {fileID: 4800000, guid: cc6c2b055b7994b2b9c453deafc926a3, type: 3}
+  drawOverScene: 1
+  overSceneSortingOrder: 31000
+  drawPriority: 0
   mirrorCameraRendererIndex: 1
   panelPixelsPerUnit: 100
   textureScale: 1.5
