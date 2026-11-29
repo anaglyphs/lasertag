@@ -12,6 +12,7 @@ using Unity.Netcode.Transports.UTP;
 using Unity.Services.Authentication;
 using Unity.Services.Core;
 using Unity.Services.Multiplayer;
+using Unity.Services.Qos;
 using UnityEngine;
 
 namespace Anaglyph.Netcode
@@ -172,6 +173,9 @@ namespace Anaglyph.Netcode
 			CurrentSession = null;
 			CurrentSessionName = "";
 			isAttemptingConnection = false;
+			servicesSetup = null;
+			fastestRelayRegion = null;
+			sessionLeave = Task.CompletedTask;
 
 			directTwoWayLinkHost?.Dispose();
 			directTwoWayLinkHost = null;
@@ -199,16 +203,25 @@ namespace Anaglyph.Netcode
 				manager.ConnectionApprovalCallback = ApproveJoiningClient;
 
 			if (DirectJoiningSupported) directGroup = new WifiDirectGroup();
+
+			WarmUpUnityServicesOnceOnline(Application.exitCancellationToken);
 		}
 
 		private static void OnConnectionEvent(NetworkManager manager, ConnectionEventData data)
 		{
 			if (ThisClientConnected(data))
 			{
-				isAttemptingConnection = false;
-				State = NetcodeState.Connected;
+				// the network connects before the service hands back the session, and with it the room code
+				bool waitingForUnityServicesSession = manager.NetworkConfig.UseCMBService && CurrentSession == null;
+				if (!waitingForUnityServicesSession) MarkConnected();
 			}
 			else if (ThisClientDisconnected(data)) EndAttempt();
+		}
+
+		private static void MarkConnected()
+		{
+			isAttemptingConnection = false;
+			State = NetcodeState.Connected;
 		}
 
 		private static void EndAttempt()
@@ -308,7 +321,7 @@ namespace Anaglyph.Netcode
 					break;
 
 				case Protocol.UnityService:
-					ConnectUnityServices(DateTime.Now.ToString("HHmmssffff"));
+					StartUnityServicesSession(null);
 					break;
 
 				case Protocol.Direct:
@@ -493,7 +506,62 @@ namespace Anaglyph.Netcode
 				enabled ? Encoding.UTF8.GetBytes(GameVersion) : Array.Empty<byte>();
 		}
 
-		private static async Task SetupServices()
+		private const float WarmUpOfflineCheckSeconds = 2;
+		private const float WarmUpRetryAfterFailureSeconds = 30;
+
+		// shared so the warm-up and a host or join never sign in twice at once
+		private static Task servicesSetup;
+		// null until measured; hosting without it makes the service measure regions itself
+		private static string fastestRelayRegion;
+
+		/// <summary>Signs in and measures relay regions once the device has internet, so hosting skips both.</summary>
+		private static async void WarmUpUnityServicesOnceOnline(CancellationToken ct)
+		{
+			try
+			{
+				while (true)
+				{
+					float secondsUntilNextTry = WarmUpOfflineCheckSeconds;
+
+					if (NetworkConnectivityTest.GetNetworkState() == NetworkState.FullInternet)
+					{
+						try
+						{
+							await SetupServices();
+							fastestRelayRegion ??= await MeasureFastestRelayRegion();
+							Log($"Unity services ready, fastest relay region {fastestRelayRegion}");
+							return;
+						}
+						catch (Exception e)
+						{
+							Log($"Unity services warm-up failed, retrying: {e.Message}", LogType.Warning);
+							secondsUntilNextTry = WarmUpRetryAfterFailureSeconds;
+						}
+					}
+
+					await Awaitable.WaitForSecondsAsync(secondsUntilNextTry, ct);
+				}
+			}
+			catch (OperationCanceledException) { }
+		}
+
+		private static async Task<string> MeasureFastestRelayRegion()
+		{
+			var resultsFastestFirst = await QosService.Instance.GetSortedRelayQosResultsAsync(null);
+			if (resultsFastestFirst.Count == 0)
+				throw new Exception("No relay regions answered");
+			return resultsFastestFirst[0].Region;
+		}
+
+		private static Task SetupServices()
+		{
+			bool needsSetup = servicesSetup == null || servicesSetup.IsFaulted || servicesSetup.IsCanceled ||
+			                  (servicesSetup.IsCompleted && !AuthenticationService.Instance.IsSignedIn);
+			if (needsSetup) servicesSetup = InitializeServicesAndSignIn();
+			return servicesSetup;
+		}
+
+		private static async Task InitializeServicesAndSignIn()
 		{
 			if (UnityServices.State == ServicesInitializationState.Uninitialized)
 				await UnityServices.InitializeAsync();
@@ -502,7 +570,12 @@ namespace Anaglyph.Netcode
 				await AuthenticationService.Instance.SignInAnonymouslyAsync();
 		}
 
-		public static async void ConnectUnityServices(string id)
+		/// <summary>Joins the Unity services room a host shared as <paramref name="roomCode"/>.</summary>
+		public static void ConnectUnityServices(string roomCode) =>
+			StartUnityServicesSession(roomCode.Trim().ToUpperInvariant());
+
+		/// <summary>Creates a new room when <paramref name="roomCodeToJoin"/> is null.</summary>
+		private static async void StartUnityServicesSession(string roomCodeToJoin)
 		{
 			// checked before PrepareNextTask so a repeat call can't cancel the attempt in flight
 			if (State != NetcodeState.Disconnected)
@@ -510,12 +583,17 @@ namespace Anaglyph.Netcode
 
 			try
 			{
-				await ConnectUnityServices(id, PrepareNextTask());
+				await StartUnityServicesSession(roomCodeToJoin, PrepareNextTask());
 			}
 			catch (OperationCanceledException)
 			{
 				// whoever cancelled (Disconnect, a new attempt, app exit) owns the state now
 				Log("Cancelled connecting to Unity services");
+			}
+			catch (SessionException e) when (e.Error == SessionError.SessionNotFound)
+			{
+				Log($"No room with code {roomCodeToJoin}", LogType.Warning);
+				EndAttempt();
 			}
 			catch (Exception e)
 			{
@@ -534,7 +612,7 @@ namespace Anaglyph.Netcode
 			ErrorRaised.Invoke(new Error(ErrorKind.ServicesUnavailable));
 		}
 
-		private static async Task ConnectUnityServices(string id, CancellationToken ct)
+		private static async Task StartUnityServicesSession(string roomCodeToJoin, CancellationToken ct)
 		{
 			SetNetworkTransportType(Protocol.UnityService);
 
@@ -542,33 +620,26 @@ namespace Anaglyph.Netcode
 
 			ConfigureConnectionApproval(false);
 
-			CurrentSessionName = id;
+			CurrentSession = null;
+			CurrentSessionName = roomCodeToJoin ?? "";
 			State = NetcodeState.Connecting;
 			isAttemptingConnection = true;
 
-			if (Time.time < cooldownDoneTime)
-			{
-				float waitTime = cooldownDoneTime - Time.time;
-				await Awaitable.WaitForSecondsAsync(waitTime, ct);
-			}
+			// still a member of the room being left, which would refuse this attempt
+			await sessionLeave;
 
-			ct.ThrowIfCancellationRequested();
-
-			cooldownDoneTime = Time.time + cooldownSeconds;
+			await WaitOutRequestCooldown(ct);
 
 			// services init and sign-in take no token
 			await SetupServices();
 
 			ct.ThrowIfCancellationRequested();
 
-			SessionOptions options = new SessionOptions
-			{
-				Name = id,
-				MaxPlayers = 20
-			}.WithDistributedAuthorityNetwork();
-
-			// cancelling also stops the network start the join triggers
-			ISession session = await MultiplayerService.Instance.CreateOrJoinSessionAsync(id, options, ct);
+			// every hosted room is new, so a room that emptied can never block hosting
+			// cancelling also stops the network start the session triggers
+			ISession session = roomCodeToJoin == null
+				? await CreateRoomRetryingStalls(ct)
+				: await MultiplayerService.Instance.JoinSessionByCodeAsync(roomCodeToJoin, new JoinSessionOptions(), ct);
 
 			// cancelled after the join completed but before this continuation ran.
 			// leaving also stops the session's network
@@ -579,12 +650,70 @@ namespace Anaglyph.Netcode
 			}
 
 			CurrentSession = session;
+			CurrentSessionName = session.Code ?? roomCodeToJoin ?? "";
 			CurrentSession.RemovedFromSession += delegate
 			{
 				manager.Shutdown();
 				CurrentSession = null;
 			};
+
+			if (manager.IsConnectedClient) MarkConnected();
 		}
+
+		private const float RoomCreationStallSeconds = 15;
+		private const int RoomCreationAttempts = 3;
+
+		/// <summary>
+		/// The service sometimes takes minutes to finish a room, while a fresh room usually takes seconds,
+		/// so a stalled room is abandoned for a new one. The last attempt waits as long as the service allows.
+		/// </summary>
+		private static async Task<ISession> CreateRoomRetryingStalls(CancellationToken ct)
+		{
+			for (int attempt = 1; ; attempt++)
+			{
+				if (attempt > 1) await WaitOutRequestCooldown(ct);
+
+				using CancellationTokenSource stallCanceller = CancellationTokenSource.CreateLinkedTokenSource(ct);
+				Task<IHostSession> creation = MultiplayerService.Instance.CreateSessionAsync(new SessionOptions
+				{
+					Name = Application.productName,
+					MaxPlayers = 20
+				}.WithDistributedAuthorityNetwork(fastestRelayRegion), stallCanceller.Token);
+
+				if (attempt < RoomCreationAttempts)
+				{
+					float giveUpTime = Time.realtimeSinceStartup + RoomCreationStallSeconds;
+					while (!creation.IsCompleted && Time.realtimeSinceStartup < giveUpTime)
+						await Awaitable.NextFrameAsync(ct);
+					if (!creation.IsCompleted) stallCanceller.Cancel();
+				}
+
+				try
+				{
+					return await creation;
+				}
+				catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+				{
+					Log($"Room creation stalled for {RoomCreationStallSeconds} s, trying a fresh room", LogType.Warning);
+				}
+				catch (SessionException e) when (e.Error == SessionError.RateLimitExceeded && attempt < RoomCreationAttempts)
+				{
+					Log("Room creation rate limited, trying again", LogType.Warning);
+				}
+			}
+		}
+
+		/// <summary>The service refuses requests that come too close together.</summary>
+		private static async Task WaitOutRequestCooldown(CancellationToken ct)
+		{
+			if (Time.time < cooldownDoneTime)
+				await Awaitable.WaitForSecondsAsync(cooldownDoneTime - Time.time, ct);
+			ct.ThrowIfCancellationRequested();
+			cooldownDoneTime = Time.time + cooldownSeconds;
+		}
+
+		// completes once the room this device last left no longer counts it as a member
+		private static Task sessionLeave = Task.CompletedTask;
 
 		public static async void Disconnect()
 		{
@@ -594,17 +723,23 @@ namespace Anaglyph.Netcode
 			LeaveDirectGroup();
 			State = NetcodeState.Disconnected;
 
+			if (CurrentSession != null)
+				sessionLeave = LeaveIgnoringErrors(CurrentSession);
+			await sessionLeave;
+
+			manager.Shutdown();
+		}
+
+		private static async Task LeaveIgnoringErrors(ISession session)
+		{
 			try
 			{
-				if (CurrentSession != null)
-					await CurrentSession.LeaveAsync();
+				await session.LeaveAsync();
 			}
 			catch (SessionException e)
 			{
 				Debug.LogException(e);
 			}
-
-			manager.Shutdown();
 		}
 
 		public static bool ThisClientConnected(ConnectionEventData data)
@@ -675,7 +810,7 @@ namespace Anaglyph.Netcode
 
 		private static void Log(string str, LogType logType = LogType.Log)
 		{
-			Debug.unityLogger.Log($"[{nameof(NetcodeManagement)}] {str}", logType);
+			Debug.unityLogger.Log(logType, (object)$"[{nameof(NetcodeManagement)}] {str}");
 		}
 	}
 }
