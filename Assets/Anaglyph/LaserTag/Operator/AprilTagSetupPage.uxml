@@ -2,12 +2,12 @@
     <Style src="project://database/Assets/Anaglyph/LaserTag/Interface/AprilTagSetup.uss?fileID=7433441132597879392&amp;guid=690749010bfe496d9943e399fdf472f0&amp;type=3#AprilTagSetup"/>
     <Style src="project://database/Assets/Anaglyph/LaserTag/Interface/LaserTagStyle.uss?fileID=7433441132597879392&amp;guid=9bde092a3b54b4999a5046033ab19531&amp;type=3#LaserTagStyle"/>
     <Style src="project://database/Assets/Anaglyph/LaserTag/Operator/OperatorStyle.uss?fileID=7433441132597879392&amp;guid=50e7e683e56714de0b0ad7967c86b879&amp;type=3#OperatorStyle"/>
-    <ui:VisualElement class="page-template-root">
-        <Anaglyph.Menu.NavHeader>
-            <Bindings>
-                <UnityEngine.Localization.LocalizedString property="Title" table="Map" entry="tag-setup.title"/>
-            </Bindings>
-        </Anaglyph.Menu.NavHeader>
+    <Anaglyph.Menu.NavHeader>
+        <Bindings>
+            <UnityEngine.Localization.LocalizedString property="Title" table="Map" entry="tag-setup.title"/>
+        </Bindings>
+    </Anaglyph.Menu.NavHeader>
+    <ui:VisualElement class="panel-content">
         <ui:Label name="setup-space" text="Space: example" class="body-copy"/>
         <ui:Label name="setup-step" text="Step 1/3" class="tag-setup-step"/>
         <ui:ScrollView class="tag-setup-scroll">

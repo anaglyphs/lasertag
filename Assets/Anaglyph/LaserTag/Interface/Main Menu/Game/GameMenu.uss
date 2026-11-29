@@ -23,9 +23,7 @@
     --text-color: var(--secondary);
     flex-grow: 1;
     flex-basis: 0;
-    margin: 0;
-    margin-left: 2px;
-    margin-right: 2px;
+    margin: 0 2px;
     border-width: 0;
     border-color: var(--primary);
     border-radius: 0;
@@ -57,7 +55,7 @@
     width: 46%;
     height: 44%;
     margin: 2%;
-    padding: 4px;
+    padding: var(--spacing-small, 4px);
     align-items: center;
     justify-content: center;
     background-color: rgba(0, 0, 0, 0);

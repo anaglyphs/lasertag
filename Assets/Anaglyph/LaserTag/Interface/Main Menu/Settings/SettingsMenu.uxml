@@ -1,4 +1,5 @@
 <ui:UXML xmlns:ui="UnityEngine.UIElements" editor-extension-mode="False">
+    <ui:Template name="SettingsAboutPage" src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/Settings/SettingsAboutPage.uxml?fileID=9197481963319205126&amp;guid=e80d07a3eefd543929218eb6c041d232&amp;type=3#SettingsAboutPage"/>
     <ui:Template name="SettingsAlignmentSightingPage" src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/Settings/SettingsAlignmentSightingPage.uxml?fileID=9197481963319205126&amp;guid=475e00eca673c42a58890b7a73d6551f&amp;type=3#SettingsAlignmentSightingPage"/>
     <ui:Template name="SettingsConsolePage" src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/Settings/SettingsConsolePage.uxml?fileID=9197481963319205126&amp;guid=29fff76d7449646bd813bb3c6cc8fc6c&amp;type=3#SettingsConsolePage"/>
     <ui:Template name="SettingsDebuggingPage" src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/Settings/SettingsDebuggingPage.uxml?fileID=9197481963319205126&amp;guid=9bf826ccd1d164ad3b161157ee49f263&amp;type=3#SettingsDebuggingPage"/>
@@ -14,6 +15,9 @@
             </Anaglyph.Menu.NavPage>
             <Anaglyph.Menu.NavPage name="debugging-page">
                 <ui:Instance template="SettingsDebuggingPage"/>
+            </Anaglyph.Menu.NavPage>
+            <Anaglyph.Menu.NavPage name="about-page">
+                <ui:Instance template="SettingsAboutPage"/>
             </Anaglyph.Menu.NavPage>
             <Anaglyph.Menu.NavPage name="alignment-sighting-page">
                 <ui:Instance template="SettingsAlignmentSightingPage"/>

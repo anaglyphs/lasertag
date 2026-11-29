@@ -14,7 +14,6 @@
     --scrollbar-size: 24px;
     --scrollbar-button-clearance: 28px;
     --panel-padding: 12px;
-    --panel-padding-negative: -12px;
     --header-button-size: 38px;
     --font-nav-title: url("project://database/Assets/Resources/Fonts/DINishCondensed-Light.ttf?fileID=12800000&guid=67a02d15b790b4aa98aa67d81f08ef7c&type=3#DINishCondensed-Light");
     --highlight: rgb(255, 255, 255);
@@ -45,9 +44,14 @@
     background-color: var(--secondary);
     color: rgb(255, 255, 255);
     font-size: var(--font-size-body, 20px);
-    padding: var(--panel-padding, 12px);
     border-width: var(--panel-border-width, 2px);
     border-color: var(--primary);
+}
+
+/* A panel's padded area: everything but its nav header */
+.panel-content {
+    flex-grow: 1;
+    padding: var(--panel-padding, 12px);
 }
 
 .multiplayer-panel {
@@ -163,47 +167,16 @@ RadioButton #unity-checkmark {
     flex-grow: 1;
 }
 
-.nav-page {
-    justify-content: flex-start;
-}
-
 .nav-page--modal-transition {
     background-color: var(--secondary, rgb(20, 20, 20));
 }
 
-.page-template-root {
-    flex-grow: 1;
-    justify-content: flex-start;
-}
-
-/* A panel's navigation fills the whole panel; its pages pad their content back in */
-.menu-root > .nav-view {
-    margin-top: var(--panel-padding-negative);
-    margin-left: var(--panel-padding-negative);
-    margin-right: var(--panel-padding-negative);
-    margin-bottom: var(--panel-padding-negative);
-}
-
-.menu-root > .nav-view .page-template-root {
-    padding-left: var(--panel-padding);
-    padding-right: var(--panel-padding);
-    padding-bottom: var(--panel-padding);
-}
-
-.menu-root > .nav-view .nav-header {
-    margin-top: 0;
-}
-
-/* Solid bar flush with the panel's edges */
+/* Solid bar across the panel, above its content */
 .nav-header {
     flex-direction: row;
     align-items: center;
     flex-shrink: 0;
     height: var(--control-min-height, 46px);
-    margin-top: var(--panel-padding-negative);
-    margin-left: var(--panel-padding-negative);
-    margin-right: var(--panel-padding-negative);
-    margin-bottom: var(--spacing-large, 12px);
     padding-left: var(--spacing-small, 4px);
     padding-right: var(--spacing-medium, 8px);
     background-color: var(--primary);

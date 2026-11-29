@@ -2,13 +2,16 @@
     align-items: center;
     flex-shrink: 0;
     margin-top: auto;
-    padding: var(--spacing-small, 4px) 0;
+    padding-top: var(--spacing-small, 4px);
+    padding-bottom: var(--spacing-small, 4px);
 }
 
 .unity-button.host-mode-tile {
     width: 52px;
     height: 52px;
-    margin: var(--spacing-small, 4px) 0;
+    margin: 0;
+    margin-top: var(--spacing-small, 4px);
+    margin-bottom: var(--spacing-small, 4px);
     padding: 0;
     flex-direction: row;
     align-items: center;
@@ -84,7 +87,6 @@
 
 /* height holds three lines */
 .host-mode-about {
-	
     flex-shrink: 0;
     height: 60px;
     white-space: normal;

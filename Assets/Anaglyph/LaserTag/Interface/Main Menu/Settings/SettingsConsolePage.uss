@@ -9,8 +9,8 @@
     border-width: 1px;
     background-color: rgb(0, 0, 0);
     padding: 6px;
-    margin-top: 4px;
-    margin-bottom: 4px;
+    margin-top: var(--spacing-small, 4px);
+    margin-bottom: var(--spacing-small, 4px);
 }
 
 .console-entry {
@@ -38,6 +38,6 @@
 
 .console-clear-button {
     width: 130px;
-    margin-left: 8px;
+    margin-left: var(--spacing-medium, 8px);
     -unity-text-align: middle-center;
 }

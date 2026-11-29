@@ -1,5 +1,9 @@
 /* Map editor palette */
 
+.palette {
+    flex-grow: 1;
+}
+
 .palette-body {
     flex-grow: 1;
     flex-direction: row;

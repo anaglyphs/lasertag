@@ -178,6 +178,14 @@ MonoBehaviour:
     m_Localized: Dominant hand
     m_Metadata:
       m_Items: []
+  - m_Id: 29191608166506496
+    m_Localized: About
+    m_Metadata:
+      m_Items: []
+  - m_Id: 29191608170700800
+    m_Localized: About
+    m_Metadata:
+      m_Items: []
   references:
     version: 2
     RefIds:

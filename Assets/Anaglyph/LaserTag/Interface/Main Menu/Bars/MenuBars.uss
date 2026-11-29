@@ -1,13 +1,9 @@
-.menu-bar {
-    flex-grow: 1;
-}
-
 .menu-status-bar {
     flex-direction: row;
     align-items: center;
     justify-content: space-between;
-    padding-top: 0;
-    padding-bottom: 0;
+    padding-left: var(--panel-padding, 12px);
+    padding-right: var(--panel-padding, 12px);
 }
 
 .battery {
