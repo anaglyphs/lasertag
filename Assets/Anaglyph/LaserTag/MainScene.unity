@@ -249,25 +249,6 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   ShowTopMostFoldoutHeaderGroup: 1
---- !u!1 &1245704097 stripped
-GameObject:
-  m_CorrespondingSourceObject: {fileID: 2459965662535751644, guid: ba88e2a7f879c439fb8421479dd720a7, type: 3}
-  m_PrefabInstance: {fileID: 3916737362139618993}
-  m_PrefabAsset: {fileID: 0}
---- !u!114 &1245704106
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1245704097}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: e7212057653b34bf89a3ad74d75c9dfb, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Anaglyph.Netcode::Anaglyph.Netcode.NetcodeSoundEffects
-  connected: {fileID: 8300000, guid: 7c7cb2f7e5c5b4904b20ac10c265c872, type: 3}
-  disconnected: {fileID: 0}
 --- !u!1001 &1304304712
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -452,54 +433,6 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 45, y: 0, z: 0}
---- !u!1 &1579371974
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 1579371976}
-  - component: {fileID: 1579371975}
-  m_Layer: 0
-  m_Name: XR Display Settings
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 1
---- !u!114 &1579371975
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1579371974}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 3f3d1d60081b3413e95c5a9f515b8ecf, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::XRDisplaySettings
-  targetRefreshRate: 90
-  foveationLevel: 0.1
-  cpuPerformanceLevel: 50
-  gpuPerformanceLevel: 50
---- !u!4 &1579371976
-Transform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1579371974}
-  serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 0, z: 0}
-  m_LocalScale: {x: 1, y: 1, z: 1}
-  m_ConstrainProportionsScale: 0
-  m_Children: []
-  m_Father: {fileID: 0}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &231142275955101727
 GameObject:
   m_ObjectHideFlags: 0
@@ -528,8 +461,11 @@ GameObject:
   m_Component:
   - component: {fileID: 6264381937039358723}
   - component: {fileID: 6264381937039358724}
+  - component: {fileID: 6264381937039358727}
+  - component: {fileID: 6264381937039358726}
+  - component: {fileID: 6264381937039358725}
   m_Layer: 0
-  m_Name: Settings Manager
+  m_Name: General Globals
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -647,10 +583,7 @@ PrefabInstance:
     m_RemovedComponents: []
     m_RemovedGameObjects: []
     m_AddedGameObjects: []
-    m_AddedComponents:
-    - targetCorrespondingSourceObject: {fileID: 2459965662535751644, guid: ba88e2a7f879c439fb8421479dd720a7, type: 3}
-      insertIndex: -1
-      addedObject: {fileID: 1245704106}
+    m_AddedComponents: []
   m_SourcePrefab: {fileID: 100100000, guid: ba88e2a7f879c439fb8421479dd720a7, type: 3}
 --- !u!4 &5146515205449476641
 Transform:
@@ -725,6 +658,134 @@ MonoBehaviour:
   m_EditorClassIdentifier: Anaglyph.Lasertag::Anaglyph.Lasertag.LasertagSettings
   damagedRedVision: {fileID: 11400000, guid: b813fbe3231576640b9402131ed4d833, type: 2}
   lightEffects: {fileID: 11400000, guid: 5390df5bc7d02f14081ac7755da55437, type: 2}
+--- !u!82 &6264381937039358725
+AudioSource:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1927584122978771801}
+  m_Enabled: 1
+  serializedVersion: 4
+  OutputAudioMixerGroup: {fileID: 0}
+  m_audioClip: {fileID: 0}
+  m_Resource: {fileID: 0}
+  m_PlayOnAwake: 1
+  m_Volume: 1
+  m_Pitch: 1
+  Loop: 0
+  Mute: 0
+  Spatialize: 0
+  SpatializePostEffects: 0
+  Priority: 128
+  DopplerLevel: 1
+  MinDistance: 1
+  MaxDistance: 500
+  Pan2D: 0
+  rolloffMode: 0
+  BypassEffects: 0
+  BypassListenerEffects: 0
+  BypassReverbZones: 0
+  rolloffCustomCurve:
+    serializedVersion: 2
+    m_Curve:
+    - serializedVersion: 3
+      time: 0
+      value: 1
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    - serializedVersion: 3
+      time: 1
+      value: 0
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    m_PreInfinity: 2
+    m_PostInfinity: 2
+    m_RotationOrder: 4
+  panLevelCustomCurve:
+    serializedVersion: 2
+    m_Curve:
+    - serializedVersion: 3
+      time: 0
+      value: 0
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    m_PreInfinity: 2
+    m_PostInfinity: 2
+    m_RotationOrder: 4
+  spreadCustomCurve:
+    serializedVersion: 2
+    m_Curve:
+    - serializedVersion: 3
+      time: 0
+      value: 0
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    m_PreInfinity: 2
+    m_PostInfinity: 2
+    m_RotationOrder: 4
+  reverbZoneMixCustomCurve:
+    serializedVersion: 2
+    m_Curve:
+    - serializedVersion: 3
+      time: 0
+      value: 1
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    m_PreInfinity: 2
+    m_PostInfinity: 2
+    m_RotationOrder: 4
+--- !u!114 &6264381937039358726
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1927584122978771801}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e7212057653b34bf89a3ad74d75c9dfb, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Anaglyph.Netcode::Anaglyph.Netcode.NetcodeSoundEffects
+  connected: {fileID: 8300000, guid: 7c7cb2f7e5c5b4904b20ac10c265c872, type: 3}
+  disconnected: {fileID: 0}
+  ready: {fileID: 8300000, guid: 3504189eab6dd44ee837665cff6e6557, type: 3}
+--- !u!114 &6264381937039358727
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1927584122978771801}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3f3d1d60081b3413e95c5a9f515b8ecf, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::XRDisplaySettings
+  targetRefreshRate: 90
+  foveationLevel: 0.1
+  cpuPerformanceLevel: 50
+  gpuPerformanceLevel: 50
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0
@@ -737,4 +798,3 @@ SceneRoots:
   - {fileID: 3109736614008989924}
   - {fileID: 6264381937039358723}
   - {fileID: 990915663}
-  - {fileID: 1579371976}

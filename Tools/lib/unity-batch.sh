@@ -51,11 +51,12 @@ run_profile_build() {
 	local unity_exit attempt
 	for attempt in 1 2 3; do
 		unity_exit=0
+		# -activeBuildProfile compiles with the profile's defines at launch, so switching profiles needs no relaunch
 		"$unity_app/Contents/MacOS/Unity" -batchmode -projectPath "$dir" -buildTarget "$build_target" \
-			-executeMethod "${build_method:-Anaglyph.Editor.ProfileBuild.BuildFromCommandLine}" \
+			-activeBuildProfile "$profile" -executeMethod "${build_method:-Anaglyph.Editor.ProfileBuild.BuildFromCommandLine}" \
 			-buildProfilePath "$profile" -buildOutputPath "$output" "$@" -logFile "$log" || unity_exit=$?
 		[ "$unity_exit" -eq 0 ] || [ "$attempt" -eq 3 ] && break
-		# 2: ProfileBuild switched to the profile and needs a relaunch to compile with its defines
+		# 2: the build method found the profile inactive at launch and activated it; it needs a relaunch to compile with its defines
 		if [ "$unity_exit" -eq 2 ]; then
 			echo "switched Unity to $profile, relaunching" >&2
 		# Unity's import workers, starting up mid-build on a busy first launch, can delete Addressables'

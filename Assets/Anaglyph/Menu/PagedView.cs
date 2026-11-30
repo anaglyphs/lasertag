@@ -6,7 +6,7 @@ namespace Anaglyph.Menu
 {
 	/// <summary>
 	/// A vertical list shown one page at a time. Children are packed into pages that fit the viewport;
-	/// the current page is centered and the rest are hidden. Swipe, wheel, the chevrons
+	/// the current page's children are spread evenly over its full height and the rest are hidden. Swipe, wheel, the chevrons
 	/// or a section of the page bar on the right change page. The bar's chevrons above and below its sections
 	/// show when there is a page that way. One page hides the page bar.
 	/// </summary>
@@ -218,7 +218,7 @@ namespace Anaglyph.Menu
 		}
 
 		/// <summary>
-		/// Places each page in its own viewport-tall slot, centered within it, and aims the slide at the current slot.
+		/// Places each page in its own viewport-tall slot, its children spread to fill it, and aims the slide at the current slot.
 		/// </summary>
 		private void ShowPage()
 		{
@@ -233,19 +233,26 @@ namespace Anaglyph.Menu
 				int endChild = EndChildOfPage(page);
 
 				float pageTop = float.MaxValue, pageBottom = float.MinValue;
+				int shownCount = 0;
 				for (int i = firstChild; i < endChild; i++)
 				{
 					if (!IsShown(content[i])) continue;
+					shownCount++;
 					pageTop = Mathf.Min(pageTop, OuterTop(content[i]));
 					pageBottom = Mathf.Max(pageBottom, OuterBottom(content[i]));
 				}
 
 				bool pageMeasurable = measurable && pageTop <= pageBottom;
-				float slotOffset = pageMeasurable ? page * viewportHeight + (viewportHeight - (pageBottom - pageTop)) / 2 - pageTop : 0;
+				float spareHeight = pageMeasurable ? viewportHeight - (pageBottom - pageTop) : 0;
+				// Spare height goes between the children; a lone child is centered
+				float gapBetweenChildren = shownCount > 1 ? spareHeight / (shownCount - 1) : 0;
+				float slotOffset = pageMeasurable ? page * viewportHeight - pageTop + (shownCount == 1 ? spareHeight / 2 : 0) : 0;
+				int shownIndex = 0;
 				for (int i = firstChild; i < endChild; i++)
 				{
-					content[i].style.translate = new Translate(0, slotOffset);
+					content[i].style.translate = new Translate(0, slotOffset + shownIndex * gapBetweenChildren);
 					content[i].style.visibility = i >= firstVisibleChild && i < endVisibleChild ? Visibility.Visible : Visibility.Hidden;
+					if (IsShown(content[i])) shownIndex++;
 				}
 			}
 
