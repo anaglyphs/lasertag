@@ -1,10 +1,20 @@
 <ui:UXML xmlns:ui="UnityEngine.UIElements" editor-extension-mode="False">
-    <Style src="project://database/Assets/Anaglyph/LaserTag/Interface/LaserTagStyle.uss?fileID=7433441132597879392&amp;guid=9bde092a3b54b4999a5046033ab19531&amp;type=3#LaserTagStyle"/>
+    <Style
+		src="project://database/Assets/Anaglyph/LaserTag/Interface/LaserTagStyle.uss?fileID=7433441132597879392&amp;guid=9bde092a3b54b4999a5046033ab19531&amp;type=3#LaserTagStyle"
+	/>
     <Anaglyph.Menu.NavHeader>
         <Bindings>
-            <UnityEngine.Localization.LocalizedString property="Title" table="SettingsMenu" entry="SettingsAboutPage.navheader.title"/>
+            <UnityEngine.Localization.LocalizedString
+				property="Title"
+				table="SettingsMenu"
+				entry="SettingsAboutPage.navheader.title"
+			/>
         </Bindings>
     </Anaglyph.Menu.NavHeader>
-    <ui:VisualElement class="panel-content">
-    </ui:VisualElement>
+    <ui:ScrollView>
+        <ui:Label
+			text="Lasertag, a game by &lt;b&gt;Julian Triveri&lt;/b&gt;&#10;&#10;&lt;b&gt;Credits:&lt;/b&gt;&#10;- SFX from  &lt;a href=&quot;https://soundcloud.com/littlerobotsoundfactory/&quot;&gt;LittleRobotSoundFactory&lt;/a&gt;&#10;- SFX from &lt;a href=&quot;https://soundcloud.com/virix&quot;&gt;ViRiX Dreamcore (David McKee)&lt;/a&gt;&#10;- HDR from &lt;a href=&quot;https://polyhaven.com/&quot;&gt;PolyHaven&lt;/a&gt;&#10;- XFeat + LighterGlue from &lt;a href=&quot;https://www.verlab.dcc.ufmg.br&quot;&gt;VeRLab&lt;/a&gt;&#10;- AprilTag by &lt;a href=&quot;https://april.eecs.umich.edu&quot;&gt;The APRIL Robotics Laboratory at the University of Michigan&lt;/a&gt;&#10;&#10;Dedicated to Ernesto &amp; Matthias"
+			style="white-space: normal;"
+		/>
+    </ui:ScrollView>
 </ui:UXML>

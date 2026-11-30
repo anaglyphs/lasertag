@@ -2,7 +2,8 @@
     "name": "Anaglyph.LaserTag.OpenXRVariantBuild.Editor",
     "rootNamespace": "",
     "references": [
-        "Unity.XR.OpenXR"
+        "Unity.XR.OpenXR",
+        "Anaglyph.LaserTag.ProfileBuildButton.Editor"
     ],
     "includePlatforms": [
         "Editor"

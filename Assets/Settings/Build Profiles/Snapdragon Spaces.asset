@@ -809,7 +809,7 @@ MonoBehaviour:
     - line: '|   il2cppStacktraceInformation:'
     - line: '|     Android: 0'
     - line: '|   managedStrippingLevel:'
-    - line: '|     Android: 4'
+    - line: '|     Android: 2'
     - line: '|   incrementalIl2cppBuild: {}'
     - line: '|   suppressCommonWarnings: 1'
     - line: '|   allowUnsafeCode: 0'

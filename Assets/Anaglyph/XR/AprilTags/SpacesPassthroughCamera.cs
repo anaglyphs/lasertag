@@ -1,5 +1,9 @@
+// The Spaces runtime assembly exists only on Android and in the editor
+#if SNAPDRAGON_SPACES && (UNITY_ANDROID || UNITY_EDITOR)
+#define SPACES_RUNTIME_AVAILABLE
+#endif
 using UnityEngine.XR.ARFoundation;
-#if SNAPDRAGON_SPACES
+#if SPACES_RUNTIME_AVAILABLE
 using System;
 using Qualcomm.Snapdragon.Spaces;
 using UnityEngine;
@@ -16,13 +20,13 @@ namespace Anaglyph.XR.AprilTags
 	public static class SpacesPassthroughCamera
 	{
 		public static bool IsActive(ARCameraManager cameraManager) =>
-#if SNAPDRAGON_SPACES
+#if SPACES_RUNTIME_AVAILABLE
 			cameraManager != null && cameraManager.subsystem is CameraSubsystem;
 #else
 			false;
 #endif
 
-#if SNAPDRAGON_SPACES
+#if SPACES_RUNTIME_AVAILABLE
 		private static string lastLoggedFailure;
 		private static float nextPoseLog;
 
@@ -38,7 +42,7 @@ namespace Anaglyph.XR.AprilTags
 		public static bool TryAcquireFrame(ARCameraManager cameraManager, out PassthroughFrame frame)
 		{
 			frame = default;
-#if SNAPDRAGON_SPACES
+#if SPACES_RUNTIME_AVAILABLE
 			if (!IsActive(cameraManager)) return Fail($"camera subsystem is {cameraManager?.subsystem?.GetType().FullName ?? "null"}");
 			if (HeadPoseAtTimeFeature.Instance == null) return Fail("HeadPoseAtTimeFeature not running");
 

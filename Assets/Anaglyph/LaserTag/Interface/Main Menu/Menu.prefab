@@ -134,9 +134,10 @@ MonoBehaviour:
   passthroughBrightnessWhileOpen: 0.5
   passthroughFadeSeconds: 0.2
   audioSource: {fileID: 2048803180295955677}
-  openSound: {fileID: 8300000, guid: 3eb129681469d4b92acb9645fdb404ac, type: 3}
-  closeSound: {fileID: 8300000, guid: 4164537186511406ea1d044d3f9f0b56, type: 3}
+  openSound: {fileID: 8300000, guid: 4bb7e059b00814db99438a4fea047ad4, type: 3}
+  closeSound: {fileID: 8300000, guid: bd50b9c9b85d947f381a57ebad12c84a, type: 3}
   gamePanelShownSound: {fileID: 8300000, guid: 3eb129681469d4b92acb9645fdb404ac, type: 3}
+  paletteTransitionSound: {fileID: 8300000, guid: da56fd0178e1f4caf9ec0c90d181eb1d, type: 3}
 --- !u!114 &7168057922247978476
 MonoBehaviour:
   m_ObjectHideFlags: 0

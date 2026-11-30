@@ -23,9 +23,11 @@ MonoBehaviour:
     clips:
     - {fileID: 8300000, guid: f1ddb96bdcff841c19370e36db79f681, type: 3}
   - name: present
-    clips: []
+    clips:
+    - {fileID: 8300000, guid: b9b331bd635534fbabd39509b8725057, type: 3}
   - name: dismiss
-    clips: []
+    clips:
+    - {fileID: 8300000, guid: f1ddb96bdcff841c19370e36db79f681, type: 3}
   - name: increase
     clips:
     - {fileID: 8300000, guid: b9b331bd635534fbabd39509b8725057, type: 3}

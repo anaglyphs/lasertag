@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Anaglyph.Audio;
 using Anaglyph.LaserTag.Maps;
 using Anaglyph.LaserTag.Player.Teams;
 using Anaglyph.XR;
@@ -112,6 +113,11 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 		[SerializeField] private string moveInputBinding = "OnGrip";
 		[SerializeField] private string deleteInputBinding = "OnBack";
 		[SerializeField] private string placeInputBinding = "OnFire";
+
+		[Tooltip("Played where an object is placed, grabbed or deleted")]
+		[SerializeField] private AudioClip placeSound;
+		[SerializeField] private AudioClip grabSound;
+		[SerializeField] private AudioClip deleteSound;
 
 		[SerializeField] private float rotationSpeed;
 		[SerializeField] private float distanceSpeed;
@@ -245,7 +251,11 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 				return false;
 
 			MapObject mapObj = hitObj.GetComponentInParent<MapObject>();
-			return mapObj != null && SpaceManager.Instance != null && SpaceManager.Instance.Objects.RequestRemove(mapObj);
+			if (mapObj == null) return false;
+			Vector3 position = mapObj.transform.position;
+			if (SpaceManager.Instance == null || !SpaceManager.Instance.Objects.RequestRemove(mapObj)) return false;
+			PlaySound(deleteSound, position);
+			return true;
 		}
 
 		public bool TryPlace()
@@ -256,7 +266,9 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 			if (!Raycast(out RaycastHit hit) || IsMapObject(hit))
 				return false;
 
-			return SpawnMapObject(currentSpawnObject, hit.point, GetSpawnRotation(hit.point));
+			if (!SpawnMapObject(currentSpawnObject, hit.point, GetSpawnRotation(hit.point))) return false;
+			PlaySound(placeSound, hit.point);
+			return true;
 		}
 
 		public bool TryGrab()
@@ -277,7 +289,13 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 			grabDistance = hit.distance;
 			grabRotation = grabbedObject.transform.eulerAngles.y;
 
+			PlaySound(grabSound, hit.point);
 			return true;
+		}
+
+		private static void PlaySound(AudioClip clip, Vector3 position)
+		{
+			if (clip != null) AudioPool.Play(clip, position);
 		}
 
 		public void TryLetGo()

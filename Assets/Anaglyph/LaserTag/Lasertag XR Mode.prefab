@@ -141,6 +141,9 @@ MonoBehaviour:
   moveInputBinding: OnGrip
   deleteInputBinding: OnBack
   placeInputBinding: OnFire
+  placeSound: {fileID: 8300000, guid: f28d6dac4c2444835a751dde07bdddd3, type: 3}
+  grabSound: {fileID: 8300000, guid: a72d71773bce947ada5a404ebbb28e9a, type: 3}
+  deleteSound: {fileID: 8300000, guid: 90b33cc547ecb4b0eb1dcef5c169f116, type: 3}
   rotationSpeed: 300
   distanceSpeed: 3
   measurementTipDistance: 0.08
@@ -506,6 +509,9 @@ MonoBehaviour:
   moveInputBinding: OnGrip
   deleteInputBinding: OnBack
   placeInputBinding: OnFire
+  placeSound: {fileID: 8300000, guid: f28d6dac4c2444835a751dde07bdddd3, type: 3}
+  grabSound: {fileID: 8300000, guid: a72d71773bce947ada5a404ebbb28e9a, type: 3}
+  deleteSound: {fileID: 8300000, guid: 90b33cc547ecb4b0eb1dcef5c169f116, type: 3}
   rotationSpeed: 300
   distanceSpeed: 3
   measurementTipDistance: 0.08

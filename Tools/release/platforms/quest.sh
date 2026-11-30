@@ -1,4 +1,4 @@
-# Meta Quest: Release profile APK to the Meta release channel in release.config, and attached to the
+# Meta Quest: Meta Quest profile APK to the Meta release channel in release.config, and attached to the
 # GitHub release as Lasertag-Quest-<number>.apk.
 # A platform file sets PLATFORM_PROFILE, PLATFORM_BUILD_TARGET (Unity -buildTarget) and PLATFORM_OUTPUT
 # (relative to the project), and defines:
@@ -7,7 +7,7 @@
 #   platform_built_number <artifact>         the number inside the built artifact
 #   platform_package <artifact>             optional: any slow or failure-prone step to finish before uploads
 #   platform_upload <artifact> <notes>
-PLATFORM_PROFILE="Assets/Settings/Build Profiles/Release.asset"
+PLATFORM_PROFILE="Assets/Settings/Build Profiles/Meta Quest.asset"
 PLATFORM_BUILD_TARGET=Android
 PLATFORM_OUTPUT="Builds/Release/Quest/Lasertag.apk"
 source "$release_dir/lib/github-release.sh"

@@ -6,8 +6,6 @@
 		".utmp",
 		".pi",
 		"**/*~",
-		"*.csproj",
-		"*.sln",
 		"**/*.meta",
 		"**/*.booproj",
 		"**/*.pibd",
@@ -58,16 +56,16 @@
 		"temp/",
 		"Temp/",
 		"logs",
-		"Logs"
+		"Logs",
 	],
 	"file_types": {
 		"CSS": ["uss"],
-		"XML": ["uxml"]
+		"XML": ["uxml"],
 	},
 	"languages": {
 		"CSharp": {
 			"hard_tabs": true,
-			"tab_size": 4
-		}
-	}
+			"tab_size": 4,
+		},
+	},
 }

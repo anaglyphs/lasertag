@@ -23,7 +23,7 @@ namespace Anaglyph.LaserTag.Editor
 		public const int ProfileActivatedExitCode = 2;
 
 		private const string ManifestPath = "Assets/Plugins/Android/AndroidManifest.xml";
-		private const string TemplateProfilePath = "Assets/Settings/Build Profiles/Release.asset";
+		private const string TemplateProfilePath = "Assets/Settings/Build Profiles/Meta Quest.asset";
 
 		private static readonly string[] MetaOnlyAssemblies =
 		{
@@ -63,11 +63,9 @@ namespace Anaglyph.LaserTag.Editor
 			? "not built: see the console"
 			: $"{report.summary.result}, {report.summary.totalErrors} errors, {report.summary.totalSize / 1e6:F0} MB at {report.summary.outputPath}";
 
-		public static void BuildFromMenu(Variant variant)
-		{
-			BuildReport report = Build(variant, variant.DefaultOutputPath);
-			EditorUtility.DisplayDialog($"{variant.ProfileName} build", Describe(report), "OK");
-		}
+		/// <summary>Makes the Build and Build And Run buttons build this headset's profile through <see cref="Build"/>.</summary>
+		public static void RegisterBuildButton(Variant variant) =>
+			ProfileBuildButton.Register(variant.ProfileName, (outputPath, options) => Build(variant, outputPath, options));
 
 		/// <summary>
 		/// For <c>-executeMethod</c> in batch mode, with optional <c>-buildOutputPath &lt;apk&gt;</c> and <c>-developmentBuild</c>.
@@ -88,12 +86,13 @@ namespace Anaglyph.LaserTag.Editor
 			string[] args = Environment.GetCommandLineArgs();
 			int outputIndex = Array.IndexOf(args, "-buildOutputPath");
 			string outputPath = outputIndex >= 0 && outputIndex + 1 < args.Length ? args[outputIndex + 1] : variant.DefaultOutputPath;
-			BuildReport report = Build(variant, outputPath, development: Array.IndexOf(args, "-developmentBuild") >= 0);
+			BuildOptions options = Array.IndexOf(args, "-developmentBuild") >= 0 ? BuildOptions.Development : BuildOptions.None;
+			BuildReport report = Build(variant, outputPath, options);
 			Debug.Log($"[{nameof(OpenXRVariantBuild)}] {Describe(report)}");
 			EditorApplication.Exit(report != null && report.summary.result == BuildResult.Succeeded ? 0 : 1);
 		}
 
-		public static BuildReport Build(Variant variant, string outputPath, bool development = false)
+		public static BuildReport Build(Variant variant, string outputPath, BuildOptions options)
 		{
 			BuildProfile profile = EnsureProfile(variant);
 			OpenXRSettings openXR = OpenXRSettings.GetSettingsForBuildTargetGroup(BuildTargetGroup.Android);
@@ -133,7 +132,7 @@ namespace Anaglyph.LaserTag.Editor
 				{
 					buildProfile = profile,
 					locationPathName = outputPath,
-					options = development ? BuildOptions.Development : BuildOptions.None,
+					options = options,
 				});
 			}
 			finally
@@ -175,14 +174,14 @@ namespace Anaglyph.LaserTag.Editor
 			}
 		}
 
-		// a copy of the Release profile, under its own name and app id, signed with the debug key
+		// a copy of the Meta Quest profile, under its own name and app id, signed with the debug key
 		public static BuildProfile EnsureProfile(Variant variant)
 		{
 			if (!File.Exists(variant.ProfilePath))
 			{
 				if (!AssetDatabase.CopyAsset(TemplateProfilePath, variant.ProfilePath)) throw new InvalidOperationException($"couldn't copy {TemplateProfilePath}");
 				string yaml = File.ReadAllText(variant.ProfilePath)
-					.Replace("m_Name: Release", $"m_Name: {variant.ProfileName}")
+					.Replace("m_Name: Meta Quest", $"m_Name: {variant.ProfileName}")
 					.Replace("Android: com.trev3d.lasertag'", $"Android: {variant.AndroidAppId}'")
 					.Replace("androidUseCustomKeystore: 1", "androidUseCustomKeystore: 0");
 				File.WriteAllText(variant.ProfilePath, yaml);
@@ -225,11 +224,11 @@ namespace Anaglyph.LaserTag.Editor
 		}
 
 		/// <summary>A headset profile builds only through <see cref="Build"/>: built any other way it would be a Quest app.</summary>
-		public static void ThrowUnlessBuildingHere(string profileName, string menuItem)
+		public static void ThrowUnlessBuildingHere(string profileName)
 		{
 			BuildProfile active = BuildProfile.GetActiveBuildProfile();
 			if (ProfileInProgress != profileName && active != null && active.name == profileName)
-				throw new BuildFailedException($"Build the {profileName} profile with {menuItem}");
+				throw new BuildFailedException($"Build the {profileName} profile with the Build button in Build Profiles");
 		}
 	}
 }

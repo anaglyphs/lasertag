@@ -9,7 +9,6 @@ namespace Anaglyph.LaserTag.Editor
 	{
 		public const string ProfileName = "Android XR";
 		public const string ProfilePath = "Assets/Settings/Build Profiles/Android XR.asset";
-		private const string MenuItem = "Lasertag/Build Android XR APK";
 
 		private static readonly OpenXRVariantBuild.Variant Variant = new()
 		{
@@ -29,20 +28,17 @@ namespace Anaglyph.LaserTag.Editor
 			},
 		};
 
-		[MenuItem(MenuItem)]
-		public static void BuildFromMenu() => OpenXRVariantBuild.BuildFromMenu(Variant);
+		[InitializeOnLoadMethod]
+		private static void RegisterBuildButton() => OpenXRVariantBuild.RegisterBuildButton(Variant);
 
 		/// <inheritdoc cref="OpenXRVariantBuild.BuildFromCommandLine"/>
 		public static void BuildFromCommandLine() => OpenXRVariantBuild.BuildFromCommandLine(Variant);
-
-		public static BuildReport Build(string outputPath, bool development = false) =>
-			OpenXRVariantBuild.Build(Variant, outputPath, development);
 
 		private class Guard : IPreprocessBuildWithReport
 		{
 			public int callbackOrder => -1000;
 
-			public void OnPreprocessBuild(BuildReport report) => OpenXRVariantBuild.ThrowUnlessBuildingHere(ProfileName, MenuItem);
+			public void OnPreprocessBuild(BuildReport report) => OpenXRVariantBuild.ThrowUnlessBuildingHere(ProfileName);
 		}
 	}
 }

@@ -57,8 +57,8 @@ namespace Anaglyph.LaserTag.Interface
 		[SerializeField] private AudioSource audioSource;
 		[SerializeField] private AudioClip openSound;
 		[SerializeField] private AudioClip closeSound;
-		[Tooltip("The game panel arriving in a menu that is already open")]
-		[SerializeField] private AudioClip gamePanelShownSound;
+		[Tooltip("The game panel jumping to the off hand as a palette, or back to the menu")]
+		[SerializeField] private AudioClip paletteTransitionSound;
 
 		private Transform camTransform => MainXRRig.Camera.transform;
 
@@ -128,6 +128,7 @@ namespace Anaglyph.LaserTag.Interface
 			if (!onHand && IsVisible) SetPose();
 			ApplyPanelVisibility();
 			ApplyMenuPresentation();
+			if (IsVisible) PlaySound(paletteTransitionSound);
 			GamePanelOnHandChanged.Invoke();
 		}
 
@@ -272,7 +273,6 @@ namespace Anaglyph.LaserTag.Interface
 				SetVisibility(true, false);
 			else ApplyPanelVisibility();
 			ApplyMenuPresentation();
-			if (!wasInSession && inSession && IsVisible && !OnScreen) PlaySound(gamePanelShownSound);
 		}
 
 		private void OnDestroy()

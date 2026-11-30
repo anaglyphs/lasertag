@@ -36,12 +36,9 @@ namespace Anaglyph.LaserTag.Editor
 		/// <summary>A phone build is under way, with its loader and manifest in place.</summary>
 		public static bool InProgress { get; private set; }
 
-		[MenuItem("Lasertag/Build Android Phone APK")]
-		public static void BuildFromMenu()
-		{
-			BuildReport report = Build();
-			EditorUtility.DisplayDialog("Android phone build", Describe(report), "OK");
-		}
+		[InitializeOnLoadMethod]
+		private static void RegisterBuildButton() =>
+			ProfileBuildButton.Register("Android Phone", (outputPath, options) => Build(outputPath, options));
 
 		/// <summary>
 		/// For <c>-executeMethod</c> in batch mode, with optional <c>-buildOutputPath &lt;apk&gt;</c> and <c>-developmentBuild</c>.
@@ -61,7 +58,8 @@ namespace Anaglyph.LaserTag.Editor
 			string[] args = Environment.GetCommandLineArgs();
 			int outputIndex = Array.IndexOf(args, "-buildOutputPath");
 			string outputPath = outputIndex >= 0 && outputIndex + 1 < args.Length ? args[outputIndex + 1] : OutputPath;
-			BuildReport report = Build(outputPath, development: Array.IndexOf(args, "-developmentBuild") >= 0);
+			BuildOptions options = Array.IndexOf(args, "-developmentBuild") >= 0 ? BuildOptions.Development : BuildOptions.None;
+			BuildReport report = Build(outputPath, options);
 			Debug.Log($"[{nameof(PhoneBuild)}] {Describe(report)}");
 			EditorApplication.Exit(report != null && report.summary.result == BuildResult.Succeeded ? 0 : 1);
 		}
@@ -70,7 +68,7 @@ namespace Anaglyph.LaserTag.Editor
 			? "not built: see the console"
 			: $"{report.summary.result}, {report.summary.totalErrors} errors, {report.summary.totalSize / 1e6:F0} MB at {report.summary.outputPath}";
 
-		public static BuildReport Build(string outputPath = OutputPath, bool development = true)
+		public static BuildReport Build(string outputPath, BuildOptions options)
 		{
 			BuildProfile profile = EnsureProfile();
 			EnsureCommandBufferSupport();
@@ -102,7 +100,7 @@ namespace Anaglyph.LaserTag.Editor
 				{
 					buildProfile = profile,
 					locationPathName = outputPath,
-					options = development ? BuildOptions.Development : BuildOptions.None,
+					options = options,
 				});
 			}
 			finally

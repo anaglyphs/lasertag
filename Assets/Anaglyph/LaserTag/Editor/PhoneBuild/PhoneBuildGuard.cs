@@ -16,7 +16,7 @@ namespace Anaglyph.LaserTag.Editor
 		{
 			BuildProfile active = BuildProfile.GetActiveBuildProfile();
 			if (!PhoneBuild.InProgress && active != null && active.name == "Android Phone")
-				throw new BuildFailedException("Build the Android Phone profile with Lasertag > Build Android Phone APK");
+				throw new BuildFailedException("Build the Android Phone profile with the Build button in Build Profiles");
 		}
 	}
 }
