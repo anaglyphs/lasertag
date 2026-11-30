@@ -130,14 +130,15 @@ namespace Anaglyph.LaserTag.Interface
 					: System.Array.Empty<StyleSheet>());
 		}
 
-		// a back swipe: rightward, mostly level, and not one that drags a slider, scrollbar or text.
+		// a back swipe: rightward, mostly level, begun on the panel, and not one that drags a slider, scrollbar or text.
+		// Begun on the view, a swipe is the player's own: it turns the object being placed.
 		// Over a page that can go back, the page follows the finger; let go past a third of the way, or
 		// flicked, it goes back. Elsewhere (a modal, a panel's first page) a quick swipe does the same as back
 		private const float SwipeBackUnits = 70, SwipeBackSeconds = 0.6f, SwipeBackSlope = 0.6f;
 		private const float DragDecideUnits = 10, DragCommitFraction = 0.35f, DragCommitSpeed = 500;
 		private Vector2? swipeStart;
 		private float swipeStartTime;
-		private bool swipeStartedOnDraggable, swipeDecided;
+		private bool swipeStartedOnDraggable, swipeStartedOnPanel, swipeDecided;
 		private Anaglyph.Menu.NavView draggingBack;
 
 		private void Update()
@@ -161,7 +162,9 @@ namespace Anaglyph.LaserTag.Interface
 			{
 				swipeStart = touch.position.ReadValue();
 				swipeStartTime = Time.unscaledTime;
-				swipeStartedOnDraggable = IsDraggable(Anaglyph.XR.Input.ScreenSpaceUIHit.PickedUnderPrimaryTouch());
+				VisualElement touched = Anaglyph.XR.Input.ScreenSpaceUIHit.PickedUnderPrimaryTouch();
+				swipeStartedOnDraggable = IsDraggable(touched);
+				swipeStartedOnPanel = IsOnShownPanel(touched);
 				swipeDecided = false;
 				return;
 			}
@@ -172,7 +175,7 @@ namespace Anaglyph.LaserTag.Interface
 			if (touch.press.isPressed)
 			{
 				if (draggingBack != null) draggingBack.UpdateDragBack(moved.x / draggingBack.DragBackWidth);
-				else if (!swipeDecided && menu.IsVisible && !swipeStartedOnDraggable)
+				else if (!swipeDecided && menu.IsVisible && swipeStartedOnPanel && !swipeStartedOnDraggable)
 				{
 					if (Mathf.Abs(moved.y) >= DragDecideUnits && Mathf.Abs(moved.y) > moved.x * SwipeBackSlope) swipeDecided = true;
 					else if (moved.x >= DragDecideUnits)
@@ -196,7 +199,7 @@ namespace Anaglyph.LaserTag.Interface
 				return;
 			}
 
-			bool swipedBack = !swipeStartedOnDraggable && seconds <= SwipeBackSeconds &&
+			bool swipedBack = swipeStartedOnPanel && !swipeStartedOnDraggable && seconds <= SwipeBackSeconds &&
 			                  moved.x >= SwipeBackUnits && Mathf.Abs(moved.y) <= moved.x * SwipeBackSlope;
 			if (swipedBack && menu.IsVisible) Back();
 		}
@@ -213,6 +216,14 @@ namespace Anaglyph.LaserTag.Interface
 
 		private UIDocument ShownMenuDocument =>
 			menu.Gate.Access == GateMenu.AccessState.Granted ? menu.ScreenPanel.GetComponent<UIDocument>() : gateDocument;
+
+		private bool IsOnShownPanel(VisualElement element)
+		{
+			VisualElement panel = ShownMenuDocument.rootVisualElement;
+			for (VisualElement e = element; e != null; e = e.hierarchy.parent)
+				if (e == panel) return true;
+			return false;
+		}
 
 		private static bool IsDraggable(VisualElement element)
 		{

@@ -14,10 +14,17 @@
             </Bindings>
         </Anaglyph.Menu.FlashingLabel>
         <ui:VisualElement name="match-object-rows" class="match-object-rows"/>
-        <ui:Button name="start-match-button">
-            <Bindings>
-                <UnityEngine.Localization.LocalizedString property="text" table="GameMenu" entry="GameMatchSettingsPage.start-button.text"/>
-            </Bindings>
-        </ui:Button>
+        <ui:VisualElement class="match-setup-actions">
+            <ui:Button name="delete-object-button" class="match-setup-delete destructive">
+                <Bindings>
+                    <UnityEngine.Localization.LocalizedString property="text" table="Map" entry="maps.delete"/>
+                </Bindings>
+            </ui:Button>
+            <ui:Button name="start-match-button">
+                <Bindings>
+                    <UnityEngine.Localization.LocalizedString property="text" table="GameMenu" entry="GameMatchSettingsPage.start-button.text"/>
+                </Bindings>
+            </ui:Button>
+        </ui:VisualElement>
     </ui:VisualElement>
 </ui:UXML>

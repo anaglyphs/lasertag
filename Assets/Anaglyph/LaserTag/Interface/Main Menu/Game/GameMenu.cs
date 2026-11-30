@@ -92,6 +92,7 @@ namespace Anaglyph.LaserTag.Interface
 			bindings.Click(matchSettings.SetupMapButton, ShowMatchObjects);
 			bindings.Click(matchSettings.StartButton, QueueMatchIfReady);
 			bindings.Click(matchObjects.StartButton, QueueMatchIfReady);
+			bindings.Click(matchObjects.DeleteButton, DeleteAimedObject);
 			bindings.Click(Require<Button>(root, "stop-button"), () => Referee?.EndMatch());
 			bindings.Click(Require<Button>(root, "finish-editing-button"),
 				() => MapEditor.MapEditor.SetActive(false));
@@ -165,6 +166,7 @@ namespace Anaglyph.LaserTag.Interface
 
 		private void Update()
 		{
+			if (matchObjects != null && placingMatchObjects) RefreshDeleteButton();
 			if (matchObjects != null && shownSection == Section.Match && Time.unscaledTime >= nextMatchObjectsRefresh)
 				RefreshMatchObjects();
 			if (shownSection != Section.Maps) return;
@@ -217,6 +219,21 @@ namespace Anaglyph.LaserTag.Interface
 					matchNavigation.GoToPage(matchNavigation.FirstPageName);
 					return;
 				}
+		}
+
+		private void DeleteAimedObject()
+		{
+			MapEditorTool.DominantHand?.TryDelete();
+			RefreshMatchObjects();
+		}
+
+		// pressable while there is a placed object in the sights
+		private void RefreshDeleteButton()
+		{
+			Button delete = matchObjects.DeleteButton;
+			if (delete.resolvedStyle.display == DisplayStyle.None) return;
+			MapEditorTool tool = MapEditorTool.DominantHand;
+			delete.SetEnabled(tool != null && tool.isActiveAndEnabled && tool.IsAimingAtObject);
 		}
 
 		private bool RefreshMatchObjects()

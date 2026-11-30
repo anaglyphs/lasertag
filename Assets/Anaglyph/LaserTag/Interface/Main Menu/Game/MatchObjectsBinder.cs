@@ -41,6 +41,8 @@ namespace Anaglyph.LaserTag.Interface
 		private readonly IVisualElementScheduledItem pulse;
 
 		public Button StartButton { get; }
+		/// <summary>Removes the placed object the player aims at. Shown only where the style sheet says deleting needs a button.</summary>
+		public Button DeleteButton { get; }
 
 		/// <summary>Armed when setup begins: the red base, or the first entry without one.</summary>
 		public MapObject DefaultObject { get; private set; }
@@ -51,6 +53,7 @@ namespace Anaglyph.LaserTag.Interface
 			recognizingSpaceLabel = Require<FlashingLabel>(page, "recognizing-space-label");
 			rows = Require<VisualElement>(page, "match-object-rows");
 			StartButton = Require<Button>(page, "start-match-button");
+			DeleteButton = Require<Button>(page, "delete-object-button");
 
 			rows.Clear();
 			// every needed marker pulses together
