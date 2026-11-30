@@ -98,7 +98,8 @@ namespace Anaglyph.LaserTag.Interface
 
 		/// <summary>
 		/// The game panel has left the menu for the player's off hand, as a palette: the other panels are away
-		/// and the room is the player's to work in.
+		/// and the room is the player's to work in. On a phone the panel is the palette where it is, and the
+		/// screen docks it along its bottom edge.
 		/// </summary>
 		public bool GamePanelOnHand { get; private set; }
 
@@ -120,9 +121,10 @@ namespace Anaglyph.LaserTag.Interface
 		/// <summary>Coming back, the menu is placed in front of the player again.</summary>
 		public void SetGamePanelOnHand(bool onHand)
 		{
-			onHand &= !OnScreen;
 			if (GamePanelOnHand == onHand) return;
 			GamePanelOnHand = onHand;
+			// a screen has no flight to wait for
+			if (OnScreen) gamePanelOnHandProgress = otherPanelsAwayProgress = onHand ? 1 : 0;
 			gamePanelOnHandProgressAtTransitionStart = gamePanelOnHandProgress;
 			gamePanelHandTransitionTime = 0;
 			if (!onHand && IsVisible) SetPose();

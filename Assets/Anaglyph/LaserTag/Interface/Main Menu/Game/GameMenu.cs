@@ -192,13 +192,15 @@ namespace Anaglyph.LaserTag.Interface
 			RefreshMatchObjects();
 		}
 
-		// a menu closed in the room takes the hand panel with it; a phone's menu hides while its editor shows
+		// a closed menu takes the palette with it
 		private void OnMenuVisibilityChanged()
 		{
-			if (!menu.IsVisible && !menu.OnScreen) LeaveMatchObjects();
+			if (!menu.IsVisible) LeaveMatchObjects();
 		}
 
 		/// <summary>Opens the map setup page, with the editor on.</summary>
+		public void ShowMapSetup() => ShowMatchObjects();
+
 		private void ShowMatchObjects()
 		{
 			placingMatchObjects = true;
@@ -286,11 +288,11 @@ namespace Anaglyph.LaserTag.Interface
 				(mapsNavigation.CurrentPage == editingMapPage || spaceTools);
 			bool placingForMatch = shownSection == Section.Match && placingMatchObjects &&
 				matchNavigation.CurrentPage == matchObjectsPage;
-			// in the room the game panel is the palette
-			bool gamePanelIsThePalette = placingForMatch && menu != null && !menu.OnScreen && menu.IsVisible;
+			bool gamePanelIsThePalette = placingForMatch && menu != null && menu.IsVisible;
 			MapEditor.MapEditor.SetHandPaletteHidden(gamePanelIsThePalette);
-			// it goes to the off hand if there is one, and stays there through lost tracking
-			menu?.SetGamePanelOnHand(gamePanelIsThePalette && (menu.GamePanelOnHand || MainMenuController.OffHandIsTracked));
+			// in the room it goes to the off hand if there is one, and stays there through lost tracking
+			menu?.SetGamePanelOnHand(gamePanelIsThePalette &&
+				(menu.OnScreen || menu.GamePanelOnHand || MainMenuController.OffHandIsTracked));
 			// the tools wait for the panel to land on the hand
 			bool toolsReadyForMatch = placingForMatch && (menu == null || !menu.GamePanelIsJumpingToHand);
 			SetEditorActive(editingFromMaps || toolsReadyForMatch);

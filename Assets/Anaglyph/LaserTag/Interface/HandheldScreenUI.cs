@@ -17,8 +17,9 @@ namespace Anaglyph.LaserTag.Interface
 	/// inside its safe area (clear of notches, rounded corners and the home indicator). One panel unit
 	/// is one density-independent pixel, so the panels' 48-unit controls are a fingertip tall on any screen.
 	/// Interfaces that follow controllers are put away. Camera mode, entered from a tab beside the panels'
-	/// own, replaces all of it with its own screen. Editing a map's objects replaces all but the dot with
-	/// the map editor's palette along the bottom of the screen. Standing in their own base, the player
+	/// own, replaces all of it with its own screen. Setting up a map shrinks the game panel to a palette
+	/// along the bottom of the screen, with the dot above it; the map editor's own palette takes that place
+	/// when objects are edited with the menu closed. Standing in their own base, the player
 	/// picks a weapon from a row like the palette's along the bottom, clear of the menu button.
 	/// </summary>
 	public sealed class HandheldScreenUI : MonoBehaviour
@@ -35,6 +36,9 @@ namespace Anaglyph.LaserTag.Interface
 		// the blaster sight's look: a white dot in a team-colored halo
 		private const float ReticleSize = 10;
 		private const float ReticleCoreSize = 4;
+		// the game panel as a palette: its header, one row of objects and the start button
+		private const float PaletteHeight = 232;
+		public const string PaletteUssClassName = "game-menu--palette";
 		// hides elements tagged .xr-only
 		public const string TouchThemeResource = "LaserTagTouchTheme";
 		// on each document's root, so a style sheet can tell the screen from the headset
@@ -74,6 +78,7 @@ namespace Anaglyph.LaserTag.Interface
 		private UIToolkitPanelXRSetup editorPanel;
 		private VisualElement placedEditorRoot;
 		private bool wasEditingObjects;
+		private bool appliedGamePanelIsThePalette;
 		private Rect appliedSafeArea;
 		private Vector2 appliedPanelSize;
 		private RenderTexture appliedTarget;
@@ -202,6 +207,9 @@ namespace Anaglyph.LaserTag.Interface
 			MapEditorTool.CurrentMode is MapEditorTool.Mode.Move or MapEditorTool.Mode.Place;
 
 		private bool IsEditorShown => IsEditingObjects && !menu.IsVisible && !IsFilming;
+
+		private bool GamePanelIsThePalette => menu.GamePanelOnHand && menu.IsVisible && !IsFilming &&
+			menu.Gate.Access == GateMenu.AccessState.Granted;
 
 		private UIDocument ShownMenuDocument =>
 			menu.Gate.Access == GateMenu.AccessState.Granted ? menu.ScreenPanel.GetComponent<UIDocument>() : gateDocument;
@@ -359,11 +367,11 @@ namespace Anaglyph.LaserTag.Interface
 		private void HandleMapEditorActiveChanged(bool active) => ShowMenuUnlessEditingObjects();
 		private void HandleMapEditorModeChanged(MapEditorTool.Mode mode) => ShowMenuUnlessEditingObjects();
 
-		// editing objects starts from a menu page: the menu gets out of the way, and is back when
-		// editing ends, unless a match ended it
+		// editing objects with the editor's own palette, the menu gets out of the way, and is back when
+		// editing ends, unless a match ended it. A game panel that is the palette stays
 		private void ShowMenuUnlessEditingObjects()
 		{
-			bool editingObjects = IsEditingObjects;
+			bool editingObjects = IsEditingObjects && !menu.GamePanelOnHand;
 			if (editingObjects && !wasEditingObjects) menu.SetVisible(false);
 			else if (!editingObjects && wasEditingObjects && Matches.MatchReferee.State == Matches.MatchState.NotPlaying) menu.SetVisible(true);
 			wasEditingObjects = editingObjects;
@@ -409,16 +417,17 @@ namespace Anaglyph.LaserTag.Interface
 			bool menuShown = menu.IsVisible;
 			bool granted = menu.Gate.Access == GateMenu.AccessState.Granted;
 			bool filming = IsFilming;
-			bool editing = IsEditorShown;
+			bool palette = GamePanelIsThePalette;
+			bool editing = IsEditorShown || palette;
 			Display(tabBar, granted && !filming && !editing);
 			// closed, only the menu button blocks fire taps; the rest of the bar's strip is open screen
 			tabBar.pickingMode = menuShown ? PickingMode.Position : PickingMode.Ignore;
 			foreach (Button tab in tabs) Display(tab, menuShown);
 			if (cameraTab != null) Display(cameraTab, menuShown);
-			Display(reticle, !menuShown && !filming);
+			Display(reticle, (!menuShown || palette) && !filming);
 			if (hudDocument != null && hudDocument.rootVisualElement != null) Display(hudDocument.rootVisualElement, !filming && !editing);
 			foreach (VisualElement score in scoreRoots) Display(score, !filming && !editing);
-			if (editorPanel != null) editorPanel.SetVisible(editing);
+			if (editorPanel != null) editorPanel.SetVisible(IsEditorShown);
 			cameraScreen?.Refresh();
 			weaponPicker?.Refresh(granted && !menuShown && !filming && !editing);
 			for (int i = 0; i < tabs.Length; i++)
@@ -434,7 +443,8 @@ namespace Anaglyph.LaserTag.Interface
 			// the editor's document builds a new tree each time the editor opens
 			VisualElement editorRoot = editorDocument != null ? editorDocument.rootVisualElement : null;
 			if (panelSize.x <= 0 || safeArea == appliedSafeArea && panelSize == appliedPanelSize && screenPanel.targetTexture == appliedTarget &&
-			    orientation == appliedOrientation && editorRoot == placedEditorRoot) return;
+			    orientation == appliedOrientation && editorRoot == placedEditorRoot && palette == appliedGamePanelIsThePalette) return;
+			appliedGamePanelIsThePalette = palette;
 			placedEditorRoot = editorRoot;
 			appliedOrientation = orientation;
 			appliedSafeArea = safeArea;
@@ -518,10 +528,25 @@ namespace Anaglyph.LaserTag.Interface
 			float panelBottom = bottom + Margin + (orientation == ScreenOrientation.Portrait ? barSpace - Margin : 0);
 			foreach (UIDocument document in menuDocuments)
 				Place(document, panelLeft, panelTop, panelRight, panelBottom);
+			DockGamePanelAsPalette(appliedGamePanelIsThePalette, left + Margin, right + Margin, bottom + Margin);
 
 			cameraScreen?.Layout(left, top, right, bottom, orientation);
 			weaponPicker?.Layout(panelLeft, panelRight, panelBottom);
 			PlaceAlongScreenBottom(editorDocument, left + Margin, right + Margin, bottom + Margin);
+		}
+
+		// the tab bar is away while the game panel is the palette, so the panel takes the bottom edge
+		private void DockGamePanelAsPalette(bool palette, float left, float right, float bottom)
+		{
+			VisualElement root = menu.GamePanel.GetComponent<UIDocument>().rootVisualElement;
+			if (root == null) return;
+			root.EnableInClassList(PaletteUssClassName, palette);
+			if (!palette) return;
+			root.style.left = left;
+			root.style.right = right;
+			root.style.bottom = bottom;
+			root.style.top = StyleKeyword.Auto;
+			root.style.height = PaletteHeight;
 		}
 
 		// as tall as its content, on the screen's bottom edge however the phone is turned: the editor's rows scroll sideways

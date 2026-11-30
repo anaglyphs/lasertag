@@ -9,8 +9,8 @@ namespace Anaglyph.LaserTag.Editor
 {
 	/// <summary>
 	/// For <c>-executeMethod</c>: plays as a phone over XR Simulation, renders the phone's screen UI
-	/// into portrait and landscape phone-sized textures (menu on each tab, menu hidden, camera mode, then the map editor), saves
-	/// them to Logs/HandheldUISnapshot, and closes the editor.
+	/// into portrait and landscape phone-sized textures (menu on each tab, menu hidden, camera mode, the map editor, then
+	/// map setup in a hosted session), saves them to Logs/HandheldUISnapshot, and closes the editor.
 	/// </summary>
 	[InitializeOnLoad]
 	public static class HandheldUISnapshot
@@ -78,6 +78,8 @@ namespace Anaglyph.LaserTag.Editor
 			PlayModePhoneSimulation.Setting.Value = true;
 			PlayModeAutoConnect.Setting.Value = false;
 			SessionState.SetBool(RunningKey, true);
+			playStartedAt = -1;
+			shot = phase = 0;
 			Directory.CreateDirectory(Folder);
 			UnityEditor.SceneManagement.EditorSceneManager.OpenScene(MainScene);
 			EditorApplication.update += Tick;
@@ -112,10 +114,12 @@ namespace Anaglyph.LaserTag.Editor
 
 			MainMenuController menu = ui.Menu;
 			int panels = ui.Panels.Count;
-			// shots: each tab in portrait, each tab in landscape, then the menu hidden in both, camera mode in both, the map editor in both
-			int shots = 2 * panels + 6;
-			bool editing = shot >= 2 * panels + 4;
-			bool filming = shot >= 2 * panels + 2 && !editing;
+			// shots: each tab in portrait, each tab in landscape, then the menu hidden in both, camera mode in both, the map editor in both,
+			// map setup in both
+			int shots = 2 * panels + 8;
+			bool settingUp = shot >= 2 * panels + 6;
+			bool editing = shot >= 2 * panels + 4 && !settingUp;
+			bool filming = shot >= 2 * panels + 2 && !editing && !settingUp;
 			if (shot >= shots)
 			{
 				EditorApplication.isPlaying = false;
@@ -126,6 +130,16 @@ namespace Anaglyph.LaserTag.Editor
 			int tab = shot < 2 * panels ? shot % panels : -1;
 			switch (phase)
 			{
+				case 0 when settingUp:
+					if (CameraMode.Instance != null) CameraMode.Instance.SetActive(false);
+					// the game panel and its setup page need a session
+					if (Anaglyph.Netcode.NetcodeManagement.State == Anaglyph.Netcode.NetcodeState.Disconnected)
+						Anaglyph.Netcode.NetcodeManagement.Host(Anaglyph.Netcode.NetcodeManagement.Protocol.LAN);
+					if (Anaglyph.Netcode.NetcodeManagement.State != Anaglyph.Netcode.NetcodeState.Connected) return;
+					menu.SetVisible(true);
+					menu.ScreenPanel = menu.GamePanel;
+					menu.GamePanel.GetComponent<GameMenu>().ShowMapSetup();
+					break;
 				case 0:
 					menu.SetVisible(tab >= 0);
 					if (tab >= 0) menu.ScreenPanel = ui.Panels[tab];
@@ -138,7 +152,7 @@ namespace Anaglyph.LaserTag.Editor
 					Render(ui, portrait ? device.portrait : device.Landscape);
 					break;
 				default:
-					Save($"{(tab >= 0 ? "menu-" + ui.Panels[tab].name : filming ? "camera" : editing ? "editor" : "playing")}-{(portrait ? "portrait" : "landscape")}", ui.SafeAreaForTests.Value);
+					Save($"{(tab >= 0 ? "menu-" + ui.Panels[tab].name : filming ? "camera" : editing ? "editor" : settingUp ? "setup" : "playing")}-{(portrait ? "portrait" : "landscape")}", ui.SafeAreaForTests.Value);
 					shot++;
 					phase = -1;
 					break;

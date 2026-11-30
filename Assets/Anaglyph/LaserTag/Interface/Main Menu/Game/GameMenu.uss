@@ -98,3 +98,31 @@
 .match-object-rows--pulse-low .match-object--needed .match-object__state {
     opacity: 0.3;
 }
+
+/* On a screen the four objects share one row */
+.touch-screen .match-object-rows {
+    flex-wrap: nowrap;
+    align-items: stretch;
+}
+
+.touch-screen .unity-button.match-object,
+.touch-screen .unity-button.match-object:hover {
+    width: auto;
+    height: auto;
+    min-height: 72px;
+    flex-grow: 1;
+    flex-basis: 0;
+    margin: 0 4px;
+}
+
+.touch-screen .match-object__icon {
+    width: 56px;
+    height: 56px;
+}
+
+.touch-screen .match-object__state {
+    right: -10px;
+    bottom: -10px;
+    width: 28px;
+    height: 28px;
+}
