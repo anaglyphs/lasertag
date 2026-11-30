@@ -54,8 +54,9 @@ namespace Anaglyph.LaserTag.Interface
 				GameObject weapon = database.GetWeapon(id);
 				if (weapon == null) continue;
 
-				Button tile = new(() => Arm(weapon));
+				Button tile = new();
 				tile.MakeActOnPress();
+				tile.clicked += () => Arm(weapon);
 				tile.AddToClassList("palette-item");
 				Label label = new(weapon.name);
 				label.AddToClassList("palette-item-label");
