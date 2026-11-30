@@ -1,43 +1,38 @@
-/* Console */
-
 .console-scroll {
-    flex-grow: 1;
-    flex-shrink: 1;
-    flex-basis: 0;
-    min-height: 0;
-    overflow: hidden;
-    border-width: 1px;
-    background-color: rgb(0, 0, 0);
-    padding: 6px;
-    margin-top: var(--spacing-small, 4px);
-    margin-bottom: var(--spacing-small, 4px);
+	flex-grow: 1;
+	flex-shrink: 1;
+	flex-basis: 0;
+	min-height: 0;
+	overflow: hidden;
+	border-width: 1px;
+	background-color: rgb(0, 0, 0);
 }
 
 .console-entry {
-    font-size: 14px;
-    white-space: normal;
-    margin-bottom: 6px;
+	font-size: 14px;
+	white-space: normal;
+	margin-bottom: 6px;
 }
 
 .console-entry.console-entry-warning {
-    color: rgb(255, 210, 80);
+	color: rgb(255, 210, 80);
 }
 
 .console-entry.console-entry-error {
-    color: rgb(255, 130, 130);
+	color: rgb(255, 130, 130);
 }
 
 .console-controls {
-    flex-direction: row;
-    align-items: center;
+	flex-direction: row;
+	align-items: center;
 }
 
 .console-controls > Toggle {
-    flex-grow: 1;
+	flex-grow: 1;
 }
 
 .console-clear-button {
-    width: 130px;
-    margin-left: var(--spacing-medium, 8px);
-    -unity-text-align: middle-center;
+	width: 130px;
+	margin-left: var(--spacing-medium, 8px);
+	-unity-text-align: middle-center;
 }
