@@ -99,24 +99,6 @@
     opacity: 0.3;
 }
 
-/* Start, and on a screen delete beside it: a controller has a button for deleting */
-.match-setup-actions {
-    flex-direction: row;
-    flex-shrink: 0;
-}
-
-.match-setup-actions > #start-match-button {
-    flex-grow: 1;
-}
-
-.match-setup-delete {
-    display: none;
-}
-
-.touch-screen .match-setup-delete {
-    display: flex;
-}
-
 /* On a screen the four objects share one row */
 .touch-screen .match-object-rows {
     flex-wrap: nowrap;

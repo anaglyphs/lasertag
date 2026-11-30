@@ -18,7 +18,8 @@ namespace Anaglyph.LaserTag.Interface
 	/// is one density-independent pixel, so the panels' 48-unit controls are a fingertip tall on any screen.
 	/// Interfaces that follow controllers are put away. Camera mode, entered from a tab beside the panels'
 	/// own, replaces all of it with its own screen. Setting up a map shrinks the game panel to a palette
-	/// along the bottom of the screen, with the dot above it; the map editor's own palette takes that place
+	/// along the bottom of the screen, with the dot above it and, while a placed object is in the sights, a
+	/// delete button over the palette's corner; the map editor's own palette takes that place
 	/// when objects are edited with the menu closed. Standing in their own base, the player
 	/// picks a weapon from a row like the palette's along the bottom, clear of the menu button.
 	/// </summary>
@@ -65,6 +66,7 @@ namespace Anaglyph.LaserTag.Interface
 		private VisualElement tabBar, toggle, reticle;
 		private Button[] tabs;
 		private Button cameraTab;
+		private Button deleteAimedObjectButton;
 		private CameraMode cameraMode;
 		private CameraModeScreen cameraScreen;
 		private HandheldWeaponPicker weaponPicker;
@@ -217,6 +219,9 @@ namespace Anaglyph.LaserTag.Interface
 		private UIDocument ShownMenuDocument =>
 			menu.Gate.Access == GateMenu.AccessState.Granted ? menu.ScreenPanel.GetComponent<UIDocument>() : gateDocument;
 
+		private static bool IsAimingAtPlacedObject =>
+			MapEditorTool.DominantHand is MapEditorTool tool && tool != null && tool.isActiveAndEnabled && tool.IsAimingAtObject;
+
 		private bool IsOnShownPanel(VisualElement element)
 		{
 			VisualElement panel = ShownMenuDocument.rootVisualElement;
@@ -355,6 +360,14 @@ namespace Anaglyph.LaserTag.Interface
 				cameraScreen = new CameraModeScreen(cameraMode, root);
 			}
 
+			// a controller deletes with a button of its own: a phone gets one on the screen
+			deleteAimedObjectButton = new Button(() => MapEditorTool.DominantHand?.TryDelete()) { name = "handheld-delete-object" };
+			deleteAimedObjectButton.AddToClassList("game-panel");
+			deleteAimedObjectButton.AddToClassList("destructive");
+			deleteAimedObjectButton.style.position = Position.Absolute;
+			deleteAimedObjectButton.style.minWidth = deleteAimedObjectButton.style.minHeight = ControlSize;
+			root.Add(deleteAimedObjectButton);
+
 			toggle = new VisualElement { name = "handheld-menu-toggle" };
 			toggle.style.flexShrink = 0;
 			toggle.style.minWidth = toggle.style.minHeight = ControlSize;
@@ -409,6 +422,7 @@ namespace Anaglyph.LaserTag.Interface
 			for (int i = 0; i < tabs.Length; i++)
 				tabs[i].text = TabLabel(panels[i].transform);
 			if (cameraTab != null) cameraTab.text = Anaglyph.MenuCopy.Get("HUDMenu", "camera.tab");
+			deleteAimedObjectButton.text = Anaglyph.MenuCopy.Get("Map", "maps.delete");
 		}
 
 		private static string TabLabel(Transform panel)
@@ -436,6 +450,7 @@ namespace Anaglyph.LaserTag.Interface
 			foreach (Button tab in tabs) Display(tab, menuShown);
 			if (cameraTab != null) Display(cameraTab, menuShown);
 			Display(reticle, (!menuShown || palette) && !filming);
+			Display(deleteAimedObjectButton, palette && IsAimingAtPlacedObject);
 			if (hudDocument != null && hudDocument.rootVisualElement != null) Display(hudDocument.rootVisualElement, !filming && !editing);
 			foreach (VisualElement score in scoreRoots) Display(score, !filming && !editing);
 			if (editorPanel != null) editorPanel.SetVisible(IsEditorShown);
@@ -540,6 +555,9 @@ namespace Anaglyph.LaserTag.Interface
 			foreach (UIDocument document in menuDocuments)
 				Place(document, panelLeft, panelTop, panelRight, panelBottom);
 			DockGamePanelAsPalette(appliedGamePanelIsThePalette, left + Margin, right + Margin, bottom + Margin);
+			// over the palette's top right corner
+			deleteAimedObjectButton.style.right = right + Margin;
+			deleteAimedObjectButton.style.bottom = bottom + Margin + PaletteHeight + Margin;
 
 			cameraScreen?.Layout(left, top, right, bottom, orientation);
 			weaponPicker?.Layout(panelLeft, panelRight, panelBottom);
