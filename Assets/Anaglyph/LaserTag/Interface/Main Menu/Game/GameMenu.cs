@@ -192,10 +192,12 @@ namespace Anaglyph.LaserTag.Interface
 			RefreshMatchObjects();
 		}
 
-		// a closed menu takes the palette with it
+		// Closing the menu around the hand palette ends setup. With no off hand the palette is the panel in the
+		// menu: the player closes it to place and opens it to choose, so setup goes on.
 		private void OnMenuVisibilityChanged()
 		{
-			if (!menu.IsVisible) LeaveMatchObjects();
+			if (!menu.IsVisible && menu.GamePanelOnHand) LeaveMatchObjects();
+			else UpdateEditor();
 		}
 
 		/// <summary>Opens the map setup page, with the editor on.</summary>
@@ -289,7 +291,8 @@ namespace Anaglyph.LaserTag.Interface
 			bool placingForMatch = shownSection == Section.Match && placingMatchObjects &&
 				matchNavigation.CurrentPage == matchObjectsPage;
 			bool gamePanelIsThePalette = placingForMatch && menu != null && menu.IsVisible;
-			MapEditor.MapEditor.SetHandPaletteHidden(gamePanelIsThePalette);
+			// the game panel stays the palette while the menu is closed
+			MapEditor.MapEditor.SetHandPaletteHidden(placingForMatch && menu != null);
 			// in the room it goes to the off hand if there is one, and stays there through lost tracking
 			menu?.SetGamePanelOnHand(gamePanelIsThePalette &&
 				(menu.OnScreen || menu.GamePanelOnHand || MainMenuController.OffHandIsTracked));
