@@ -112,15 +112,15 @@ namespace Anaglyph.LaserTag.Tests
 			var space = maps.GetPage("space-details");
 			using var binder = new SpaceDetailsBinder(space);
 			maps.GoToPage(space);
-			using var errors = new MenuErrorPresenter(MenuErrorArea.Game);
+			using var errors = new MenuAlerts(MenuErrorArea.Game);
 			errors.Bind(nav);
-			errors.Show(new MenuError(MenuErrorArea.Game, "Alignment change unavailable", "Cannot share anchors"));
-			errors.Show(new MenuError(MenuErrorArea.Game, "Another warning", "Details"));
-			Assert.That(nav.CurrentPage.name, Is.EqualTo("error-modal"));
+			errors.Show(MenuAlerts.Error("Alignment change unavailable", "Cannot share anchors"));
+			errors.Show(MenuAlerts.Error("Another warning", "Details"));
+			Assert.That(nav.CurrentPage.name, Is.EqualTo("alert"));
 			for (int i = 0; i < 2; i++) yield return null;
-			Submit(root.Q<Button>("dismiss-error-button"));
-			Assert.That(nav.CurrentPage.name, Is.EqualTo("error-modal"));
-			Submit(root.Q<Button>("dismiss-error-button"));
+			Submit(root.Q<Button>("alert-primary-button"));
+			Assert.That(nav.CurrentPage.name, Is.EqualTo("alert"));
+			Submit(root.Q<Button>("alert-primary-button"));
 			Assert.That(nav.CurrentPage.name, Is.EqualTo("home-page"));
 			Assert.That(maps.CurrentPage, Is.SameAs(space));
 			maps.GoBack();
@@ -161,25 +161,23 @@ namespace Anaglyph.LaserTag.Tests
 		}
 
 		[UnityTest]
-		public IEnumerator ErrorsStayInTheirPanelAndSurviveRebindingWithoutDuplicates()
+		public IEnumerator ErrorsSurviveRebindingWithoutDuplicates()
 		{
 			var root = Load("GameMenu");
 			var nav = NavView.RequireIn(root);
-			using var errors = new MenuErrorPresenter(MenuErrorArea.Game);
+			using var errors = new MenuAlerts(MenuErrorArea.Game);
 			errors.Bind(nav);
-			errors.Show(new MenuError(MenuErrorArea.Connection, "Connection failure", "Network detail"));
-			Assert.That(nav.CurrentPage.name, Is.EqualTo("home-page"));
-			errors.Show(new MenuError(MenuErrorArea.Game, "Alignment failure", "First detail"));
-			errors.Show(new MenuError(MenuErrorArea.Game, "Alignment failure", "First detail"));
-			errors.Show(new MenuError(MenuErrorArea.Game, "Map failure", "Second detail"));
-			Assert.That(nav.CurrentPage.name, Is.EqualTo("error-modal"));
-			Assert.That(root.Q<Label>("error-subject").text, Is.EqualTo("Alignment failure"));
+			errors.Show(MenuAlerts.Error("Alignment failure", "First detail", "alignment"));
+			errors.Show(MenuAlerts.Error("Alignment failure", "First detail", "alignment"));
+			errors.Show(MenuAlerts.Error("Map failure", "Second detail", "map"));
+			Assert.That(nav.CurrentPage.name, Is.EqualTo("alert"));
+			Assert.That(root.Q<NavHeader>("alert-header").Title, Is.EqualTo("Alignment failure"));
 			errors.Unbind();
 			errors.Bind(nav);
 			for (int i = 0; i < 2; i++) yield return null;
-			Submit(root.Q<Button>("dismiss-error-button"));
-			Assert.That(root.Q<Label>("error-subject").text, Is.EqualTo("Map failure"));
-			Submit(root.Q<Button>("dismiss-error-button"));
+			Submit(root.Q<Button>("alert-primary-button"));
+			Assert.That(root.Q<NavHeader>("alert-header").Title, Is.EqualTo("Map failure"));
+			Submit(root.Q<Button>("alert-primary-button"));
 			Assert.That(nav.CurrentPage.name, Is.EqualTo("home-page"));
 			Assert.That(nav.CurrentPage.name, Is.EqualTo("home-page"));
 		}
@@ -188,17 +186,18 @@ namespace Anaglyph.LaserTag.Tests
 		public IEnumerator PendingLocalizedErrorsFollowLocaleChanges()
 		{
 			var root = Load("ConnectionMenu");
-			using var errors = new MenuErrorPresenter(MenuErrorArea.Connection);
+			using var errors = new MenuAlerts(MenuErrorArea.Connection);
 			errors.Bind(NavView.RequireIn(root));
-			errors.Show(new MenuError(MenuErrorArea.Connection, "error.anchors-title", "error.anchors-details", "Map"));
-			string original = root.Q<Label>("error-subject").text;
+			errors.Show(MenuAlerts.LocalizedError("Map", "error.anchors-title", "error.anchors-details"));
+			for (int i = 0; i < 5; i++) yield return null;
+			string original = root.Q<NavHeader>("alert-header").Title;
 			Assert.That(original, Is.EqualTo("Shared spatial anchors unavailable"));
 			var pseudo = PseudoLocale.CreatePseudoLocale();
 			try
 			{
 				LocalizationSettings.SelectedLocale = pseudo;
 				for (int i = 0; i < 5; i++) yield return null;
-				Assert.That(root.Q<Label>("error-subject").text, Is.Not.EqualTo(original));
+				Assert.That(root.Q<NavHeader>("alert-header").Title, Is.Not.EqualTo(original));
 			}
 			finally
 			{
@@ -214,8 +213,8 @@ namespace Anaglyph.LaserTag.Tests
 			var connection = Load("ConnectionMenu");
 			var gameNav = NavView.RequireIn(game);
 			var connectionNav = NavView.RequireIn(connection);
-			using var gameErrors = new MenuErrorPresenter(MenuErrorArea.Game);
-			using var connectionErrors = new MenuErrorPresenter(MenuErrorArea.Connection);
+			using var gameErrors = new MenuAlerts(MenuErrorArea.Game);
+			using var connectionErrors = new MenuAlerts(MenuErrorArea.Connection);
 			gameErrors.Bind(gameNav);
 			connectionErrors.Bind(connectionNav);
 			var flags = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic;
@@ -224,40 +223,42 @@ namespace Anaglyph.LaserTag.Tests
 			var anchorError = typeof(SpaceManager).GetMethod("OnAnchorError", flags);
 
 			servicesError.Invoke(null, null);
-			Assert.That(connectionNav.CurrentPage.name, Is.EqualTo("error-modal"));
-			Assert.That(connection.Q<Label>("error-subject").text, Is.EqualTo(MenuCopy.Get("ConnectionMenu", "error.relay-title")));
-			Assert.That(gameNav.CurrentPage.name, Is.Not.EqualTo("error-modal"));
+			for (int i = 0; i < 5; i++) yield return null;
+			Assert.That(connectionNav.CurrentPage.name, Is.EqualTo("alert"));
+			Assert.That(connection.Q<NavHeader>("alert-header").Title, Is.EqualTo(MenuCopy.Get("ConnectionMenu", "error.relay-title")));
+			Assert.That(gameNav.CurrentPage.name, Is.Not.EqualTo("alert"));
 			for (int i = 0; i < 2; i++) yield return null;
-			Submit(connection.Q<Button>("dismiss-error-button"));
+			Submit(connection.Q<Button>("alert-primary-button"));
 
 			foreach (var error in new[] { SpatialAnchorColocationConstraintProvider.Error.SharingFailed,
 				SpatialAnchorColocationConstraintProvider.Error.SharingUnsupported })
 			{
 				anchorError.Invoke(null, new object[] { error });
 				string key = error == SpatialAnchorColocationConstraintProvider.Error.SharingFailed ? "share" : "anchors";
-				Assert.That(connectionNav.CurrentPage.name, Is.EqualTo("error-modal"));
-				Assert.That(connection.Q<Label>("error-subject").text, Is.EqualTo(MenuCopy.Get("Map", $"error.{key}-title")));
-				Assert.That(gameNav.CurrentPage.name, Is.Not.EqualTo("error-modal"));
+				for (int i = 0; i < 5; i++) yield return null;
+				Assert.That(connectionNav.CurrentPage.name, Is.EqualTo("alert"));
+				Assert.That(connection.Q<NavHeader>("alert-header").Title, Is.EqualTo(MenuCopy.Get("Map", $"error.{key}-title")));
+				Assert.That(gameNav.CurrentPage.name, Is.Not.EqualTo("alert"));
 				for (int i = 0; i < 2; i++) yield return null;
-				Submit(connection.Q<Button>("dismiss-error-button"));
+				Submit(connection.Q<Button>("alert-primary-button"));
 				Assert.That(connectionNav.CurrentPage.name, Is.EqualTo("home-page"));
 			}
 
 			alignmentError.Invoke(null, null);
-			Assert.That(gameNav.CurrentPage.name, Is.EqualTo("error-modal"));
-			Assert.That(game.Q<Label>("error-subject").text, Is.EqualTo(MenuCopy.Get("Map", "error.alignment-title")));
+			for (int i = 0; i < 5; i++) yield return null;
+			Assert.That(gameNav.CurrentPage.name, Is.EqualTo("alert"));
+			Assert.That(game.Q<NavHeader>("alert-header").Title, Is.EqualTo(MenuCopy.Get("Map", "error.alignment-title")));
 			Assert.That(connectionNav.CurrentPage.name, Is.EqualTo("home-page"));
 
 			gameErrors.Dispose();
 			connectionErrors.Dispose();
-			var pending = typeof(MenuErrorPresenter).GetField("pending", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
-			((System.Collections.Generic.Queue<MenuError>)pending.GetValue(gameErrors)).Clear();
-			((System.Collections.Generic.Queue<MenuError>)pending.GetValue(connectionErrors)).Clear();
+			while (gameErrors.Current != null) gameErrors.Hide(gameErrors.Current);
+			while (connectionErrors.Current != null) connectionErrors.Hide(connectionErrors.Current);
 			servicesError.Invoke(null, null);
 			alignmentError.Invoke(null, null);
 			anchorError.Invoke(null, new object[] { SpatialAnchorColocationConstraintProvider.Error.SharingFailed });
-			Assert.That((System.Collections.ICollection)pending.GetValue(gameErrors), Is.Empty);
-			Assert.That((System.Collections.ICollection)pending.GetValue(connectionErrors), Is.Empty);
+			Assert.That(gameErrors.Current, Is.Null);
+			Assert.That(connectionErrors.Current, Is.Null);
 		}
 
 		[UnityTest]

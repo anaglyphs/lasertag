@@ -33,16 +33,21 @@ namespace Anaglyph.Menu
 	{
 		public NavigationKind Kind { get; private set; }
 
+		/// <summary>The USS property naming this change's sound; null for the kind's own.</summary>
+		public string SoundProperty { get; private set; }
+
 		protected override void Init()
 		{
 			base.Init();
 			bubbles = true;
+			SoundProperty = null;
 		}
 
-		public static void Send(NavView view, NavigationKind kind)
+		public static void Send(NavView view, NavigationKind kind, string soundProperty = null)
 		{
 			using NavigatedEvent evt = GetPooled();
 			evt.Kind = kind;
+			evt.SoundProperty = soundProperty;
 			evt.target = view;
 			view.SendEvent(evt);
 		}

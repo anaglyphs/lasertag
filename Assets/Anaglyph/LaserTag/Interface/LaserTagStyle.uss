@@ -13,7 +13,6 @@
 	--control-border-width: 1px;
 	--panel-border-width: 2px;
 	--scrollbar-size: 24px;
-	--scrollbar-button-clearance: 28px;
 	--panel-padding: 12px;
 	--header-button-size: 38px;
 	--font-nav-title: url("project://database/Assets/Resources/Fonts/DINishCondensed-Light.ttf?fileID=12800000&guid=67a02d15b790b4aa98aa67d81f08ef7c&type=3#DINishCondensed-Light");
@@ -50,7 +49,8 @@
 }
 
 /* A panel's padded area: everything but its nav header */
-.panel-content {
+.panel-content,
+.alert__content {
 	flex-grow: 1;
 	padding: var(--panel-padding, 12px);
 }
@@ -329,14 +329,8 @@ RadioButton #unity-checkmark {
 	white-space: normal;
 }
 
-.error-subject {
-	flex-grow: 0;
-	-unity-font-definition: var(--font-bold);
-	white-space: normal;
-	margin-bottom: var(--spacing-small, 4px);
-}
-
-.body-copy {
+.body-copy,
+.alert__body {
 	white-space: normal;
 	margin-top: var(--spacing-medium, 8px);
 	margin-bottom: var(--spacing-medium, 8px);
@@ -569,42 +563,19 @@ ScrollView .unity-scroll-view__horizontal-scroller {
 	margin-bottom: 0;
 }
 
+/* Scroll bars are only the scroll region: no step buttons, no outline */
 ScrollView #unity-low-button,
 ScrollView #unity-high-button {
-	min-width: var(--scrollbar-size, 24px);
-	max-width: var(--scrollbar-size, 24px);
-	min-height: var(--scrollbar-size, 24px);
-	max-height: var(--scrollbar-size, 24px);
-	flex-shrink: 0;
-	margin: 0;
-	padding: 0;
-	translate: 0 0 0;
-	background-color: var(--primary, rgb(150, 150, 150));
-	-unity-background-image-tint-color: var(--secondary, rgb(20, 20, 20));
-	border-width: var(--control-border-width, 1px);
-	border-color: var(--primary, rgb(150, 150, 150));
+	display: none;
 }
 
-ScrollView #unity-low-button:hover,
-ScrollView #unity-high-button:hover {
-	background-color: var(--highlight);
-	border-color: var(--highlight);
-}
-
-ScrollView .unity-scroller--vertical > .unity-scroller__slider {
+ScrollView .unity-scroller__slider {
 	margin: 0;
-	margin-top: var(--scrollbar-button-clearance, 28px);
-	margin-bottom: var(--scrollbar-button-clearance, 28px);
-}
-
-ScrollView .unity-scroller--horizontal > .unity-scroller__slider {
-	margin: 0;
-	margin-left: var(--scrollbar-button-clearance, 28px);
-	margin-right: var(--scrollbar-button-clearance, 28px);
 }
 
 ScrollView .unity-scroller__slider #unity-tracker {
 	margin: 0;
+	border-width: 0;
 }
 
 ScrollView .unity-scroller__slider #unity-dragger {

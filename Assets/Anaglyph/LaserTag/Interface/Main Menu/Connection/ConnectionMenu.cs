@@ -28,10 +28,11 @@ namespace Anaglyph.LaserTag.Interface
 		private VisualElement multiplayerPanel;
 		private NavPage homePage;
 		private NavPage sessionPage;
-		private NavPage networkErrorModal;
-		private NavPage wifiOffModal;
-		private NavPage bluetoothErrorModal;
-		private MenuErrorPresenter errors;
+		private bool? networkWarningShown;
+		private MenuAlerts alerts;
+		private Alert networkAlert;
+		private Alert wifiOffAlert;
+		private Alert bluetoothOffAlert;
 		private UIToolkitPanelXRSetup panel;
 		private SessionDiscoveryController sessionDiscoveryController;
 
@@ -71,16 +72,15 @@ namespace Anaglyph.LaserTag.Interface
 			navView = NavView.RequireIn(root);
 			homePage = navView.GetPage("home-page");
 			sessionPage = navView.GetPage("session-page");
-			networkErrorModal = navView.GetPage("network-error-modal");
-			wifiOffModal = navView.GetPage("wifi-off-modal");
-			bluetoothErrorModal = navView.GetPage("bluetooth-error-modal");
+			networkWarningShown = null;
 			sessionDiscoveryStatus = Require<FlashingLabel>(root, "session-discovery-status");
 			shownDiscoveryKey = null;
 
 			bindings.Click(Require<Button>(root, "host-button"), Host);
+			Require<NavButton>(root, "host-settings-button").clickable = new PressClickable(OpenHostSettings);
 
 			hostModePicker = new HostModePicker(root, bindings, hostModeSetting,
-				directHostingSupported || Application.isEditor, errors.Show);
+				directHostingSupported || Application.isEditor, alerts.Show);
 
 			useRelayToggle = Require<Toggle>(root, "use-relay-toggle");
 			ipFieldRow = Require<VisualElement>(root, "ip-field-row");
@@ -107,19 +107,6 @@ namespace Anaglyph.LaserTag.Interface
 			sessionIpText = Require<Label>(root, "session-address");
 			bindings.Click(Require<Button>(root, "disconnect-button"), Disconnect);
 
-			bindings.Click(Require<Button>(root, "dismiss-network-error-button"),
-				() => navView.DismissModal(networkErrorModal));
-			bindings.Click(Require<Button>(root, "open-wifi-settings-button"),
-				ConnectionConnectivityMonitor.OpenWifiSettings);
-			bindings.Click(Require<Button>(root, "dismiss-wifi-off-button"),
-				() => navView.DismissModal(wifiOffModal));
-			bindings.Click(Require<Button>(root, "open-wifi-settings-from-wifi-off-button"),
-				ConnectionConnectivityMonitor.OpenWifiSettings);
-			bindings.Click(Require<Button>(root, "dismiss-bluetooth-error-button"),
-				() => navView.DismissModal(bluetoothErrorModal));
-			bindings.Click(Require<Button>(root, "open-bluetooth-settings-button"),
-				ConnectionConnectivityMonitor.OpenBluetoothSettings);
-
 			navView.Changed += OnNavPageChange;
 		}
 
@@ -127,8 +114,16 @@ namespace Anaglyph.LaserTag.Interface
 		// an error raised while this panel is hidden still has to reach the user.
 		private void Awake()
 		{
-			errors = new MenuErrorPresenter(MenuErrorArea.Connection);
+			alerts = new MenuAlerts(MenuErrorArea.Connection);
+			networkAlert = ConnectivityAlert("ConnectionNetworkErrorPage", CameraLessHeadset.IsThisDevice
+					? "ConnectionNetworkErrorPage.internet-needed.text" : "ConnectionNetworkErrorPage.label-3.text",
+				"ConnectionNetworkErrorPage.open-wifi-settings-button.text", ConnectionConnectivityMonitor.OpenWifiSettings);
+			wifiOffAlert = ConnectivityAlert("ConnectionWifiOffPage", "ConnectionWifiOffPage.label-3.text",
+				"ConnectionNetworkErrorPage.open-wifi-settings-button.text", ConnectionConnectivityMonitor.OpenWifiSettings);
+			bluetoothOffAlert = ConnectivityAlert("ConnectionBluetoothErrorPage", "ConnectionBluetoothErrorPage.label-3.text",
+				"ConnectionBluetoothErrorPage.open-bluetooth-settings-button.text", ConnectionConnectivityMonitor.OpenBluetoothSettings);
 			directHostingSupported = NetcodeManagement.DirectHostingSupported;
+			ColocationManager.AuthorityAnchorSharingChanged += OnHostAnchorSharingChanged;
 			sessionDiscoveryController =
 				GetComponentInParent<SessionDiscoveryController>();
 			if (sessionDiscoveryController == null)
@@ -138,8 +133,9 @@ namespace Anaglyph.LaserTag.Interface
 
 		private void OnDestroy()
 		{
+			ColocationManager.AuthorityAnchorSharingChanged -= OnHostAnchorSharingChanged;
 			sessionDiscoveryController?.SetMenuAllowsListening(true);
-			errors?.Dispose();
+			alerts?.Dispose();
 			connectivity.Dispose();
 		}
 
@@ -163,16 +159,16 @@ namespace Anaglyph.LaserTag.Interface
 			OnNetcodeStateChanged(NetcodeManagement.State);
 			connectivity.WifiEnabledChanged += OnWifiEnabledChanged;
 			connectivity.LanConnectionChanged += OnLanConnectionChanged;
-			connectivity.InternetConnectionChanged += RefreshHostModes;
+			connectivity.InternetConnectionChanged += OnInternetConnectionChanged;
 			connectivity.BluetoothEnabledChanged += OnBluetoothEnabledChanged;
 			connectivity.Start();
 
-			errors.Bind(navView);
+			alerts.Bind(navView);
 		}
 
 		private void OnDisable()
 		{
-			errors.Unbind();
+			alerts.Unbind();
 			MenuCopy.Changed -= OnCopyChanged;
 			if (sessionDiscoveryStatus != null)
 				sessionDiscoveryStatus.Flashing = false;
@@ -180,7 +176,7 @@ namespace Anaglyph.LaserTag.Interface
 			connectivity.Stop();
 			connectivity.WifiEnabledChanged -= OnWifiEnabledChanged;
 			connectivity.LanConnectionChanged -= OnLanConnectionChanged;
-			connectivity.InternetConnectionChanged -= RefreshHostModes;
+			connectivity.InternetConnectionChanged -= OnInternetConnectionChanged;
 			connectivity.BluetoothEnabledChanged -= OnBluetoothEnabledChanged;
 			bindings.Dispose();
 
@@ -230,6 +226,7 @@ namespace Anaglyph.LaserTag.Interface
 			UnjoinableSessionReason.NoLocalNetwork => "discovery.unjoinable.no-local-network",
 			UnjoinableSessionReason.NoInternet => "discovery.unjoinable.no-internet",
 			UnjoinableSessionReason.DirectUnsupported => "discovery.unjoinable.direct-unsupported",
+			UnjoinableSessionReason.Refused => "discovery.unjoinable.refused",
 			_ => null
 		};
 
@@ -358,6 +355,15 @@ namespace Anaglyph.LaserTag.Interface
 			navView.SetModalPresented(sessionPage, true, 10, homePage);
 		}
 
+		private void OpenHostSettings()
+		{
+			if (CameraLessHeadset.IsThisDevice)
+				alerts.Show(MenuAlerts.LocalizedError("ConnectionMenu", "host-mode.blocked.no-camera",
+					"host-mode.blocked.no-camera.details"));
+			else
+				navView.GoToPage("host-settings-page");
+		}
+
 		private void Host()
 		{
 			if (hostModePicker.SelectedMode is { } mode)
@@ -366,24 +372,68 @@ namespace Anaglyph.LaserTag.Interface
 
 		private void OnWifiEnabledChanged(bool isEnabled)
 		{
-			navView.SetModalPresented(wifiOffModal, !isEnabled, 100);
+			alerts.SetShown(wifiOffAlert, !isEnabled);
+			RefreshNetworkWarning();
 			RefreshHostModes();
 		}
 
 		private void OnLanConnectionChanged(bool isConnected)
 		{
-			// with direct hosting the mode cards explain a missing network instead; Wi-Fi off has its own modal
-			navView.SetModalPresented(networkErrorModal,
-				!isConnected && !directHostingSupported && connectivity.WifiIsEnabled, 100);
+			RefreshNetworkWarning();
 			RefreshSessionConnectionState();
 			RefreshHostModes();
 		}
 
-		private void OnBluetoothEnabledChanged(bool isEnabled)
+		private void OnInternetConnectionChanged()
 		{
-			navView.SetModalPresented(bluetoothErrorModal, !isEnabled, 100);
+			RefreshNetworkWarning();
 			RefreshHostModes();
 		}
+
+		// A headset without a camera aligns only through the internet, however it connects. For the
+		// rest, the mode cards explain a missing network where there is direct hosting. Wi-Fi off has its own modal
+		private void RefreshNetworkWarning()
+		{
+			bool missesWhatItNeeds = CameraLessHeadset.IsThisDevice
+				? !connectivity.HasFullInternet
+				: !connectivity.HasLocalNetwork && !directHostingSupported;
+			bool show = missesWhatItNeeds && connectivity.WifiIsEnabled;
+			// only on a change, so a dismissed warning stays dismissed
+			if (show == networkWarningShown) return;
+			networkWarningShown = show;
+			alerts.SetShown(networkAlert, show);
+		}
+
+		private void OnHostAnchorSharingChanged()
+		{
+			if (!CameraLessHeadset.IsThisDevice) return;
+			if (ColocationManager.AuthoritySharesNoAnchors)
+			{
+				SessionDiscovery.RefuseSessionJoinedLast();
+				NetcodeManagement.Disconnect();
+				alerts.Show(MenuAlerts.LocalizedError("ConnectionMenu", "error.host-not-quest-title", "error.host-not-quest-details"));
+				return;
+			}
+
+			if (!ColocationManager.AuthorityIsOffline) return;
+			alerts.Show(MenuAlerts.LocalizedError("ConnectionMenu", "error.host-offline-title", "error.host-offline-details"));
+		}
+
+		private void OnBluetoothEnabledChanged(bool isEnabled)
+		{
+			alerts.SetShown(bluetoothOffAlert, !isEnabled);
+			RefreshHostModes();
+		}
+
+		private static Alert ConnectivityAlert(string page, string bodyKey, string openSettingsKey, Action openSettings) => new()
+		{
+			Title = MenuCopy.String("ConnectionMenu", page + ".navheader-2.title"),
+			Body = MenuCopy.String("ConnectionMenu", bodyKey),
+			PrimaryText = MenuCopy.String("ConnectionMenu", openSettingsKey),
+			Primary = openSettings,
+			SecondaryText = MenuCopy.String("ConnectionMenu", "ConnectionErrorPage.dismiss-error-button.text"),
+			IsError = true
+		};
 
 		private static void Disconnect()
 		{

@@ -149,12 +149,12 @@ namespace Anaglyph.LaserTag.Tests
 		{
 			Call("ShowMatchObjects");
 			var shell = root.Q<NavView>("game-nav");
-			using var errors = new MenuErrorPresenter(MenuErrorArea.Game);
+			using var errors = new MenuAlerts(MenuErrorArea.Game);
 			errors.Bind(shell);
-			errors.Show(new MenuError(MenuErrorArea.Game, "Test error", "Test details"));
-			Assert.That(shell.CurrentPage.name, Is.EqualTo("error-modal"));
+			errors.Show(MenuAlerts.Error("Test error", "Test details"));
+			Assert.That(shell.CurrentPage.name, Is.EqualTo("alert"));
 			yield return Layout();
-			Press(root.Q<Button>("dismiss-error-button"));
+			Press(root.Q<Button>("alert-primary-button"));
 			Assert.That(shell.CurrentPage.name, Is.EqualTo("home-page"));
 			Assert.That(match.CurrentPage.name, Is.EqualTo(MatchObjectsBinder.PageName));
 			Assert.That(maps.ClassListContains("game-menu-hidden"), Is.True);

@@ -343,7 +343,7 @@ namespace Anaglyph.LaserTag.Tests
 			match.RemoveFromClassList("game-menu-hidden");
 			yield return Layout();
 			Assert.That(nav.layout.size, Is.EqualTo(viewport));
-			var error = nav.GetPage("error-modal");
+			var error = nav.GetPage("alert");
 			nav.PresentModal(error);
 			yield return Layout();
 			Assert.That(error.resolvedStyle.backgroundColor, Is.EqualTo(panel.resolvedStyle.backgroundColor),

@@ -34,3 +34,6 @@ MonoBehaviour:
   - name: decrease
     clips:
     - {fileID: 8300000, guid: f1ddb96bdcff841c19370e36db79f681, type: 3}
+  - name: error
+    clips:
+    - {fileID: 8300000, guid: fc2dd54c8c10942cb8bab901a624a036, type: 3}

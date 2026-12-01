@@ -1,9 +1,5 @@
 <ui:UXML xmlns:ui="UnityEngine.UIElements" editor-extension-mode="False">
     <ui:Template
-		name="DeleteSpacePage"
-		src="project://database/Assets/Anaglyph/LaserTag/Interface/Shared/Game/DeleteSpacePage.uxml?fileID=9197481963319205126&amp;guid=6129634a19654579bdcede2f56f2aa06&amp;type=3#DeleteSpacePage"
-	/>
-    <ui:Template
 		name="GameMapEditingPage"
 		src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/Game/GameMapEditingPage.uxml?fileID=9197481963319205126&amp;guid=b3d76a548f628444b9a10fa8052cd47b&amp;type=3#GameMapEditingPage"
 	/>
@@ -26,10 +22,6 @@
     <ui:Template
 		name="GameMatchObjectsPage"
 		src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/Game/GameMatchObjectsPage.uxml?fileID=9197481963319205126&amp;guid=2e97524984af34a178878d2ad8a94dc2&amp;type=3#GameMatchObjectsPage"
-	/>
-    <ui:Template
-		name="MenuErrorPage"
-		src="project://database/Assets/Anaglyph/LaserTag/Interface/Shared/MenuErrorPage.uxml?fileID=9197481963319205126&amp;guid=07ab6142193414ebda335d8f277b3ead&amp;type=3#MenuErrorPage"
 	/>
     <ui:Template
 		name="SpaceDetailsPage"
@@ -66,13 +58,6 @@
                         <Anaglyph.Menu.NavPage name="editing-map-page" show-back-button="false">
                             <ui:Instance template="GameMapEditingPage" />
                         </Anaglyph.Menu.NavPage>
-                        <Anaglyph.Menu.NavPage
-							name="delete-space-modal"
-							show-back-button="false"
-							modal-user-dismissible="true"
-						>
-                            <ui:Instance template="DeleteSpacePage" />
-                        </Anaglyph.Menu.NavPage>
                     </Anaglyph.Menu.NavView>
                     <Anaglyph.Menu.NavView name="match-nav" first-page="match-page">
                         <Anaglyph.Menu.NavPage name="match-page" show-back-button="false">
@@ -86,9 +71,7 @@
                         </Anaglyph.Menu.NavPage>
                     </Anaglyph.Menu.NavView>
                 </Anaglyph.Menu.NavPage>
-                <Anaglyph.Menu.NavPage name="error-modal" show-back-button="false">
-                    <ui:Instance template="MenuErrorPage" />
-                </Anaglyph.Menu.NavPage>
+                <Anaglyph.Menu.AlertPage name="alert"/>
             </Anaglyph.Menu.NavView>
         </ui:VisualElement>
     </ui:VisualElement>

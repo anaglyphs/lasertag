@@ -19,7 +19,7 @@ namespace Anaglyph.LaserTag.Interface
 
 		[SerializeField] private MapObjectDatabase objectDatabase;
 
-		private MenuErrorPresenter errors;
+		private MenuAlerts alerts;
 		private MainMenuController menu;
 		private NavView navView;
 		private NavView mapsNavigation;
@@ -49,11 +49,11 @@ namespace Anaglyph.LaserTag.Interface
 
 		private void Awake()
 		{
-			errors = new MenuErrorPresenter(MenuErrorArea.Game);
+			alerts = new MenuAlerts(MenuErrorArea.Game);
 			menu = GetComponentInParent<MainMenuController>();
 		}
 
-		private void OnDestroy() => errors?.Dispose();
+		private void OnDestroy() => alerts?.Dispose();
 
 		private void InitializeUI(VisualElement root)
 		{
@@ -77,7 +77,7 @@ namespace Anaglyph.LaserTag.Interface
 			if (mapManager == null)
 				throw new InvalidOperationException("GameMenu requires MapManagerUI on the same object.");
 			mapManager.Bind(Require<VisualElement>(root, "map-catalog-section"), spaceDetailsPage,
-				ShowMapEditing);
+				ShowMapEditing, alerts);
 			mapProbe = new MapProbeBinder(Require<Button>(root, "probe-maps-button"));
 			loadedSpaceMaps = new LoadedSpaceMapsBinder(Require<VisualElement>(root, "loaded-space-maps-section"), ShowMapEditing);
 			matchSettings = new MatchSettingsBinder(root);
@@ -118,12 +118,12 @@ namespace Anaglyph.LaserTag.Interface
 			else if (MapEditor.MapEditor.IsActive) OnMapEditorStateChanged(true);
 			OnMatchStateChanged(MatchReferee.State);
 			ShowSection(shownSection);
-			errors.Bind(navView);
+			alerts.Bind(navView);
 		}
 
 		private void OnDisable()
 		{
-			errors?.Unbind();
+			alerts?.Unbind();
 			bindings.Dispose();
 			mapManager?.Unbind();
 			mapProbe?.Dispose();

@@ -115,11 +115,23 @@ namespace Anaglyph.Netcode
 		private const float MaxCountedFrameSeconds = 0.1f;
 
 		/// <summary>
-		/// Joining through the system's prompt lets host and joiner stop scanning for networks, which stalls a
-		/// direct session every few minutes (<see cref="DirectTwoWayLink"/>). The message the system shows as that
-		/// prompt closes exhausts a Quest's memory on Horizon OS 210, so joiners join as a suggested network instead.
+		/// How a joiner gets onto the host's network. A device joined to no ordinary Wi-Fi network scans for one
+		/// every few minutes, and each scan stalls the session.
 		/// </summary>
-		private static readonly bool directJoinsThroughSystemPrompt = false;
+		private enum DirectJoinMethod
+		{
+			/// <summary>No system prompt. Host scans stall the session about 7 s, and joiners scan too.</summary>
+			WifiDirectClient,
+			/// <summary>One system prompt per device, ever. Host scans stall the session 2 s or less; joiners still scan.</summary>
+			SuggestedNetworkThenWifiDirectClient,
+			/// <summary>
+			/// A system prompt per host, and the host joins the first joiner back (<see cref="DirectTwoWayLink"/>),
+			/// so nobody scans. The message the system shows as the prompt closes exhausts a Quest's memory on Horizon OS 210.
+			/// </summary>
+			SystemPromptWithTwoWayLink
+		}
+
+		private static readonly DirectJoinMethod directJoinMethod = DirectJoinMethod.WifiDirectClient;
 
 		private static WifiDirectGroup directGroup;
 		// the group a joiner opens for the host to join, and the host's side of that link
@@ -382,12 +394,12 @@ namespace Anaglyph.Netcode
 			{
 				directGroup ??= new WifiDirectGroup();
 				if (asHost) directGroup.Create(networkName, passphrase);
-				else if (directJoinsThroughSystemPrompt) directGroup.Join(networkName, passphrase);
+				else if (directJoinMethod == DirectJoinMethod.SystemPromptWithTwoWayLink) directGroup.Join(networkName, passphrase);
 				else
 				{
-					// as a suggested network the host's network scans stall the session for less; a device that
-					// can't join that way (not allowed by its user, or on a Wi-Fi network) joins as a Wi-Fi Direct client
-					if (WifiDirectGroup.CanJoinAsSuggestedNetwork)
+					// a device that can't join as a suggested network (not allowed by its user, or on a Wi-Fi network)
+					// joins as a Wi-Fi Direct client
+					if (directJoinMethod == DirectJoinMethod.SuggestedNetworkThenWifiDirectClient && WifiDirectGroup.CanJoinAsSuggestedNetwork)
 					{
 						directGroup.JoinAsSuggestedNetwork(networkName, passphrase);
 						await WaitWhileDirectGroupForms(DirectSuggestedJoinTimeoutSeconds, ct);
@@ -411,7 +423,7 @@ namespace Anaglyph.Netcode
 				else
 				{
 					IPEndPoint hostRelay = null;
-					if (directJoinsThroughSystemPrompt && WifiDirectGroup.CanCreate)
+					if (directJoinMethod == DirectJoinMethod.SystemPromptWithTwoWayLink && WifiDirectGroup.CanCreate)
 					{
 						directGroupForHost ??= new WifiDirectGroup();
 						hostRelay = await DirectTwoWayLink.LinkAsJoiner(directGroup.OwnerAddress, port,

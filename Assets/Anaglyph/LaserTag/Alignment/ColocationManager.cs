@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using Anaglyph.LaserTag.Player;
 using Anaglyph.Netcode;
+using Anaglyph.Netcode.SyncVariables;
+using Anaglyph.Permissions;
 using Anaglyph.XR.SharedSpaces;
 using Anaglyph.XR.SharedSpaces.AprilTags;
 using Anaglyph.XR.SharedSpaces.SharedAnchors;
@@ -87,12 +89,28 @@ namespace Anaglyph.LaserTag
 		public static bool IsLocalized { get; private set; }
 		public static event Action<bool> LocalizedChanged = delegate { };
 
+		/// <summary>
+		/// In a session whose authority has told this device it can't reach the internet: it
+		/// can share no anchor, so a <see cref="CameraLessHeadset"/> here has nothing to align by.
+		/// </summary>
+		public static bool AuthorityIsOffline =>
+			Instance != null && SyncBus.Active && !SyncBus.IsAuthority && !Instance.authorityHasInternet.Value;
+		/// <summary>
+		/// In a session whose authority has told this device it shares no anchors: it is not a
+		/// Quest, and a <see cref="CameraLessHeadset"/> here can never align.
+		/// </summary>
+		public static bool AuthoritySharesNoAnchors =>
+			Instance != null && SyncBus.Active && !SyncBus.IsAuthority && !Instance.authoritySharesAnchors.Value;
+		/// <summary><see cref="AuthorityIsOffline"/> or <see cref="AuthoritySharesNoAnchors"/> changed.</summary>
+		public static event Action AuthorityAnchorSharingChanged = delegate { };
+
 		[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
 		private static void ResetStatics()
 		{
 			Instance = null;
 			IsLocalized = false;
 			LocalizedChanged = delegate { };
+			AuthorityAnchorSharingChanged = delegate { };
 		}
 
 		/// <summary>Colocated, but on an alignment still being tested: what this headset would share with the others should wait.</summary>
@@ -103,6 +121,12 @@ namespace Anaglyph.LaserTag
 		[SerializeField] private SpatialAnchorColocationConstraintProvider spatialAnchorColocationProvider;
 		[SerializeField] private AprilTagColocationConstraintProvider aprilTagColocationProvider;
 		[SerializeField] private VisualColocationConstraintProvider visualProvider;
+		private const float InternetCheckSeconds = 2f;
+		private readonly SyncVariable<bool> authorityHasInternet = new("colocation.authorityHasInternet", true);
+		private float nextInternetCheck;
+		private readonly SyncVariable<bool> authoritySharesAnchors = new("colocation.authoritySharesAnchors", true);
+		private bool authorityWasOffline;
+		private bool authoritySharedNoAnchors;
 		private bool applicationPaused;
 		private ColocationAlignmentState previousAlignmentState;
 		private readonly List<ColocationConstraint> scratch = new();
@@ -212,6 +236,8 @@ namespace Anaglyph.LaserTag
 			aprilTagColocationProvider.TrackingGate = this;
 			visualProvider.InternetAccess = this;
 			colocator.StateChanged += OnStateChanged;
+			authorityHasInternet.Register();
+			authoritySharesAnchors.Register();
 		}
 
 		// the visual map's frame is the space's: gone when the space's frame changes
@@ -221,6 +247,8 @@ namespace Anaglyph.LaserTag
 		{
 			SpaceManager.FrameChanged -= visualProvider.ClearMap;
 			colocator.StateChanged -= OnStateChanged;
+			authorityHasInternet.Unregister();
+			authoritySharesAnchors.Unregister();
 			colocator.SetProvider(null);
 			if (Instance == this)
 			{
@@ -258,7 +286,27 @@ namespace Anaglyph.LaserTag
 		}
 
 		// tracking and agreement change without the colocator's state changing
-		private void LateUpdate() => RefreshLocalized();
+		private void LateUpdate()
+		{
+			RefreshLocalized();
+			RefreshAuthorityAnchorSharing();
+		}
+
+		private void RefreshAuthorityAnchorSharing()
+		{
+			if (SyncBus.Active && SyncBus.IsAuthority && Time.unscaledTime >= nextInternetCheck)
+			{
+				nextInternetCheck = Time.unscaledTime + InternetCheckSeconds;
+				authorityHasInternet.Value = ((IInternetAccess)this).HasInternet;
+				authoritySharesAnchors.Value = !Anaglyph.XR.HandheldAR.IsActive &&
+					MetaPermissionChecks.CheckSharedSpatialAnchors().support == CapabilitySupport.Supported;
+			}
+
+			if (authorityWasOffline == AuthorityIsOffline && authoritySharedNoAnchors == AuthoritySharesNoAnchors) return;
+			authorityWasOffline = AuthorityIsOffline;
+			authoritySharedNoAnchors = AuthoritySharesNoAnchors;
+			AuthorityAnchorSharingChanged.Invoke();
+		}
 
 		private void RefreshLocalized()
 		{

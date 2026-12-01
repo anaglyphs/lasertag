@@ -53,7 +53,7 @@ MonoBehaviour:
     m_Metadata:
       m_Items: []
   - m_Id: 221241345
-    m_Localized: "Host's app version: {0}; \nThis device's version: {1}. \nUpdate the devices to support compatible builds, or install the host\u2019s exact build on this headset."
+    m_Localized: "Host's app version: {0}; \nThis device's version: {1}. \nUpdate the devices to support compatible builds, or install the host\u2019s exact build on this device."
     m_Metadata:
       m_Items:
       - rid: 533178702104363356
@@ -66,7 +66,7 @@ MonoBehaviour:
     m_Metadata:
       m_Items: []
   - m_Id: 221241348
-    m_Localized: Couldn't reach the relay service
+    m_Localized: Couldn't reach relay service
     m_Metadata:
       m_Items: []
   - m_Id: 221241349
@@ -110,7 +110,7 @@ MonoBehaviour:
     m_Metadata:
       m_Items: []
   - m_Id: 25851322312941569
-    m_Localized: 'Your headset makes its own network. You don''t need a router or hotspot, but range and player count are limited. '
+    m_Localized: 'Your headset makes its own network. You don''t need a router or hotspot, but range and player count are limited. May also lag on some devices. '
     m_Metadata:
       m_Items: []
   - m_Id: 25851322312941568
@@ -162,7 +162,7 @@ MonoBehaviour:
     m_Metadata:
       m_Items: []
   - m_Id: 221241371
-    m_Localized: Connect this headset to a local network before hosting or joining a session.
+    m_Localized: Connect this headset to a local network before hosting or joining a game.
     m_Metadata:
       m_Items: []
   - m_Id: 221241372
@@ -258,7 +258,7 @@ MonoBehaviour:
     m_Metadata:
       m_Items: []
   - m_Id: 26032498508029952
-    m_Localized: Direct mode needs Wi-Fi switched on, even without a network to connect to. Turn on Wi-Fi and try again.
+    m_Localized: Direct mode needs Wi-Fi switched on. You don't need to connect to a network, just Wi-Fi on.
     m_Metadata:
       m_Items: []
   - m_Id: 26032498533195776
@@ -266,15 +266,47 @@ MonoBehaviour:
     m_Metadata:
       m_Items: []
   - m_Id: 26032498537390080
-    m_Localized: Nearby game found on a Wi-Fi network. Connect to that network to join it.
+    m_Localized: Nearby game found on a Wi-Fi network you aren't on! Connect to that network to join it.
     m_Metadata:
       m_Items: []
   - m_Id: 26032498541584384
-    m_Localized: Nearby online game found. Connect to the internet to join it.
+    m_Localized: Nearby online game found, but you aren't fully connected to the internet. Connect to the internet to join it.
     m_Metadata:
       m_Items: []
   - m_Id: 26032498545778688
     m_Localized: "Nearby game found, but it\u2019s hosted without Wi-Fi, which this device can\u2019t join. Ask the host to host over Wi-Fi or online."
+    m_Metadata:
+      m_Items: []
+  - m_Id: 26032498545778689
+    m_Localized: This headset can't use the camera to align, so it aligns through the internet. Connect it to a Wi-Fi network with full internet access before joining a game.
+    m_Metadata:
+      m_Items: []
+  - m_Id: 26032498545778690
+    m_Localized: Can't host
+    m_Metadata:
+      m_Items: []
+  - m_Id: 26032498545778691
+    m_Localized: Hosting needs a newer Quest (3/3S or above).
+    m_Metadata:
+      m_Items: []
+  - m_Id: 26032498545778692
+    m_Localized: Host offline
+    m_Metadata:
+      m_Items: []
+  - m_Id: 26032498545778693
+    m_Localized: This headset aligns through the internet, and the host isn't connected to it. Ask the host to join a Wi-Fi network with full internet access.
+    m_Metadata:
+      m_Items: []
+  - m_Id: 26032498545778694
+    m_Localized: Non-Quest Host
+    m_Metadata:
+      m_Items: []
+  - m_Id: 26032498545778695
+    m_Localized: This Quest can only join games hosted by newer Quests (3/3S or above).
+    m_Metadata:
+      m_Items: []
+  - m_Id: 26032498545778696
+    m_Localized: Nearby game found, but this headset can't join it.
     m_Metadata:
       m_Items: []
   references:

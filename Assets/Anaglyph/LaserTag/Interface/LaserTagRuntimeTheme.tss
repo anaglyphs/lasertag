@@ -39,4 +39,6 @@ VisualElement {}
     --nav-back-sound: "back";
     --nav-present-sound: "present";
     --nav-dismiss-sound: "dismiss";
+    /* falls back to --nav-present-sound until the sound set has "error" clips */
+    --alert-error-sound: "error";
 }

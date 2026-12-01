@@ -80,12 +80,8 @@ namespace Anaglyph.LaserTag.Tests
 				Assert.That(details.Q<TextField>("space-name-field"), Is.Not.Null);
 				Assert.That(catalog.Q("space-name-field"), Is.Null);
 				Assert.That(details.Q("delete-space-button"), Is.Null);
-				var deletion = root.Q<NavPage>("delete-space-modal");
-				Assert.That(deletion, Is.Not.Null);
-				Assert.That(deletion.hierarchy.parent, Is.SameAs(details.hierarchy.parent));
-				Assert.That(deletion.ModalUserDismissible, Is.True);
-				Assert.That(deletion.Q<Button>("confirm-delete-space-button"), Is.Not.Null);
-				Assert.That(deletion.Q<Button>("cancel-delete-space-button"), Is.Not.Null);
+				Assert.That(root.Q("delete-space-modal"), Is.Null);
+				Assert.That(root.Q<AlertPage>(), Is.Not.Null);
 			}
 
 			var editing = desktop.Q<NavPage>("map-editing-page");
@@ -365,17 +361,18 @@ namespace Anaglyph.LaserTag.Tests
 
 			var desktop = Load("Assets/Anaglyph/LaserTag/Operator/OperatorMenu.uxml");
 			desktop.MakeButtonsActOnPress();
+			desktop.Q("update-popup-backdrop").style.display = DisplayStyle.None;
 			desktop.Q<TabView>("tabs").activeTab = desktop.Q<Tab>("maps-tab");
 			var navigation = desktop.Q<NavView>("maps-nav");
 			var settings = navigation.GetPage("space-details");
 			using var spaceBinder = new SpaceDetailsBinder(settings, operatorMode: true);
 			navigation.GoToPage(settings);
-			using var errors = new MenuErrorPresenter(MenuErrorArea.Game);
+			using var errors = new MenuAlerts(MenuErrorArea.Game);
 			errors.Bind(navigation);
-			errors.Show(new MenuError(MenuErrorArea.Game, "Alignment change unavailable", "Test detail"));
-			Assert.That(navigation.CurrentPage.name, Is.EqualTo("error-modal"));
+			errors.Show(MenuAlerts.Error("Alignment change unavailable", "Test detail"));
+			Assert.That(navigation.CurrentPage.name, Is.EqualTo("alert"));
 			for (int i = 0; i < 2; i++) yield return null;
-			var dismiss = navigation.CurrentPage.Q<Button>("dismiss-error-button");
+			var dismiss = navigation.CurrentPage.Q<Button>("alert-primary-button");
 			using (var down = PointerDownEvent.GetPooled(new Event
 				{ type = EventType.MouseDown, button = 0, mousePosition = dismiss.worldBound.center }))
 				dismiss.SendEvent(down);

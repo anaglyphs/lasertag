@@ -39,15 +39,15 @@ MonoBehaviour:
     m_Metadata:
       m_Items: []
   - m_Id: 565174276
-    m_Localized: Limited
+    m_Localized: Limited Support
     m_Metadata:
       m_Items: []
   - m_Id: 565174277
-    m_Localized: This headset model cannot scan your surroundings!
+    m_Localized: Your experience will be compromised!
     m_Metadata:
       m_Items: []
   - m_Id: 565174278
-    m_Localized: Make sure you're playing with other devices that support live scanning (Quest 3/3S, iPhone with LiDAR, etc). Without it, your real environment won't hide players or block lasers!
+    m_Localized: This device is missing some augmented reality features. Lasertag takes full advantage of features like camera access and depth sensing!
     m_Metadata:
       m_Items: []
   - m_Id: 565174279
@@ -79,7 +79,7 @@ MonoBehaviour:
     m_Metadata:
       m_Items: []
   - m_Id: 565174286
-    m_Localized: LaserTag needs these permissions before you can continue.
+    m_Localized: Lasertag needs these permissions before you can continue.
     m_Metadata:
       m_Items: []
   - m_Id: 565174287

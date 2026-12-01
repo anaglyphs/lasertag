@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.anaglyph.npuprobe"
+    android:versionCode="1"
+    android:versionName="1">
+    <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="34" />
+    <!-- extractNativeLibs: the DSP loads Qualcomm's skel library from a real directory -->
+    <application android:label="NPU Probe" android:extractNativeLibs="true">
+        <!-- the vendor library that carries calls to the DSP; apps only see it when they ask -->
+        <uses-native-library android:name="libcdsprpc.so" android:required="false" />
+        <activity
+            android:name=".ProbeActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

@@ -178,8 +178,11 @@ namespace Anaglyph.XR.VisualLocalization
 				worker.SetInput(0, input);
 				await XFeatModels.ScheduleAsync(worker, commands, layerCount, FramesPerRun);
 
-				using Tensor<float> score = await ((Tensor<float>)worker.PeekOutput("score")).ReadbackAndCloneAsync();
-				using Tensor<float> feats = await ((Tensor<float>)worker.PeekOutput("feats")).ReadbackAndCloneAsync();
+				// both requested before either is awaited, so they come back together
+				Awaitable<Tensor<float>> scoreReadback = ((Tensor<float>)worker.PeekOutput("score")).ReadbackAndCloneAsync();
+				Awaitable<Tensor<float>> featsReadback = ((Tensor<float>)worker.PeekOutput("feats")).ReadbackAndCloneAsync();
+				using Tensor<float> score = await scoreReadback;
+				using Tensor<float> feats = await featsReadback;
 				return await SparsifyAsync(score, feats, content);
 			}
 			finally
@@ -387,8 +390,11 @@ namespace Anaglyph.XR.VisualLocalization
 				worker.SetInput("desc1", desc1);
 				await XFeatModels.ScheduleAsync(worker, commands, layerCount, framesPerRun ?? FramesPerRun);
 
-				using Tensor<float> matches = await ((Tensor<float>)worker.PeekOutput("matches0")).ReadbackAndCloneAsync();
-				using Tensor<float> scores = await ((Tensor<float>)worker.PeekOutput("mscores0")).ReadbackAndCloneAsync();
+				// both requested before either is awaited, so they come back together
+				Awaitable<Tensor<float>> matchesReadback = ((Tensor<float>)worker.PeekOutput("matches0")).ReadbackAndCloneAsync();
+				Awaitable<Tensor<float>> scoresReadback = ((Tensor<float>)worker.PeekOutput("mscores0")).ReadbackAndCloneAsync();
+				using Tensor<float> matches = await matchesReadback;
+				using Tensor<float> scores = await scoresReadback;
 
 				return ToMatches(matches, scores, a.Count);
 			}

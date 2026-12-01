@@ -23,35 +23,21 @@ namespace Anaglyph.LaserTag.Interface
 		private Button newSpaceButton;
 		private ScrollView mapList;
 		private Action editMap, editSpace;
-		private NavView navigation;
-		private NavPage deleteSpaceModal;
-		private Label deleteSpaceSubject, deleteSpaceDetails, deleteSpaceBlocker;
-		private Button confirmDeleteSpace, cancelDeleteSpace;
-		private string pendingDeleteSpaceId;
+		private AlertPresenter alerts;
+		private Alert deleteSpaceAlert;
+		private string deleteSpaceId;
 
 		public MapPickerBinder(bool operatorMode) => this.operatorMode = operatorMode;
 
-		public void Bind(VisualElement root, Action editMap, Action editSpace)
+		/// <param name="alerts">Asks before deleting a space; without it spaces cannot be deleted.</param>
+		public void Bind(VisualElement root, Action editMap, Action editSpace, AlertPresenter alerts = null)
 		{
 			Dispose();
 			this.editMap = editMap; this.editSpace = editSpace;
+			this.alerts = alerts;
 			root.MakeButtonsActOnPress();
 			newSpaceButton = Require<Button>(root, "new-space-button");
 			mapList = Require<ScrollView>(root, "map-list");
-			navigation = root.GetFirstAncestorOfType<NavView>();
-			if (navigation != null)
-			{
-				deleteSpaceModal = navigation.GetPage("delete-space-modal");
-				deleteSpaceModal.MakeButtonsActOnPress();
-				deleteSpaceSubject = Require<Label>(deleteSpaceModal, "delete-space-subject");
-				deleteSpaceDetails = Require<Label>(deleteSpaceModal, "delete-space-details");
-				deleteSpaceBlocker = Require<Label>(deleteSpaceModal, "delete-space-blocker");
-				confirmDeleteSpace = Require<Button>(deleteSpaceModal, "confirm-delete-space-button");
-				cancelDeleteSpace = Require<Button>(deleteSpaceModal, "cancel-delete-space-button");
-				confirmDeleteSpace.clicked += ConfirmSpaceDeletion;
-				cancelDeleteSpace.clicked += DismissSpaceDeletion;
-				deleteSpaceModal.NavigatingBack += ClearSpaceDeletion;
-			}
 			newSpaceButton.style.display = operatorMode ? DisplayStyle.Flex : DisplayStyle.None;
 			bound = true;
 			newSpaceButton.clicked += OnNewSpace;
@@ -78,16 +64,8 @@ namespace Anaglyph.LaserTag.Interface
 			mapList.Clear();
 			mapList = null; newSpaceButton = null;
 			editMap = editSpace = null;
-			if (deleteSpaceModal != null)
-			{
-				confirmDeleteSpace.clicked -= ConfirmSpaceDeletion;
-				cancelDeleteSpace.clicked -= DismissSpaceDeletion;
-				deleteSpaceModal.NavigatingBack -= ClearSpaceDeletion;
-				DismissSpaceDeletion();
-			}
-			navigation = null; deleteSpaceModal = null;
-			confirmDeleteSpace = cancelDeleteSpace = null;
-			deleteSpaceSubject = deleteSpaceDetails = deleteSpaceBlocker = null;
+			HideSpaceDeletion();
+			alerts = null;
 		}
 
 		private void EditSpace(string id)
@@ -111,40 +89,42 @@ namespace Anaglyph.LaserTag.Interface
 		private void RequestSpaceDeletion(string id)
 		{
 			SpaceManager manager = SpaceManager.Instance;
-			if (deleteSpaceModal == null || manager == null || manager.DeleteSpaceBlocker(id) != null) return;
-			pendingDeleteSpaceId = id;
-			RefreshSpaceDeletion();
-			navigation.PresentModal(deleteSpaceModal, 100);
+			Space space = FindSpace(manager, id);
+			if (alerts == null || space == null || manager.DeleteSpaceBlocker(id) != null) return;
+			HideSpaceDeletion();
+			deleteSpaceId = id;
+			deleteSpaceAlert = new Alert
+			{
+				Title = MenuCopy.String("Map", "space.delete-title", space.name),
+				Body = MenuCopy.String("Map", "space.delete-details"),
+				PrimaryText = MenuCopy.String("Map", "space.delete"),
+				PrimaryIsDestructive = true,
+				Primary = () => ConfirmSpaceDeletion(id),
+				SecondaryText = MenuCopy.String("Map", "space.cancel-delete"),
+				UserDismissible = true
+			};
+			alerts.Show(deleteSpaceAlert);
 		}
-		private void ConfirmSpaceDeletion()
+		private void ConfirmSpaceDeletion(string id)
 		{
-			string id = pendingDeleteSpaceId;
+			deleteSpaceAlert = null;
 			SpaceManager manager = SpaceManager.Instance;
-			if (id == null || navigation?.CurrentPage != deleteSpaceModal || manager == null) return;
-			if (manager.DeleteSpaceBlocker(id) != null) { RefreshSpaceDeletion(); return; }
-			DismissSpaceDeletion();
-			manager.DeleteSpace(id);
+			Space space = FindSpace(manager, id);
+			if (space == null) return;
+			string blocker = manager.DeleteSpaceBlocker(id);
+			if (blocker != null)
+				alerts?.Show(MenuAlerts.Error(MenuCopy.String("Map", "space.delete-title", space.name), blocker));
+			else
+				manager.DeleteSpace(id);
 		}
-		private void ClearSpaceDeletion() => pendingDeleteSpaceId = null;
-		private void DismissSpaceDeletion()
+		private void HideSpaceDeletion()
 		{
-			ClearSpaceDeletion();
-			if (deleteSpaceModal != null) navigation.DismissModal(deleteSpaceModal);
+			alerts?.Hide(deleteSpaceAlert);
+			deleteSpaceAlert = null;
 		}
-		private void RefreshSpaceDeletion()
+		private void HideSpaceDeletionOfMissingSpace()
 		{
-			if (pendingDeleteSpaceId == null) return;
-			SpaceManager manager = SpaceManager.Instance;
-			Space space = FindSpace(manager, pendingDeleteSpaceId);
-			if (space == null) { DismissSpaceDeletion(); return; }
-			deleteSpaceSubject.text = MenuCopy.Format("Map", "space.delete-title", space.name);
-			deleteSpaceDetails.text = MenuCopy.Get("Map", "space.delete-details");
-			confirmDeleteSpace.text = MenuCopy.Get("Map", "space.delete");
-			cancelDeleteSpace.text = MenuCopy.Get("Map", "space.cancel-delete");
-			string blocker = manager.DeleteSpaceBlocker(space.id);
-			confirmDeleteSpace.SetEnabled(blocker == null);
-			deleteSpaceBlocker.text = blocker ?? "";
-			deleteSpaceBlocker.style.display = blocker == null ? DisplayStyle.None : DisplayStyle.Flex;
+			if (deleteSpaceAlert != null && FindSpace(SpaceManager.Instance, deleteSpaceId) == null) HideSpaceDeletion();
 		}
 
 		private VisualElement BuildSpaceRow(Space space, bool active, SpaceManager manager)
@@ -169,7 +149,7 @@ namespace Anaglyph.LaserTag.Interface
 
 			Button delete = MapRows.IconButton("delete-space-button", "catalog-delete", MenuCopy.Get("Map", "space.delete"), () => RequestSpaceDeletion(space.id));
 			delete.AddToClassList("destructive");
-			MapRows.SetBlocker(delete, manager == null || deleteSpaceModal == null ? unavailable : manager.DeleteSpaceBlocker(space.id), delete.tooltip);
+			MapRows.SetBlocker(delete, manager == null || alerts == null ? unavailable : manager.DeleteSpaceBlocker(space.id), delete.tooltip);
 			row.Add(delete);
 			if (delete.enabledSelf) row.AddManipulator(new SwipeToReveal(delete, MapRows.SwipedOpenDeleteWidth, () => RequestSpaceDeletion(space.id)));
 
@@ -180,7 +160,7 @@ namespace Anaglyph.LaserTag.Interface
 		private void Rebuild()
 		{
 			if (!bound) return;
-			RefreshSpaceDeletion();
+			HideSpaceDeletionOfMissingSpace();
 			SpaceManager manager = SpaceManager.Instance;
 			Map currentMap = manager?.Map;
 			Space currentSpace = manager?.Space;

@@ -19,7 +19,9 @@ namespace Anaglyph.Netcode
 		WifiOff,
 		NoLocalNetwork,
 		NoInternet,
-		DirectUnsupported
+		DirectUnsupported,
+		/// <summary>This device joined it and left for good: see <see cref="SessionDiscovery.RefuseSessionJoinedLast"/>.</summary>
+		Refused
 	}
 
 	/// <summary>
@@ -43,6 +45,8 @@ namespace Anaglyph.Netcode
 		private static float nextConnectAllowedTime;
 		private static UnjoinableSessionReason lastUnjoinableReason;
 		private static float lastUnjoinableHeardTime = float.NegativeInfinity;
+		private static string announcementJoinedLast;
+		private static readonly HashSet<string> refusedAnnouncements = new();
 
 		public static SessionDiscoveryActivity Activity { get; private set; }
 
@@ -70,8 +74,19 @@ namespace Anaglyph.Netcode
 
 			if (next == SessionDiscoveryActivity.Advertising) reconnectDelay = MinReconnectDelay;
 			if (next == SessionDiscoveryActivity.Listening)
+			{
+				announcementJoinedLast = null;
 				nextConnectAllowedTime = Mathf.Max(nextConnectAllowedTime, Time.time + JoinDelayAfterListeningStartsSeconds);
+			}
+
 			Activity = next;
+		}
+
+		/// <summary>The session this device last joined by hearing it is never joined that way again while the app runs.</summary>
+		public static void RefuseSessionJoinedLast()
+		{
+			if (announcementJoinedLast != null) refusedAnnouncements.Add(announcementJoinedLast);
+			announcementJoinedLast = null;
 		}
 
 		/// <summary>What a host announces: its LAN address, its relay session's name, or its direct session's token.</summary>
@@ -98,7 +113,9 @@ namespace Anaglyph.Netcode
 			if (Activity != SessionDiscoveryActivity.Listening) return;
 			if (NetworkManager.Singleton == null || NetworkManager.Singleton.IsListening) return;
 
-			UnjoinableSessionReason unjoinableReason = WhyUnjoinable(message);
+			UnjoinableSessionReason unjoinableReason = refusedAnnouncements.Contains(message)
+				? UnjoinableSessionReason.Refused
+				: WhyUnjoinable(message);
 			if (unjoinableReason != UnjoinableSessionReason.None)
 			{
 				lastUnjoinableReason = unjoinableReason;
@@ -111,6 +128,7 @@ namespace Anaglyph.Netcode
 			Debug.Log($"[SessionDiscovery] Discovered {message} from {senderAddress}");
 			nextConnectAllowedTime = Time.time + reconnectDelay;
 			reconnectDelay = Mathf.Min(reconnectDelay * 2, MaxReconnectDelay);
+			announcementJoinedLast = message;
 
 			if (message.StartsWith(LanPrefix))
 				NetcodeManagement.ConnectLAN(senderAddress);

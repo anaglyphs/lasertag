@@ -88,9 +88,40 @@ def sparse(score, feats):
     return np.stack([x, y], -1), s[idx], F.normalize(desc, dim=-1).numpy()
 
 
-def rotate_half(x):
-    x = x.reshape(-1, 48, 2)
-    return torch.stack((-x[..., 1], x[..., 0]), -1).reshape(-1, 96)
+def linear_from(weight, bias):
+    linear = nn.Linear(weight.shape[1], weight.shape[0], bias=bias is not None)
+    linear.weight.data.copy_(weight)
+    if bias is not None:
+        linear.bias.data.copy_(bias)
+    return linear
+
+
+def rows_of(linear, pick):
+    """The linear layer giving pick(output) of this one, for a pick that is linear over output channels."""
+    return linear_from(pick(linear.weight.detach()), None if linear.bias is None else pick(linear.bias.detach()))
+
+
+def quarter_turned(t):
+    """LightGlue's rotate_half over the leading axis: channel pairs (a, b) -> (-b, a)."""
+    pairs = t.reshape(t.shape[0] // 2, 2, *t.shape[1:])
+    return torch.stack((-pairs[:, 1], pairs[:, 0]), 1).reshape(t.shape)
+
+
+class SelfProjections(nn.Module):
+    """
+    A self-attention block's query, key and value as separate layers, with the query and key's
+    quarter turns (the rotary encoding's other half) and the attention scale folded into the
+    weights: every one a single layer where the fused Wqkv needs a reshape and index per part.
+    """
+
+    def __init__(self, wqkv):
+        super().__init__()
+        scale = (wqkv.out_features // 3) ** -0.5
+        self.q = rows_of(wqkv, lambda t: t[0::3] * scale)
+        self.k = rows_of(wqkv, lambda t: t[1::3])
+        self.v = rows_of(wqkv, lambda t: t[2::3])
+        self.q_turned = rows_of(self.q, quarter_turned)
+        self.k_turned = rows_of(self.k, quarter_turned)
 
 
 class LighterGlueExport(nn.Module):
@@ -115,30 +146,28 @@ class LighterGlueExport(nn.Module):
         self.lg = lg.eval()
         self.min_conf = 0.1
 
+        # constant scales and index shuffles live in the weights: a layer each costs a dispatch
+        # in Unity Inference Engine, and the traced forms cost several
+        self.position = rows_of(lg.posenc.Wr, lambda t: t.repeat_interleave(2, 0))
+        self.self_projections = nn.ModuleList(SelfProjections(t.self_attn.Wqkv) for t in lg.transformers)
+        self.cross_qk = nn.ModuleList(
+            rows_of(t.cross_attn.to_qk, lambda w, s=t.cross_attn.scale ** 0.5: w * s) for t in lg.transformers)
+        final = lg.log_assignment[-1].final_proj
+        self.final_proj = rows_of(final, lambda t: t * final.out_features ** -0.25)
+
     def posenc(self, kpts):
-        proj = self.lg.posenc.Wr(kpts)  # N, 48
-        # repeat_interleave(2) as stack + reshape: the legacy exporter gets it wrong for dynamic N
-        c, s = torch.cos(proj), torch.sin(proj)
-        cos = torch.stack([c, c], -1).reshape(-1, 96)
-        sin = torch.stack([s, s], -1).reshape(-1, 96)
-        return cos, sin
+        proj = self.position(kpts)  # N, 96: each frequency twice, for its channel pair
+        return torch.cos(proj), torch.sin(proj)
 
-    @staticmethod
-    def attend(q, k, v):
-        s = q.shape[-1] ** -0.5
-        return torch.softmax(q @ k.transpose(-1, -2) * s, -1) @ v
-
-    def self_block(self, blk, x, cos, sin):
-        qkv = blk.Wqkv(x).reshape(-1, 96, 3)  # one head: N, 96, 3
-        q, k, v = qkv[..., 0], qkv[..., 1], qkv[..., 2]
-        q = q * cos + rotate_half(q) * sin
-        k = k * cos + rotate_half(k) * sin
-        msg = blk.out_proj(self.attend(q, k, v))
+    def self_block(self, blk, projections, x, cos, sin):
+        q = projections.q(x) * cos + projections.q_turned(x) * sin
+        k = projections.k(x) * cos + projections.k_turned(x) * sin
+        attention = torch.softmax(q @ k.transpose(0, 1), -1)
+        msg = blk.out_proj(attention @ projections.v(x))
         return x + blk.ffn(torch.cat([x, msg], -1))
 
-    def cross_block(self, blk, x0, x1):
-        s = blk.scale ** 0.5
-        qk0, qk1 = blk.to_qk(x0) * s, blk.to_qk(x1) * s
+    def cross_block(self, blk, to_qk, x0, x1):
+        qk0, qk1 = to_qk(x0), to_qk(x1)
         v0, v1 = blk.to_v(x0), blk.to_v(x1)
         sim = qk0 @ qk1.transpose(0, 1)
         m0 = torch.softmax(sim, -1) @ v1
@@ -153,15 +182,13 @@ class LighterGlueExport(nn.Module):
         cos0, sin0 = self.posenc(k0)
         cos1, sin1 = self.posenc(k1)
         d0, d1 = self.lg.input_proj(desc0), self.lg.input_proj(desc1)
-        for layer in self.lg.transformers:
-            d0 = self.self_block(layer.self_attn, d0, cos0, sin0)
-            d1 = self.self_block(layer.self_attn, d1, cos1, sin1)
-            d0, d1 = self.cross_block(layer.cross_attn, d0, d1)
+        for layer, projections, to_qk in zip(self.lg.transformers, self.self_projections, self.cross_qk):
+            d0 = self.self_block(layer.self_attn, projections, d0, cos0, sin0)
+            d1 = self.self_block(layer.self_attn, projections, d1, cos1, sin1)
+            d0, d1 = self.cross_block(layer.cross_attn, to_qk, d0, d1)
 
         la = self.lg.log_assignment[-1]
-        md0, md1 = la.final_proj(d0), la.final_proj(d1)
-        dim = md0.shape[-1]
-        md0, md1 = md0 / dim ** 0.25, md1 / dim ** 0.25
+        md0, md1 = self.final_proj(d0), self.final_proj(d1)
         sim = md0 @ md1.transpose(0, 1)
         z0, z1 = la.matchability(d0), la.matchability(d1)
         cert = F.logsigmoid(z0) + F.logsigmoid(z1).transpose(0, 1)

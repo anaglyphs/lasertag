@@ -29,7 +29,8 @@ namespace Anaglyph.LaserTag.Interface
 		private UIToolkitPanelXRSetup gatePanel;
 
 		private NavView navView;
-		private NavPage limitedSupportModal;
+		private readonly AlertPresenter alerts = new();
+		private Alert limitedSupportAlert;
 		private NavPage passwordPage;
 		private Toggle scenePermissionToggle;
 		private Toggle cameraPermissionToggle;
@@ -37,7 +38,6 @@ namespace Anaglyph.LaserTag.Interface
 		private TextField passwordField;
 		private Label passwordError;
 		private Button unlockButton;
-		private Button acknowledgeButton;
 
 		private void Awake()
 		{
@@ -93,10 +93,12 @@ namespace Anaglyph.LaserTag.Interface
 		{
 			// these are Quest's permissions; a phone's AR runtime asks for its camera itself
 			bool handheld = Anaglyph.XR.HandheldAR.IsActive;
-			PermissionAuthorization sceneAuthorization = handheld
+			// a headset that can read neither depth nor camera has no use for either permission
+			bool asksForNothing = handheld || CameraLessHeadset.IsThisDevice;
+			PermissionAuthorization sceneAuthorization = asksForNothing
 				? PermissionAuthorization.NotRequired
 				: MetaPermissionChecks.CheckScene().authorization;
-			PermissionAuthorization cameraAuthorization = handheld
+			PermissionAuthorization cameraAuthorization = asksForNothing
 				? PermissionAuthorization.NotRequired
 				: MetaPermissionChecks.CheckPassthroughCamera().authorization;
 
@@ -112,7 +114,7 @@ namespace Anaglyph.LaserTag.Interface
 			scenePermissionToggle.style.display = handheld ? DisplayStyle.None : DisplayStyle.Flex;
 			UpdatePermissionToggle(cameraPermissionToggle, cameraAuthorization, cameraRequestInFlight);
 			UpdateStatus();
-			navView.SetModalPresented(limitedSupportModal, warnLimitedSupport, 100);
+			alerts.SetShown(limitedSupportAlert, warnLimitedSupport);
 			sessionDiscoveryController.SetRequiredPermissionsGranted(requiredPermissionsGranted);
 			RefreshAccess(firstCheck);
 		}
@@ -166,8 +168,7 @@ namespace Anaglyph.LaserTag.Interface
 		// themselves and depend on another player's headset streaming one to them.
 		private bool NeedsLimitedSupportWarning()
 		{
-			return !limitedSupportAcknowledged && !Anaglyph.XR.HandheldAR.IsActive &&
-				MetaPermissionChecks.CheckEnvironmentDepth() == CapabilitySupport.Unsupported;
+			return !limitedSupportAcknowledged && CameraLessHeadset.IsThisDevice;
 		}
 
 		private void OnLimitedSupportAcknowledged()
@@ -190,11 +191,15 @@ namespace Anaglyph.LaserTag.Interface
 			root.MakeButtonsActOnPress();
 
 			navView = NavView.RequireIn(root);
-			limitedSupportModal = navView.GetPage("limited-support-modal");
 			passwordPage = navView.GetPage("password-page");
-
-			acknowledgeButton = Require<Button>(root, "acknowledge-limited-support-button");
-			acknowledgeButton.clicked += OnLimitedSupportAcknowledged;
+			limitedSupportAlert ??= new Alert
+			{
+				Title = MenuCopy.String("GateMenu", "GateLimitedSupportPage.navheader-2.title"),
+				Body = MenuCopy.String("GateMenu", "GateLimitedSupportPage.label-4.text"),
+				PrimaryText = MenuCopy.String("GateMenu", "GateLimitedSupportPage.acknowledge-limited-support-button.text"),
+				Primary = OnLimitedSupportAcknowledged
+			};
+			alerts.Bind(navView);
 
 			scenePermissionToggle =
 				Require<Toggle>(root, "scene-permission-toggle");
@@ -216,9 +221,8 @@ namespace Anaglyph.LaserTag.Interface
 		private void DisposeUI()
 		{
 			if (unlockButton != null) unlockButton.clicked -= SubmitPassword;
-			if (acknowledgeButton != null) acknowledgeButton.clicked -= OnLimitedSupportAcknowledged;
+			alerts.Unbind();
 			unlockButton = null;
-			acknowledgeButton = null;
 			if (scenePermissionToggle != null)
 				scenePermissionToggle.UnregisterValueChangedCallback(
 					OnScenePermissionToggleChanged);
@@ -227,7 +231,6 @@ namespace Anaglyph.LaserTag.Interface
 					OnCameraPermissionToggleChanged);
 
 			navView = null;
-			limitedSupportModal = null;
 			passwordPage = null;
 			scenePermissionToggle = null;
 			cameraPermissionToggle = null;

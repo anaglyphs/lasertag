@@ -8,7 +8,7 @@ namespace Anaglyph.Menu
 	/// Plays the sounds stylesheets name for presses and page changes in every <see cref="UIDocument"/> below this
 	/// object. Properties are read from the element or its nearest ancestor that sets them; "none" is silent:
 	/// <c>--click-sound</c> on controls, or the property a control's press names, <c>--nav-push-sound</c>, <c>--nav-back-sound</c>,
-	/// <c>--nav-present-sound</c> and <c>--nav-dismiss-sound</c> on nav views.
+	/// <c>--nav-present-sound</c> (or the property a modal page names) and <c>--nav-dismiss-sound</c> on nav views.
 	/// One press plays one sound: a page change beats the click that caused it.
 	/// </summary>
 	[RequireComponent(typeof(AudioSource))]
@@ -98,7 +98,11 @@ namespace Anaglyph.Menu
 				NavigationKind.PresentModal => presentSoundProperty,
 				_ => dismissSoundProperty
 			};
-			string soundName = FindSoundName(evt.target as VisualElement, property);
+			var view = evt.target as VisualElement;
+			string soundName = evt.SoundProperty != null ? FindSoundName(view, SoundPropertyNamed(evt.SoundProperty)) : null;
+			// a page's own sound without clips falls back to the kind's
+			if (soundName == null || !sounds.HasClips(soundName))
+				soundName = FindSoundName(view, property);
 			if (soundName == null || !sounds.HasClips(soundName)) return;
 			pendingSoundName = soundName;
 			pendingIsNavigation = true;

@@ -9,7 +9,7 @@ namespace Anaglyph.Menu
 	/// it belongs to.
 	/// </summary>
 	[UxmlElement]
-	public sealed partial class NavPage : VisualElement
+	public partial class NavPage : VisualElement
 	{
 		public static readonly string ussClassName = "nav-page";
 
@@ -30,6 +30,9 @@ namespace Anaglyph.Menu
 		/// <summary>Whether a back press dismisses this page while it is presented as a modal.</summary>
 		[UxmlAttribute("modal-user-dismissible")]
 		public bool ModalUserDismissible { get; set; }
+
+		/// <summary>The USS property naming the sound this page presents with as a modal; null for <c>--nav-present-sound</c>.</summary>
+		public string ModalPresentSoundProperty { get; set; }
 
 		public NavView ParentView { get; private set; }
 

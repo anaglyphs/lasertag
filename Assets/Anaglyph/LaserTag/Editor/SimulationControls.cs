@@ -55,6 +55,9 @@ namespace Anaglyph.LaserTag.Editor
 				SimulatedConnectivity.Labels,
 				SimulatedConnectivity.Values);
 
+			SimulatedCameraLessHeadset.Enabled = EditorGUILayout.ToggleLeft(
+				"Simulate a headset without a camera (Quest 2)", SimulatedCameraLessHeadset.Enabled);
+
 			if (Application.isPlaying)
 				EditorGUILayout.LabelField("State", NetcodeManagement.State.ToString());
 
@@ -133,6 +136,25 @@ namespace Anaglyph.LaserTag.Editor
 
 		private static void Apply() =>
 			NetworkConnectivityTest.SimulatedNetworkState = State;
+	}
+
+	/// Simulates <see cref="CameraLessHeadset"/>, kept in SessionState so it survives domain reloads.
+	[InitializeOnLoad]
+	public static class SimulatedCameraLessHeadset
+	{
+		private const string Key = "Anaglyph.Lasertag.SimulatedCameraLessHeadset";
+
+		static SimulatedCameraLessHeadset() => CameraLessHeadset.SimulatedInEditor = Enabled;
+
+		public static bool Enabled
+		{
+			get => SessionState.GetBool(Key, false);
+			set
+			{
+				SessionState.SetBool(Key, value);
+				CameraLessHeadset.SimulatedInEditor = value;
+			}
+		}
 	}
 
 	/// Simulated permission state, kept in SessionState so it survives domain

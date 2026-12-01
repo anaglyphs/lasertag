@@ -31,14 +31,14 @@ namespace Anaglyph.LaserTag.Interface
 		private readonly VisualElement diagram;
 		private readonly VisualElement leftHeadset;
 		private readonly VisualElement rightHeadset;
-		private readonly Action<MenuError> showAlert;
+		private readonly Action<Alert> showAlert;
 		private readonly Dictionary<Protocol, Button> cards = new();
 		private readonly Dictionary<Protocol, string> unusableReasonKeys = new();
 
 		public Protocol? SelectedMode { get; private set; }
 
 		public HostModePicker(VisualElement root, UIEventBindings bindings, IntObject savedMode, bool directSupported,
-			Action<MenuError> showAlert)
+			Action<Alert> showAlert)
 		{
 			this.savedMode = savedMode;
 			this.showAlert = showAlert;
@@ -116,7 +116,7 @@ namespace Anaglyph.LaserTag.Interface
 			}
 
 			string reasonKey = unusableReasonKeys[mode];
-			showAlert(new MenuError(MenuErrorArea.Connection, reasonKey, reasonKey + ".details", Table));
+			showAlert(MenuAlerts.LocalizedError(Table, reasonKey, reasonKey + ".details"));
 		}
 
 		private void DrawPaths(MeshGenerationContext context)

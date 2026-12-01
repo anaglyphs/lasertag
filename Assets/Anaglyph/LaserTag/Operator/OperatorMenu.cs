@@ -43,7 +43,7 @@ namespace Anaglyph.LaserTag.Operator
 		private SpaceDetailsBinder spaceDetails;
 		private NavPage spaceDetailsPage;
 		private bool mapSettingsPresented;
-		private MenuErrorPresenter mapErrors;
+		private MenuAlerts mapAlerts;
 
 		private Label clientCountLabel;
 		private MultiColumnListView clientList;
@@ -79,8 +79,8 @@ namespace Anaglyph.LaserTag.Operator
 		private TwoPaneSplitView mainSplit;
 		private TwoPaneSplitView clientConfigSplit;
 
-		private void Awake() => mapErrors = new MenuErrorPresenter(MenuErrorArea.Game);
-		private void OnDestroy() => mapErrors?.Dispose();
+		private void Awake() => mapAlerts = new MenuAlerts(MenuErrorArea.Game);
+		private void OnDestroy() => mapAlerts?.Dispose();
 
 		private void OnEnable()
 		{
@@ -175,7 +175,7 @@ namespace Anaglyph.LaserTag.Operator
 			MatchReferee.StateChanged -= OnMatchStateChanged;
 			HeadsetConfiguration.Changed -= RefreshHeadsetConfigurationControls;
 			if (mapsNav != null) mapsNav.Changed -= OnMapsPageChanged;
-			mapErrors?.Unbind();
+			mapAlerts?.Unbind();
 			spaceDetails?.Dispose();
 			mapName?.Dispose();
 			spaceDetails = null;
@@ -210,13 +210,13 @@ namespace Anaglyph.LaserTag.Operator
 			spaceDetailsPage = mapsNav.GetPage("space-details");
 			spaceDetails = new SpaceDetailsBinder(spaceDetailsPage, operatorMode: true);
 			mapManager.Bind(Require<VisualElement>(mapsNav, "map-catalog-section"), spaceDetailsPage,
-				() => mapsNav.GoToPage(mapEditingPage));
+				() => mapsNav.GoToPage(mapEditingPage), mapAlerts);
 			mapName = new MapNameBinder(Require<VisualElement>(mapEditingPage, "map-name-section"));
 
 			bindings.Click(Require<Button>(mapEditingPage, "finish-editing-button"), mapsNav.GoBack);
 
 			mapsNav.Changed += OnMapsPageChanged;
-			mapErrors.Bind(mapsNav);
+			mapAlerts.Bind(mapsNav);
 			OnMapsPageChanged(mapsNav.CurrentPage);
 		}
 

@@ -271,6 +271,38 @@ MonoBehaviour:
     m_Key: discovery.unjoinable.direct-unsupported
     m_Metadata:
       m_Items: []
+  - m_Id: 26032498545778689
+    m_Key: ConnectionNetworkErrorPage.internet-needed.text
+    m_Metadata:
+      m_Items: []
+  - m_Id: 26032498545778690
+    m_Key: host-mode.blocked.no-camera
+    m_Metadata:
+      m_Items: []
+  - m_Id: 26032498545778691
+    m_Key: host-mode.blocked.no-camera.details
+    m_Metadata:
+      m_Items: []
+  - m_Id: 26032498545778692
+    m_Key: error.host-offline-title
+    m_Metadata:
+      m_Items: []
+  - m_Id: 26032498545778693
+    m_Key: error.host-offline-details
+    m_Metadata:
+      m_Items: []
+  - m_Id: 26032498545778694
+    m_Key: error.host-not-quest-title
+    m_Metadata:
+      m_Items: []
+  - m_Id: 26032498545778695
+    m_Key: error.host-not-quest-details
+    m_Metadata:
+      m_Items: []
+  - m_Id: 26032498545778696
+    m_Key: discovery.unjoinable.refused
+    m_Metadata:
+      m_Items: []
   m_Metadata:
     m_Items: []
   m_KeyGenerator:

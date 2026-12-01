@@ -282,6 +282,9 @@ namespace Anaglyph.Menu
 				SetPageVisible(page, false);
 			});
 
+			// modals presented before the view left its panel are still presented
+			modals.RemoveAll(entry => !pages.Contains(entry.page));
+
 			this.Query<NavButton>().ForEach(button =>
 			{
 				if (button.GetFirstAncestorOfType<NavView>() == this)
@@ -305,7 +308,6 @@ namespace Anaglyph.Menu
 			built = false;
 			pages.Clear();
 			history.Clear();
-			modals.Clear();
 			pointersOver.Clear();
 			CurrentPage = null;
 		}
@@ -387,7 +389,9 @@ namespace Anaglyph.Menu
 			if (version != navigationVersion) return;
 			Changed.Invoke(CurrentPage);
 			if (version != navigationVersion) return;
-			if (transition != TransitionKind.None) NavigatedEvent.Send(this, ToNavigationKind(transition));
+			if (transition != TransitionKind.None)
+				NavigatedEvent.Send(this, ToNavigationKind(transition),
+					transition == TransitionKind.PresentModal ? CurrentPage?.ModalPresentSoundProperty : null);
 		}
 
 		private static NavigationKind ToNavigationKind(TransitionKind transition) => transition switch
