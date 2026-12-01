@@ -244,13 +244,13 @@ namespace Anaglyph.Menu
 
 				bool pageMeasurable = measurable && pageTop <= pageBottom;
 				float spareHeight = pageMeasurable ? viewportHeight - (pageBottom - pageTop) : 0;
-				// Spare height goes between the children; a lone child is centered
-				float gapBetweenChildren = shownCount > 1 ? spareHeight / (shownCount - 1) : 0;
-				float slotOffset = pageMeasurable ? page * viewportHeight - pageTop + (shownCount == 1 ? spareHeight / 2 : 0) : 0;
+				// Equal gaps above, between and below the children
+				float gap = spareHeight / (shownCount + 1);
+				float slotOffset = pageMeasurable ? page * viewportHeight - pageTop : 0;
 				int shownIndex = 0;
 				for (int i = firstChild; i < endChild; i++)
 				{
-					content[i].style.translate = new Translate(0, slotOffset + shownIndex * gapBetweenChildren);
+					content[i].style.translate = new Translate(0, slotOffset + (shownIndex + 1) * gap);
 					content[i].style.visibility = i >= firstVisibleChild && i < endVisibleChild ? Visibility.Visible : Visibility.Hidden;
 					if (IsShown(content[i])) shownIndex++;
 				}

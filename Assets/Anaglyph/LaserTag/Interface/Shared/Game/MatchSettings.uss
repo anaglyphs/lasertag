@@ -58,7 +58,6 @@
 .match-actions {
 	flex-direction: row;
 	flex-shrink: 0;
-	margin: var(--spacing-small-negative);
 }
 
 .match-actions > .unity-button {

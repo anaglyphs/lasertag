@@ -94,7 +94,7 @@
                 </Bindings>
             </ui:Toggle>
         </Anaglyph.Menu.PagedView>
-        <ui:VisualElement name="match-actions" class="match-actions">
+        <ui:VisualElement name="match-actions" class="match-actions" style="margin-top: 0; margin-right: 0; margin-bottom: 0; margin-left: 0;">
             <ui:Button name="setup-map-button">
                 <Bindings>
                     <UnityEngine.Localization.LocalizedString property="text" table="GameMenu" entry="match-objects.setup"/>
