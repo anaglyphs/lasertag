@@ -23,14 +23,14 @@ namespace Anaglyph.XR.SharedSpaces
 		public enum Phase { Stopped, Aligned, Searching, Relocalizing }
 
 		private readonly string logTag;
-		private readonly Func<bool> isAvailable;
-		private readonly Func<bool> hasMap;
+		private readonly Func<bool> canGoStale;
+		private readonly Func<bool> canRelocalize;
 
-		public CanonAlignment(string logTag, Func<bool> isAvailable, Func<bool> hasMap)
+		public CanonAlignment(string logTag, Func<bool> canGoStale, Func<bool> canRelocalize)
 		{
 			this.logTag = logTag;
-			this.isAvailable = isAvailable;
-			this.hasMap = hasMap;
+			this.canGoStale = canGoStale;
+			this.canRelocalize = canRelocalize;
 			SyncBus.Activated += OnBusActivated;
 			SyncBus.Deactivated += OnBusDeactivated;
 			SyncBus.AuthorityChanged += OnAuthorityChanged;
@@ -177,7 +177,7 @@ namespace Anaglyph.XR.SharedSpaces
 		{
 			if (!SyncBus.IsAuthority) BeginSearch();
 			else if (keepRelocalizing && CurrentPhase == Phase.Relocalizing) return;
-			else if (hasMap())
+			else if (canRelocalize())
 			{
 				CurrentPhase = Phase.Relocalizing;
 				Debug.Log($"{logTag} the authority, holding a map: relocalizing");
@@ -211,13 +211,13 @@ namespace Anaglyph.XR.SharedSpaces
 		/// <returns>Whether relocalizing began.</returns>
 		public bool BeginRelocalize(string why)
 		{
-			if (CurrentPhase != Phase.Aligned || !isAvailable()) return false;
+			if (CurrentPhase != Phase.Aligned || !canGoStale()) return false;
 
 			// nothing mapped yet to match against (XROrigin setting the tracking origin mode
 			// at startup raises a recenter): relocalizing would wait forever with the live
 			// scan shut. The authority's frame is canon by definition, so it re-anchors on
 			// the new one; anyone else looks for the authority again
-			if (!hasMap())
+			if (!canRelocalize())
 			{
 				Debug.Log($"{logTag} {why} with no map to relocalize against: {(SyncBus.IsAuthority ? "re-anchoring" : "searching again")}");
 				FrameAbandoned.Invoke();

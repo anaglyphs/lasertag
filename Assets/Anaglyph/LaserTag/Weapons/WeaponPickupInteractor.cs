@@ -41,7 +41,13 @@ namespace Anaglyph.LaserTag.Weapons
 			if (switcher == null || !switcher.WeaponsActive)
 				return;
 
-			switcher.SwitchWeapon(hoveredPickup.weaponPrefab, handSubject.Current.Handedness, hoveredPickup.ShownWeaponPose);
+			TakeFrom(switcher, hoveredPickup);
+		}
+
+		private void TakeFrom(WeaponSwitcher switcher, WeaponPickup pickup)
+		{
+			if (switcher.SwitchWeapon(pickup.weaponPrefab, handSubject.Current.Handedness, pickup.ShownWeaponPose))
+				pickup.NotifyTaken();
 		}
 
 		private void OnTriggerEnter(Collider other)
@@ -55,7 +61,7 @@ namespace Anaglyph.LaserTag.Weapons
 			if (pickup.selectOnPress)
 				SetHovered(pickup);
 			else
-				WeaponSwitcher.Instance.SwitchWeapon(pickup.weaponPrefab, handSubject.Current.Handedness, pickup.ShownWeaponPose);
+				TakeFrom(WeaponSwitcher.Instance, pickup);
 		}
 
 		private void OnTriggerExit(Collider other)

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace Anaglyph.LaserTag.Weapons
@@ -18,6 +19,30 @@ namespace Anaglyph.LaserTag.Weapons
 		[SerializeField, Min(0.01f)] private float spacingAlongWall = 0.45f;
 		[SerializeField, Min(0.01f)] private float rowSpacing = 0.35f;
 		[SerializeField, Min(0)] private float touchPadding = 0.03f;
+		[SerializeField, Min(0)] private float regrowDelaySeconds = 0.5f;
+		[SerializeField, Min(0.01f)] private float regrowSeconds = 0.4f;
+
+		private class ShownWeapon
+		{
+			public Transform view;
+			public Vector3 fullScale;
+			public float takenTime = float.NegativeInfinity;
+		}
+
+		private readonly List<ShownWeapon> shownWeapons = new();
+
+		private void Update()
+		{
+			foreach (ShownWeapon shown in shownWeapons)
+			{
+				float regrowProgress = (Time.time - shown.takenTime - regrowDelaySeconds) / regrowSeconds;
+				if (regrowProgress > 1 && shown.view.localScale == shown.fullScale)
+					continue;
+
+				float eased = 1 - Mathf.Pow(1 - Mathf.Clamp01(regrowProgress), 3);
+				shown.view.localScale = shown.fullScale * eased;
+			}
+		}
 
 		private void Start()
 		{
@@ -74,6 +99,10 @@ namespace Anaglyph.LaserTag.Weapons
 			pickup.weaponPrefab = weaponPrefab;
 			pickup.selectOnPress = true;
 			pickup.shownWeapon = view.transform;
+
+			ShownWeapon shown = new() { view = view.transform, fullScale = view.transform.localScale };
+			shownWeapons.Add(shown);
+			pickup.Taken += () => shown.takenTime = Time.time;
 			pickup.HoveredChanged += hovered =>
 			{
 				if (hoverMaterial == null)

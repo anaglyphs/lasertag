@@ -27,7 +27,7 @@ MonoBehaviour:
     m_Metadata:
       m_Items: []
   - m_Id: 565174273
-    m_Localized: Permission was not granted. Select it to try again.
+    m_Localized: Permission was not granted. Please try again.
     m_Metadata:
       m_Items: []
   - m_Id: 565174274
@@ -35,7 +35,7 @@ MonoBehaviour:
     m_Metadata:
       m_Items: []
   - m_Id: 565174275
-    m_Localized: Could not determine whether this permission is available. Try again.
+    m_Localized: Couldn't determine whether this permission is available. Try again.
     m_Metadata:
       m_Items: []
   - m_Id: 565174276
@@ -47,7 +47,7 @@ MonoBehaviour:
     m_Metadata:
       m_Items: []
   - m_Id: 565174278
-    m_Localized: Play with at least one Quest 3, 3S or newer nearby. That player maps the room and shares it with you over the local network.
+    m_Localized: Make sure you're playing with other devices that support live scanning (Quest 3/3S, iPhone with LiDAR, etc). Without it, your real environment won't hide players or block lasers!
     m_Metadata:
       m_Items: []
   - m_Id: 565174279
@@ -59,7 +59,7 @@ MonoBehaviour:
     m_Metadata:
       m_Items: []
   - m_Id: 565174281
-    m_Localized: Enter the operator password to access this headset's game menu.
+    m_Localized: This device is provisioned by an operator. Enter the password to unlock it.
     m_Metadata:
       m_Items: []
   - m_Id: 565174282

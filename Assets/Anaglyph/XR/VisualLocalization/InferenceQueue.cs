@@ -51,6 +51,24 @@ namespace Anaglyph.XR.VisualLocalization
 		}
 
 		public bool IsAvailable => capture != null;
+
+		private const float CameraProbeSeconds = 1f;
+		private bool cameraDelivered;
+		private float nextCameraProbe;
+
+		/// <summary>
+		/// The camera has handed out an image. False for good on a headset whose camera apps
+		/// can't read (Quest 2, Quest Pro), and until the camera permission is given elsewhere.
+		/// </summary>
+		public bool CameraDelivers
+		{
+			get
+			{
+				if (cameraDelivered || capture == null || Time.unscaledTime < nextCameraProbe) return cameraDelivered;
+				nextCameraProbe = Time.unscaledTime + CameraProbeSeconds;
+				return cameraDelivered = capture.CanAcquireImage();
+			}
+		}
 		public bool ExtractorBusy { get; private set; }
 
 		/// <summary>The frame last captured. Whoever holds the extractor may read it; the buffer is reused.</summary>

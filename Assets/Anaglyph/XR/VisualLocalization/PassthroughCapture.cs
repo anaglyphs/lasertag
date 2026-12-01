@@ -98,6 +98,17 @@ namespace Anaglyph.XR.VisualLocalization
 			this.cameraManager = cameraManager;
 		}
 
+		/// <summary>Whether the camera hands out an image right now. Never on a headset whose camera apps can't read.</summary>
+		public bool CanAcquireImage()
+		{
+			if (cameraManager == null) return false;
+			XRCpuImage image;
+			if (PassthroughFrames.TryAcquire(cameraManager, out PassthroughFrame frame)) image = frame.image;
+			else if (!PassthroughFrames.GenericImageAllowed || !cameraManager.TryAcquireLatestCpuImage(out image)) return false;
+			image.Dispose();
+			return true;
+		}
+
 		/// <summary>
 		/// Fills <paramref name="into"/> from the camera's latest image. False when no image,
 		/// intrinsics or historical head pose is available for it.

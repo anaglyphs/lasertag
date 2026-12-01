@@ -165,6 +165,12 @@ namespace Anaglyph.XR.SharedSpaces
 		public bool IsAvailable => EnvScanner.Instance != null && MainXRRig.Instance != null;
 		public bool IsRunning => alignment.IsRunning;
 
+		// the camera has shown this headset a frame: it can match views against a map
+		private bool SeesByCamera => localizer.IsAvailable && localizer.CameraDelivers;
+
+		// a joiner with no camera stands on the session anchor as the runtime tracks it now: nothing it holds goes stale
+		private bool FollowsSessionAnchor => !SeesByCamera && alignment.CurrentPhase == Phase.Aligned && anchorFollowedIn == alignment.Generation;
+
 		/// <summary>This joiner's alignment hasn't been confirmed yet: what it would share with the others should wait.</summary>
 		public bool AlignmentUnconfirmed => alignmentIsRough || watch.HoldsContributions(Time.unscaledTime);
 
@@ -290,7 +296,7 @@ namespace Anaglyph.XR.SharedSpaces
 			driftSites.Sites.WorldOf = track.WorldOf;
 			graph = new KeyframeGraph(graphSettings, localizer, track);
 			track.KnotFor = graph.KnotFor;
-			alignment = new CanonAlignment(LogTag, () => IsAvailable, () => localizer.Map.Count > 0);
+			alignment = new CanonAlignment(LogTag, () => IsAvailable && !FollowsSessionAnchor, () => SeesByCamera && localizer.Map.Count > 0);
 			sessionAnchor = new SessionAnchor(CanonOf, () => HasInternet, message => log.Outcome(message));
 			localizer.KeyframeAdded += OnKeyframeAdded;
 			localizer.KeyframeExtracted += graph.Add;
@@ -330,7 +336,7 @@ namespace Anaglyph.XR.SharedSpaces
 		{
 			if (alignment.CurrentPhase != Phase.Aligned) return;
 			if (TryGetSessionAnchor(out Pose live, out Pose canon)) AlignToSessionAnchor(live, canon);
-			else if (localizer.IsAvailable) alignment.BeginRelocalize("the authority's map arrived");
+			else if (SeesByCamera) alignment.BeginRelocalize("the authority's map arrived");
 		}
 
 		private void OnDestroy()
@@ -411,9 +417,9 @@ namespace Anaglyph.XR.SharedSpaces
 			graphSync?.Update();
 			FitBehindRawTracking();
 			// a headset with no camera has nothing to match the authority's map with
-			mapSync?.Update(IsRunning && localizer.IsAvailable);
+			mapSync?.Update(IsRunning && SeesByCamera);
 
-			if (!queriesEnabled || queryInFlight || Time.unscaledTime < nextQuery || !localizer.IsAvailable) return;
+			if (!queriesEnabled || queryInFlight || Time.unscaledTime < nextQuery || !SeesByCamera) return;
 
 			// a headset waiting on an alignment runs the networks over fewer frames (while
 			// stopped, the pace is whoever else uses the localizer's to set)
@@ -802,7 +808,7 @@ namespace Anaglyph.XR.SharedSpaces
 				return;
 			}
 
-			sessionAnchor.UpdateJoiner(phase == Phase.Searching || !localizer.IsAvailable);
+			sessionAnchor.UpdateJoiner(phase == Phase.Searching || !SeesByCamera);
 			if (phase == Phase.Searching && TryGetSessionAnchor(out Pose live, out Pose canon)) AlignToSessionAnchor(live, canon);
 		}
 
@@ -845,7 +851,7 @@ namespace Anaglyph.XR.SharedSpaces
 		/// </summary>
 		private bool TryFollowSessionAnchor(List<ColocationConstraint> results)
 		{
-			if (localizer.IsAvailable) return false;
+			if (SeesByCamera) return false;
 			Transform space = MainXRRig.TrackingSpace;
 			if (TryGetSessionAnchor(out Pose live, out Pose canon))
 			{

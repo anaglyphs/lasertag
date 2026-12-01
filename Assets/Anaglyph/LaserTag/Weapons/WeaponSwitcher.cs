@@ -60,15 +60,18 @@ namespace Anaglyph.LaserTag.Weapons
 				: defaultWeapon;
 
 		/// <param name="arrivingFromWorldPose">Where the weapon's visual starts before flying into the hand.</param>
-		public void SwitchWeapon(GameObject prefab, Handedness handedness, Pose? arrivingFromWorldPose = null)
+		/// <returns>False when the hand already had it.</returns>
+		public bool SwitchWeapon(GameObject prefab, Handedness handedness, Pose? arrivingFromWorldPose = null)
 		{
 			if (prefab == GetSelected(handedness))
-				return;
+				return false;
 
 			selected[handedness] = prefab;
 
 			if (arrivingFromWorldPose is Pose pose) arrivingFrom[handedness] = pose;
 			else arrivingFrom.Remove(handedness);
+
+			return true;
 		}
 
 		/// <summary>Where the newly selected weapon should fly in from, once; false to place it directly.</summary>

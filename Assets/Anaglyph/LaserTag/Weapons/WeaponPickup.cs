@@ -24,6 +24,10 @@ namespace Anaglyph.LaserTag.Weapons
 		/// <summary>True while at least one hand touches it.</summary>
 		public event Action<bool> HoveredChanged = delegate { };
 
+		public event Action Taken = delegate { };
+
+		public void NotifyTaken() => Taken.Invoke();
+
 		private void Awake()
 		{
 			gameObject.tag = Tag;

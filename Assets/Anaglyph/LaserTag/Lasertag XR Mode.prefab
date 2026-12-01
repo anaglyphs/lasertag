@@ -1753,7 +1753,7 @@ MonoBehaviour:
     m_UseReference: 0
     m_Action:
       m_Name: Position
-      m_Type: 0
+      m_Type: 2
       m_ExpectedControlType: 
       m_Id: a932174e-5e7a-4420-9ad1-26810efc52d2
       m_Processors: 
@@ -1774,7 +1774,7 @@ MonoBehaviour:
     m_UseReference: 0
     m_Action:
       m_Name: Rotation
-      m_Type: 0
+      m_Type: 2
       m_ExpectedControlType: 
       m_Id: b5a9b612-b73a-4f2e-9658-8e830d170a3c
       m_Processors: 
@@ -1795,7 +1795,7 @@ MonoBehaviour:
     m_UseReference: 0
     m_Action:
       m_Name: Point Position
-      m_Type: 0
+      m_Type: 2
       m_ExpectedControlType: 
       m_Id: f1d5aa56-aed2-42f2-8f06-1c97bcb389ba
       m_Processors: 
@@ -1832,7 +1832,7 @@ MonoBehaviour:
     m_UseReference: 0
     m_Action:
       m_Name: Point Rotation
-      m_Type: 0
+      m_Type: 2
       m_ExpectedControlType: 
       m_Id: b1aadc9e-d311-4847-851a-8846fd9d88d1
       m_Processors: 
@@ -1869,7 +1869,7 @@ MonoBehaviour:
     m_UseReference: 0
     m_Action:
       m_Name: Tracking State
-      m_Type: 0
+      m_Type: 2
       m_ExpectedControlType: 
       m_Id: 8f24498e-d175-4830-b6f7-c3f4d4ca2410
       m_Processors: 
@@ -2117,7 +2117,7 @@ MonoBehaviour:
     m_UseReference: 0
     m_Action:
       m_Name: Position
-      m_Type: 0
+      m_Type: 2
       m_ExpectedControlType: 
       m_Id: 6df7db86-1388-4675-8f9c-cda96bef2679
       m_Processors: 
@@ -2138,7 +2138,7 @@ MonoBehaviour:
     m_UseReference: 0
     m_Action:
       m_Name: Rotation
-      m_Type: 0
+      m_Type: 2
       m_ExpectedControlType: 
       m_Id: 1783833d-da14-4175-adc4-f922d8bdeb9d
       m_Processors: 
@@ -2159,7 +2159,7 @@ MonoBehaviour:
     m_UseReference: 0
     m_Action:
       m_Name: Point Position
-      m_Type: 0
+      m_Type: 2
       m_ExpectedControlType: 
       m_Id: 25c58a7e-1344-4819-aa45-513a56b59d59
       m_Processors: 
@@ -2196,7 +2196,7 @@ MonoBehaviour:
     m_UseReference: 0
     m_Action:
       m_Name: Point Rotation
-      m_Type: 0
+      m_Type: 2
       m_ExpectedControlType: 
       m_Id: 0c1d9ed8-b46a-4deb-9853-0432b3ce37d1
       m_Processors: 
@@ -2233,7 +2233,7 @@ MonoBehaviour:
     m_UseReference: 0
     m_Action:
       m_Name: Tracking State
-      m_Type: 0
+      m_Type: 2
       m_ExpectedControlType: 
       m_Id: 166befae-4419-43c4-af5b-8990cdf9d46a
       m_Processors: 

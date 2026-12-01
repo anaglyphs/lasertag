@@ -87,6 +87,8 @@ namespace Anaglyph.XR.VisualLocalization
 		/// <summary>The frames behind the map and recent queries, with what became of each.</summary>
 		public VisualFrameLog Frames { get; } = new();
 		public bool IsAvailable => queue.IsAvailable;
+		/// <inheritdoc cref="InferenceQueue.CameraDelivers"/>
+		public bool CameraDelivers => queue.CameraDelivers;
 		public float TrustDrift => mapperSettings.trustDrift;
 		/// <summary>Feature localization noise, pixels: what a sighting's angular sigma is made of.</summary>
 		public float PixelSigma => pnp.pixelSigma;
