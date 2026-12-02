@@ -172,11 +172,19 @@ namespace Anaglyph.LaserTag.Interface
 		/// <summary>The game panel is available only in a session.</summary>
 		public bool IsPanelAvailable(UIToolkitPanelXRSetup panel) => panel != gamePanel || inSession;
 
-		public void ShowOnScreen(UIToolkitPanelXRSetup initialPanel)
+		/// <summary>
+		/// The screen is beside the headset the player looks through: the menu is always open on it, and open
+		/// it takes nothing from the game in the headset.
+		/// </summary>
+		public bool OnCompanionScreen { get; private set; }
+
+		public void ShowOnScreen(UIToolkitPanelXRSetup initialPanel, bool besideHeadset = false)
 		{
 			OnScreen = true;
+			OnCompanionScreen = besideHeadset;
 			screenPanel = connectionPanel;
 			ScreenPanel = initialPanel;
+			if (besideHeadset) ApplyVisibility(true, false);
 		}
 
 		private void Awake()
@@ -440,8 +448,10 @@ namespace Anaglyph.LaserTag.Interface
 		/// </summary>
 		private void ApplyMenuPresentation()
 		{
-			if (WeaponSwitcher.Instance != null) WeaponSwitcher.Instance.SetWeaponsPutAway(this, IsVisible);
-			bool menuHasThePlayersAttention = IsVisible && !GamePanelOnHand;
+			// beside the headset the menu is always open: only the palette, whose objects the hands place, puts weapons away
+			bool handsAreForTheMenu = OnCompanionScreen ? GamePanelOnHand : IsVisible;
+			if (WeaponSwitcher.Instance != null) WeaponSwitcher.Instance.SetWeaponsPutAway(this, handsAreForTheMenu);
+			bool menuHasThePlayersAttention = IsVisible && !GamePanelOnHand && !OnCompanionScreen;
 			HandInput.RaysShownWithoutTarget = menuHasThePlayersAttention;
 			targetPassthroughBrightness = menuHasThePlayersAttention ? passthroughBrightnessWhileOpen : 1f;
 		}
@@ -601,6 +611,7 @@ namespace Anaglyph.LaserTag.Interface
 
 		private void ApplyVisibility(bool visible, bool recoveryRequested)
 		{
+			visible |= OnCompanionScreen;
 			bool changed = IsVisible != visible;
 			IsVisible = visible;
 			if (!isActiveAndEnabled || transitionLength <= 0) transitionProgress = visible ? 1 : 0;

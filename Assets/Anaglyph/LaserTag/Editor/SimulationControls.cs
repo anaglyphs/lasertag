@@ -291,7 +291,8 @@ namespace Anaglyph.LaserTag.Editor
 		PhoneWithDepth,
 		PhoneWithoutDepth,
 		HeadsetWithDepth,
-		HeadsetWithoutCameraOrDepth
+		HeadsetWithoutCameraOrDepth,
+		HeadsetWithCompanionScreen
 	}
 
 	/// The device the editor plays as. An EditorPrefs int, so Multiplayer Play Mode
@@ -304,7 +305,8 @@ namespace Anaglyph.LaserTag.Editor
 			"Phone with depth",
 			"Phone without depth",
 			"Headset with camera and depth",
-			"Headset without camera and depth"
+			"Headset without camera and depth",
+			"Headset with companion touchscreen"
 		};
 
 		private const string Key = "Anaglyph.PlayMode.Device";
@@ -323,7 +325,10 @@ namespace Anaglyph.LaserTag.Editor
 
 		public static bool IsPhone => ThisEditor is SimulatedDevice.PhoneWithDepth or SimulatedDevice.PhoneWithoutDepth;
 
-		public static bool HasDepth => ThisEditor is SimulatedDevice.PhoneWithDepth or SimulatedDevice.HeadsetWithDepth;
+		public static bool HasDepth => ThisEditor is SimulatedDevice.PhoneWithDepth or SimulatedDevice.HeadsetWithDepth
+			or SimulatedDevice.HeadsetWithCompanionScreen;
+
+		public static bool HasCompanionScreen => ThisEditor == SimulatedDevice.HeadsetWithCompanionScreen;
 
 		public static bool IsCameraLessHeadset => ThisEditor == SimulatedDevice.HeadsetWithoutCameraOrDepth;
 	}

@@ -51,6 +51,8 @@ namespace Anaglyph.LaserTag.Editor
 			public Func<OpenXRFeature, bool> AlsoDisable = _ => false;
 			/// <summary>Headset-specific settings, applied after the features are switched.</summary>
 			public Action<OpenXRFeature[]> Prepare = _ => { };
+			/// <summary>Off for a headset whose app starts XR itself.</summary>
+			public bool InitializeXROnStartup = true;
 		}
 
 		public static bool IsMetaOnly(OpenXRFeature feature) =>
@@ -83,8 +85,13 @@ namespace Anaglyph.LaserTag.Editor
 			List<OpenXRFeatureSetManager.FeatureSet> featureSets = OpenXRFeatureSetManager.FeatureSetsForBuildTarget(BuildTargetGroup.Android);
 			Dictionary<OpenXRFeatureSetManager.FeatureSet, bool> questFeatureSetStates = featureSets.ToDictionary(set => set, set => set.isEnabled);
 			byte[] questManifest = File.ReadAllBytes(ManifestPath);
+			UnityEngine.XR.Management.XRGeneralSettings xrStartup =
+				UnityEditor.XR.Management.XRGeneralSettingsPerBuildTarget.XRGeneralSettingsForBuildTarget(BuildTargetGroup.Android);
+			bool questInitializesXROnStartup = xrStartup.InitManagerOnStart;
 			try
 			{
+				xrStartup.InitManagerOnStart = variant.InitializeXROnStartup;
+				EditorUtility.SetDirty(xrStartup);
 				File.Copy(variant.ManifestPath, ManifestPath, true);
 				AssetDatabase.ImportAsset(ManifestPath);
 				ProfileInProgress = variant.ProfileName;
@@ -117,6 +124,8 @@ namespace Anaglyph.LaserTag.Editor
 			finally
 			{
 				ProfileInProgress = null;
+				xrStartup.InitManagerOnStart = questInitializesXROnStartup;
+				EditorUtility.SetDirty(xrStartup);
 				SetMetaOpenXRLoaderIncluded(true);
 				File.WriteAllBytes(ManifestPath, questManifest);
 				AssetDatabase.ImportAsset(ManifestPath);

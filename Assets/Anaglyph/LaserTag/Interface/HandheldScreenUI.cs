@@ -11,7 +11,8 @@ using UnityEngine.UIElements;
 namespace Anaglyph.LaserTag.Interface
 {
 	/// <summary>
-	/// A phone's interface: the menu panels, HUD and score flat on the screen, one panel at a time
+	/// A touchscreen's interface. On a phone, whose screen is the player's view:
+	/// the menu panels, HUD and score flat on the screen, one panel at a time
 	/// chosen from a tab bar across the bottom, a square in the corner that shows and hides them, and a
 	/// dot in the middle of the screen where the blaster fires. The panels and the bar fill the screen
 	/// inside its safe area (clear of notches, rounded corners and the home indicator). One panel unit
@@ -22,6 +23,7 @@ namespace Anaglyph.LaserTag.Interface
 	/// delete button over the palette's corner; the map editor's own palette takes that place
 	/// when objects are edited with the menu closed. Standing in their own base, the player
 	/// picks a weapon from a row like the palette's along the bottom, clear of the menu button.
+	/// Beside a headset (<see cref="BesideHeadset"/>) the screen carries the menu alone, always open.
 	/// </summary>
 	public sealed class HandheldScreenUI : MonoBehaviour
 	{
@@ -51,6 +53,13 @@ namespace Anaglyph.LaserTag.Interface
 
 		private MainMenuController menu;
 		private PanelSettings screenPanel;
+
+		/// <summary>
+		/// The screen is beside a headset the player looks through, not the player's view: it carries the menu
+		/// alone, always open, with no menu button, sight or camera mode. The HUD, the blaster and the map
+		/// editor's tools stay in the headset. Set before Start.
+		/// </summary>
+		public bool BesideHeadset { get; set; }
 
 		/// <summary>The panel every screen document shares; a test may point it at a texture.</summary>
 		public PanelSettings ScreenPanel => screenPanel;
@@ -88,10 +97,14 @@ namespace Anaglyph.LaserTag.Interface
 
 		private void Start()
 		{
-			// the blaster is the phone itself: the hands follow its camera, and a tap fires
-			Camera camera = Anaglyph.XR.MainXRRig.Camera;
-			if (camera != null) Anaglyph.XR.Input.HandInput.FollowCamera(camera.transform);
-			else Debug.LogError($"[{nameof(HandheldScreenUI)}] no camera for the hands to follow: taps will not fire");
+			Anaglyph.XR.Input.HandInput.ScreenIsBesideHeadset = BesideHeadset;
+			if (!BesideHeadset)
+			{
+				// the blaster is the phone itself: the hands follow its camera, and a tap fires
+				Camera camera = Anaglyph.XR.MainXRRig.Camera;
+				if (camera != null) Anaglyph.XR.Input.HandInput.FollowCamera(camera.transform);
+				else Debug.LogError($"[{nameof(HandheldScreenUI)}] no camera for the hands to follow: taps will not fire");
+			}
 			Anaglyph.Menu.ActOnPress.ActsOnRelease = true;
 
 			menu = GetComponentInChildren<MainMenuController>(true);
@@ -110,7 +123,7 @@ namespace Anaglyph.LaserTag.Interface
 			MoveToScreen(gateDocument);
 			foreach (UIDocument document in menuDocuments) MoveToScreen(document);
 
-			HUD.HUD hud = GetComponentInChildren<HUD.HUD>(true);
+			HUD.HUD hud = BesideHeadset ? null : GetComponentInChildren<HUD.HUD>(true);
 			if (hud != null)
 			{
 				hudDocument = hud.GetComponent<UIDocument>();
@@ -119,12 +132,13 @@ namespace Anaglyph.LaserTag.Interface
 
 			cameraMode = GetComponent<CameraMode>();
 			BuildOverlay();
-			menu.ShowOnScreen(DefaultPanel());
+			menu.ShowOnScreen(DefaultPanel(), BesideHeadset);
 			MapEditor.MapEditor.ActiveChanged += HandleMapEditorActiveChanged;
 			MapEditorTool.ModeChanged += HandleMapEditorModeChanged;
 			ShowMenuUnlessEditingObjects();
 			Anaglyph.MenuCopy.Changed += LabelTabs;
 			LabelTabs();
+			if (BesideHeadset) return;
 			PutAwayControllerInterfaces();
 			weaponPicker = new HandheldWeaponPicker(overlay.rootVisualElement,
 				editorDocument != null && editorDocument.visualTreeAsset != null
@@ -248,6 +262,7 @@ namespace Anaglyph.LaserTag.Interface
 		private void OnDestroy()
 		{
 			Anaglyph.XR.Input.HandInput.FollowCamera(null);
+			Anaglyph.XR.Input.HandInput.ScreenIsBesideHeadset = false;
 			Anaglyph.Menu.ActOnPress.ActsOnRelease = false;
 			Anaglyph.MenuCopy.Changed -= LabelTabs;
 			MapEditor.MapEditor.ActiveChanged -= HandleMapEditorActiveChanged;
@@ -386,6 +401,7 @@ namespace Anaglyph.LaserTag.Interface
 				toggle.Add(line);
 			}
 			tabBar.Add(toggle);
+			Display(toggle, !BesideHeadset);
 		}
 
 		private void HandleMapEditorActiveChanged(bool active) => ShowMenuUnlessEditingObjects();
@@ -449,7 +465,7 @@ namespace Anaglyph.LaserTag.Interface
 			tabBar.pickingMode = menuShown ? PickingMode.Position : PickingMode.Ignore;
 			foreach (Button tab in tabs) Display(tab, menuShown);
 			if (cameraTab != null) Display(cameraTab, menuShown);
-			Display(reticle, (!menuShown || palette) && !filming);
+			Display(reticle, (!menuShown || palette) && !filming && !BesideHeadset);
 			Display(deleteAimedObjectButton, palette && IsAimingAtPlacedObject);
 			if (hudDocument != null && hudDocument.rootVisualElement != null) Display(hudDocument.rootVisualElement, !filming && !editing);
 			foreach (VisualElement score in scoreRoots) Display(score, !filming && !editing);

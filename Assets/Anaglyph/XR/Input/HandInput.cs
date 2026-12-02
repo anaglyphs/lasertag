@@ -80,7 +80,16 @@ namespace Anaglyph.XR.Input
 		// the ray (menu closing, interactor disabled the same frame) can leave the latch stuck on.
 		// This is the same test XRI runs internally (XRUIToolkitHandler.HasUIDocument): the world
 		// space panel collider lives on the UIDocument GameObject.
-		public bool InputBlocked => FollowsCamera ? ScreenSpaceUIHit.IsPrimaryTouchOverUI() : RayHoveredDocument != null;
+		public bool InputBlocked => FollowsCamera ? ScreenSpaceUIHit.IsPrimaryTouchOverUI() : RayHoveredDocument != null || ScreenIsTouched;
+
+		/// <summary>
+		/// A touchscreen beside the headset carries an interface of its own: a finger on it presses that, and
+		/// fires nothing in the headset.
+		/// </summary>
+		public static bool ScreenIsBesideHeadset { get; set; }
+
+		private static bool ScreenIsTouched =>
+			ScreenIsBesideHeadset && Touchscreen.current is { } touchscreen && touchscreen.primaryTouch.press.isPressed;
 
 		/// <summary>The world-space UI Toolkit document under this hand's ray; null when none.</summary>
 		public UIDocument RayHoveredDocument
@@ -131,6 +140,7 @@ namespace Anaglyph.XR.Input
 		{
 			hands.Clear();
 			FollowedCamera = null;
+			ScreenIsBesideHeadset = false;
 			raysShownWithoutTarget = false;
 			Registered = delegate { };
 		}

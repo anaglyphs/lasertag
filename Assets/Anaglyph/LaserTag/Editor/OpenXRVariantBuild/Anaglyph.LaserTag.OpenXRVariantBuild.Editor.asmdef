@@ -4,7 +4,9 @@
     "references": [
         "Unity.XR.OpenXR",
         "Anaglyph.CustomProfileBuilds.Editor",
-        "Unity.XR.OpenXR.Editor"
+        "Unity.XR.OpenXR.Editor",
+        "Unity.XR.Management",
+        "Unity.XR.Management.Editor"
     ],
     "includePlatforms": [
         "Editor"

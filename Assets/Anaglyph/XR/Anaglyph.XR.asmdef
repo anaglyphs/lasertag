@@ -12,7 +12,9 @@
         "GUID:894a6cc6ed5cd2645bb542978cbed6a9",
         "GUID:a9420e37d7990b54abdef6688edbe313",
         "GUID:92703082f92b41ba80f0d6912de66115",
-        "GUID:df380645f10b7bc4b97d4f5eb6303d95"
+        "GUID:df380645f10b7bc4b97d4f5eb6303d95",
+        "GUID:79868382c2b85f84db22a4a888cf0834",
+        "GUID:e40ba710768534012815d3193fa296cb"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],
@@ -26,6 +28,11 @@
             "name": "com.unity.render-pipelines.universal",
             "expression": "",
             "define": "USE_RENDER_PIPELINE_URP"
+        },
+        {
+            "name": "com.qualcomm.snapdragon.spaces",
+            "expression": "",
+            "define": "SNAPDRAGON_SPACES"
         }
     ],
     "noEngineReferences": false
