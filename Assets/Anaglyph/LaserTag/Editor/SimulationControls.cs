@@ -61,7 +61,7 @@ namespace Anaglyph.LaserTag.Editor
 				(int)SimulatedConnectivity.State,
 				SimulatedConnectivity.Labels,
 				SimulatedConnectivity.Values);
-©
+
 			if (Application.isPlaying)
 				EditorGUILayout.LabelField("State", NetcodeManagement.State.ToString());
 

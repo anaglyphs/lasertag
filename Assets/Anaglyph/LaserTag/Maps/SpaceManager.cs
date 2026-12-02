@@ -151,6 +151,8 @@ namespace Anaglyph.LaserTag.Maps
 			SaveVisualMapsPeriodically(lifetime.Token).RunUntilCancelled();
 			ReplaceWithRecognizedSpaces(lifetime.Token).RunUntilCancelled();
 			Startup(lifetime.Token).RunUntilCancelled();
+			// an operator hosts as soon as this exists, which is before it listens
+			if (SyncBus.Active) OnBusActivated();
 		}
 
 		private void Update()

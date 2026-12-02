@@ -356,6 +356,12 @@ namespace Anaglyph.XR.SharedSpaces
 
 		private readonly Dictionary<ulong, Subscriber> subscribers = new();
 		private ushort epoch;
+
+		/// <summary>The authority's map as it stands: bumped whenever it is cleared or replaced.</summary>
+		public ushort Epoch => epoch;
+
+		/// <summary>The joiners the authority shares its map with: those matching views by camera, heard from lately.</summary>
+		public IEnumerable<ulong> Subscribers => subscribers.Keys;
 		private bool resync;
 
 		private void OnRequest(ulong sender, byte[] payload)
@@ -478,6 +484,10 @@ namespace Anaglyph.XR.SharedSpaces
 		public event Action HostMapReceived = delegate { };
 
 		private ushort hostEpoch;
+
+		/// <summary>The <see cref="Epoch"/> of the authority's map this joiner holds or is receiving.</summary>
+		public ushort HostEpoch => hostEpoch;
+
 		private float nextRequest;
 		private float nextKeepAlive;
 		private bool applying;

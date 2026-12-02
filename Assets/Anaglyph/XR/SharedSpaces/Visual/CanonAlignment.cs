@@ -15,7 +15,8 @@ namespace Anaglyph.XR.SharedSpaces
 	/// from camera landmarks) and hands them to <see cref="Apply"/>.
 	///
 	/// The authority's frame is canon by definition, so the authority (and anyone offline) is
-	/// aligned at once; everyone else searches for it. A recenter, sleep or tracking loss makes
+	/// aligned at once; everyone else searches for it, unless the authority has none and this
+	/// headset's is taken (<see cref="TakeOwnFrameAsCanon"/>). A recenter, sleep or tracking loss makes
 	/// the applied alignment stale, and the headset relocalizes against the map it already holds.
 	/// </summary>
 	public sealed class CanonAlignment : IDisposable
@@ -189,6 +190,17 @@ namespace Anaglyph.XR.SharedSpaces
 		{
 			Transform space = MainXRRig.TrackingSpace;
 			SetAlignment(space ? new Pose(space.position, space.rotation) : Pose.identity);
+		}
+
+		/// <summary>
+		/// The authority has no frame to search for: this headset's, as it stands, is canon from
+		/// here on, as an authority's own would be.
+		/// </summary>
+		public void TakeOwnFrameAsCanon()
+		{
+			if (CurrentPhase != Phase.Searching) return;
+			Debug.Log($"{logTag} the authority has no frame of its own: this headset's is canon");
+			AlignIdentity();
 		}
 
 		private void BeginSearch()

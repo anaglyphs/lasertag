@@ -1,0 +1,61 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 15024, guid: 0000000000000000e000000000000000, type: 0}
+  m_Name: 1 Virtual Player
+  m_EditorClassIdentifier: UnityEditor.MultiplayerModule.dll::Unity.Multiplayer.PlayMode.Editor.OrchestratedScenario
+  m_Description: 
+  m_EnableEditors: 1
+  m_MainEditorInstance:
+    Name: Editor
+    <CorrespondingNodeId>k__BackingField: 
+    m_Nodes: []
+    m_Role: 1
+    m_PlayerTag: 
+    m_InitialScene: {fileID: 0}
+    PlayerInstanceIndex: 0
+  m_EditorInstances: []
+  m_LocalInstances: []
+  m_SerializedVersion: 1
+  m_Settings:
+    m_ExtensionsHash:
+      serializedVersion: 2
+      Hash: c16915d1f789adfc5d3631ffc39c502e
+    m_InstanceItems:
+    - rid: 2246454034946326664
+    - rid: 2246454034946326665
+  references:
+    version: 2
+    RefIds:
+    - rid: 2246454034946326664
+      type: {class: 'InstanceItem`2[[Unity.Multiplayer.PlayMode.Editor.MainEditorController, UnityEditor.MultiplayerModule],[Unity.Multiplayer.PlayMode.Editor.MainEditorController/InstanceSettings, UnityEditor.MultiplayerModule]]', ns: Unity.Multiplayer.PlayMode.Editor, asm: UnityEditor.MultiplayerModule}
+      data:
+        m_Id: eaca5f47508c4b25875523bd9361e7b2
+        m_Name: Main Editor
+        m_RunMode: 0
+        m_Settings:
+          PlayerTag: 
+          RoleMask: 1
+          InitialScene: {fileID: 0}
+        m_Decorators: []
+    - rid: 2246454034946326665
+      type: {class: 'InstanceItem`2[[Unity.Multiplayer.PlayMode.Editor.CloneEditorController, UnityEditor.MultiplayerModule],[Unity.Multiplayer.PlayMode.Editor.CloneEditorController/InstanceSettings, UnityEditor.MultiplayerModule]]', ns: Unity.Multiplayer.PlayMode.Editor, asm: UnityEditor.MultiplayerModule}
+      data:
+        m_Id: 05b1a0bd8819409aa1baf94c8df76ff9
+        m_Name: Player 2
+        m_RunMode: 0
+        m_Settings:
+          PlayerTag: 
+          RoleMask: 1
+          PlayerInstanceIndex: 1
+          StreamLogsToMainEditor: 0
+          LogsColor: {r: 0, g: 0, b: 0, a: 0}
+        m_Decorators: []

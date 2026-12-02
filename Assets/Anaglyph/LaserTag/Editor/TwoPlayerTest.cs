@@ -21,7 +21,8 @@ namespace Anaglyph.LaserTag.Editor
 	/// it has found the host's frame, as players who know to look around the same places would.
 	/// <see cref="Launch"/> does all of it from edit mode, in and
 	/// out of play mode, and closes Player 2 again unless a queued run follows (<see cref="Queue(IEnumerable{RunSettings})"/>). Being a full editor Player 2 has Burst, which
-	/// Multiplayer Play Mode's virtual players never get.
+	/// Multiplayer Play Mode's virtual players never get. The joiners can be virtual players all the same
+	/// (<see cref="RunSettings.virtualPlayers"/>), which is the only way to a third player or an operator host.
 	///
 	/// Ground truth: each player's simulated room stands where its tracking really is in its world.
 	/// So one player's head, taken into its own room and back out through the other player's, is
@@ -96,6 +97,16 @@ namespace Anaglyph.LaserTag.Editor
 			public bool joinerDiscovers;
 			/// <summary>Player 2 sees through a phone's camera: a 4:3 frame <see cref="PhoneHorizontalFov"/> degrees wide, held below the eyes.</summary>
 			public bool joinerPhone;
+			/// <summary>
+			/// Above 0: the joiners are this many of Multiplayer Play Mode's virtual players (2 at most), and no
+			/// ParrelSync clone is opened. They run without Burst, so their head offsets read worse than a clone's.
+			/// </summary>
+			public int virtualPlayers;
+			/// <summary>
+			/// The main editor plays the operator, which has no headset: it only hosts. Needs <see cref="virtualPlayers"/>.
+			/// The headset it names to stand in for it leads, and with two the other follows that one.
+			/// </summary>
+			public bool operatorHost;
 
 			public RunSettings Copy() => (RunSettings)MemberwiseClone();
 		}
@@ -168,6 +179,8 @@ namespace Anaglyph.LaserTag.Editor
 			if (ClonesManager.IsClone()) EditorPrefs.SetBool("ParrelSync_DisableClonesAssetSaving", false);
 			EditorApplication.playModeStateChanged += OnPlayModeChanged;
 			EditorApplication.update += Tick;
+			// a script reload can come between a run ending and the editor being put back
+			if (SimPlayer.IsMainEditor && !IsRunning && SessionState.GetString(ProfileBeforeKey, "").Length > 0) EditorApplication.update += RestoreEditorOnceIdle;
 		}
 
 		// ---- driving it --------------------------------------------------------
@@ -177,6 +190,12 @@ namespace Anaglyph.LaserTag.Editor
 
 		[MenuItem(Menu + "Run for 5 Minutes Without the Graph")]
 		private static void RunWithoutGraphMenu() => Report(Launch(5f, false));
+
+		[MenuItem(Menu + "Run for 5 Minutes With a Virtual Player")]
+		private static void RunWithVirtualPlayerMenu() => Report(Launch(new RunSettings { minutes = 5, virtualPlayers = 1 }));
+
+		[MenuItem(Menu + "Run for 5 Minutes With an Operator Host")]
+		private static void RunWithOperatorHostMenu() => Report(Launch(new RunSettings { minutes = 5, virtualPlayers = 2, operatorHost = true }));
 
 		[MenuItem(Menu + "Stop")]
 		private static void StopMenu()
@@ -221,8 +240,15 @@ namespace Anaglyph.LaserTag.Editor
 			if (Application.isPlaying) return "leave play mode first";
 			if (EditorApplication.isCompiling) return "compiling";
 			if (IsRunning) return "a run is already under way";
-			string clone = ClonesManager.GetCloneProjectsPath().FirstOrDefault();
-			if (clone == null) return "no ParrelSync clone of this project: make one in ParrelSync > Clones Manager";
+			if (settings.operatorHost && settings.virtualPlayers == 0) return "an operator host needs virtual players for its headsets";
+			if (settings.virtualPlayers == 0 && ClonesManager.GetCloneProjectsPath().FirstOrDefault() == null)
+				return "no ParrelSync clone of this project: make one in ParrelSync > Clones Manager, or run with virtual players";
+			if (settings.virtualPlayers > 0)
+			{
+				string noVirtualPlayers = PrepareVirtualPlayers(settings);
+				if (noVirtualPlayers != null) return noVirtualPlayers;
+			}
+
 			if (!string.IsNullOrEmpty(settings.environment))
 			{
 				if (!SimEnvironmentSetting.TryFind(settings.environment, out string environment, out string notFound)) return notFound;
@@ -242,12 +268,12 @@ namespace Anaglyph.LaserTag.Editor
 			// what the settings were goes back when the run ends
 			SessionState.SetString(SettingsKey, $"{PlayModeAutoConnect.Setting.Value},{PlayModeDevice.Current},{PlayModeTrackingDrift.Setting.Value}");
 			PlayModeAutoConnect.Setting.Value = true;
-			PlayModeDevice.Current = SimulatedDevice.HeadsetWithDepth;
+			PlayModeDevice.Current = settings.operatorHost ? SimulatedDevice.Operator : SimulatedDevice.HeadsetWithDepth;
 			PlayModeTrackingDrift.Setting.Value = true;
 			SessionState.SetBool(RunningKey, true);
 
 			SessionState.EraseBool(CloneOpenedKey);
-			string notOpened = OpenCloneIfClosed();
+			string notOpened = settings.virtualPlayers > 0 ? null : OpenCloneIfClosed();
 			if (notOpened != null)
 			{
 				Finish();
@@ -285,7 +311,7 @@ namespace Anaglyph.LaserTag.Editor
 
 		// ---- paths and clocks ------------------------------------------------------
 
-		private static string LogRoot => Path.Combine(ClonesManager.GetOriginalProjectPath(), "Logs", "TwoPlayerTest");
+		private static string LogRoot => Path.Combine(SimPlayer.ProjectRoot, "Logs", "TwoPlayerTest");
 		// a build profile renames the product, and with it persistentDataPath: both players use the release catalog
 		private static string SavedMapDirectory => Path.Combine(Path.GetDirectoryName(Application.persistentDataPath), SavedMapProduct, Maps.SpaceStore.CatalogFolder);
 		private static string RunPath => Path.Combine(LogRoot, "run.json");
@@ -316,7 +342,7 @@ namespace Anaglyph.LaserTag.Editor
 					// before anything wakes: the two players must not walk or drift alike
 					Run coming = ReadRun();
 					ApplyMapMode(coming);
-					if (coming != null && coming.seed != 0) SimLoopTest.SeedNextPlay(coming.seed + (SimPlayer.IsMainEditor ? 0 : 1));
+					if (coming != null && coming.seed != 0) SimLoopTest.SeedNextPlay(coming.seed + SimPlayer.Number - 1);
 					break;
 
 				case PlayModeStateChange.EnteredPlayMode:
@@ -329,7 +355,8 @@ namespace Anaglyph.LaserTag.Editor
 					nextSample = nextWalk = nextGraphDump = nextHostPlace = 0;
 					nextFollowComplaint = 0;
 					if (run == null) return;
-					logPath = Path.Combine(run.folder, SimPlayer.IsMainEditor ? "host.jsonl" : "player2.jsonl");
+					logPath = Path.Combine(run.folder, PlayerName + ".jsonl");
+					leadNoted = false;
 					endsAt = Time.realtimeSinceStartup + run.minutes * 60f;
 					recenterDue = run.recenterAt > 0 ? Time.realtimeSinceStartup + run.recenterAt + (SimPlayer.IsMainEditor ? 0 : 60) : 0;
 					break;
@@ -369,7 +396,7 @@ namespace Anaglyph.LaserTag.Editor
 			Maps.VisualMapPersistence.SkipLoadForTests = coming != null && !(host && (map == MapUse || map == MapGrow));
 			Maps.VisualMapPersistence.SkipSaveForTests = coming != null && !(host && (map == MapBuild || map == MapGrow));
 			Maps.SpaceStore.DirectoryForTests = coming != null ? SavedMapDirectory : null;
-			SimEnvironmentRigFollower.JoinerStartOffset = coming != null ? Vector3.right * MetersBesideHostAtStart : null;
+			SimEnvironmentRigFollower.JoinerStartOffset = coming != null ? Vector3.right * (MetersBesideHostAtStart * Mathf.Max(SimPlayer.Number - 1, 1)) : null;
 		}
 
 		// the host's summary, the settings as they were. The run gone is what closes Player 2
@@ -388,6 +415,7 @@ namespace Anaglyph.LaserTag.Editor
 			}
 
 			if (File.Exists(RunPath)) File.Delete(RunPath);
+			if (ended != null && ended.virtualPlayers > 0) LeaveVirtualPlayers();
 			run = null;
 
 			string[] settings = SessionState.GetString(SettingsKey, "").Split(',');
@@ -405,6 +433,15 @@ namespace Anaglyph.LaserTag.Editor
 			if (WaitingForPlayer)
 			{
 				run ??= ReadRun();
+				if (run != null && run.virtualPlayers > 0)
+				{
+					// the platform switch before this may still be importing
+					if (EditorApplication.isCompiling || EditorApplication.isUpdating) return;
+					WaitingForPlayer = false;
+					StartVirtualPlayers(run);
+					return;
+				}
+
 				if (EditorApplication.timeSinceStartup >= nextCloneCheck)
 				{
 					nextCloneCheck = EditorApplication.timeSinceStartup + 5;
@@ -449,7 +486,13 @@ namespace Anaglyph.LaserTag.Editor
 				VisualLocalizer.Instance.HoldCapture = !capturing;
 			}
 
-			if (configured && !SimPlayer.IsMainEditor)
+			if (configured && run.operatorHost && !SimPlayer.IsMainEditor && !leadNoted && IsLead)
+			{
+				leadNoted = true;
+				File.WriteAllText(LeadPath(run), PlayerName);
+			}
+
+			if (configured && !SimPlayer.IsMainEditor && !IsLead)
 			{
 				DescribeSolve();
 				VisualColocationConstraintProvider provider = VisualColocationConstraintProvider.Instance;
@@ -460,7 +503,7 @@ namespace Anaglyph.LaserTag.Editor
 				if (HasFoundHost(provider) && !provider.AlignmentUnconfirmed) NoteFirst(ref refinedNoted, "refined");
 			}
 
-			if (configured && SimPlayer.IsMainEditor && Time.realtimeSinceStartupAsDouble >= nextHostPlace) TellHostPlace();
+			if (configured && IsLead && Time.realtimeSinceStartupAsDouble >= nextHostPlace) TellHostPlace();
 			if (configured && run.record && recorder == null && VisualLocalizer.Instance != null)
 				recorder = new ViewRecorder(VisualColocationConstraintProvider.Instance, VisualLocalizer.Instance, () => Now);
 
@@ -475,7 +518,8 @@ namespace Anaglyph.LaserTag.Editor
 			if (time >= nextSample)
 			{
 				nextSample = time + 1;
-				WriteSample();
+				if (run.operatorHost && SimPlayer.IsMainEditor) WriteOperatorSample();
+				else WriteSample();
 				if (time >= nextGraphDump && VisualColocationConstraintProvider.Instance != null)
 				{
 					nextGraphDump = time + 20;
@@ -497,7 +541,7 @@ namespace Anaglyph.LaserTag.Editor
 				{
 					SimLoopTest.PlayerSpeed = run.speed;
 					SimLoopTest.Speedup = run.speedup;
-					if (!SimPlayer.IsMainEditor && !HasFoundHost(provider))
+					if (!IsLead && !HasFoundHost(provider))
 					{
 						nextWalk = time + FollowCheckSeconds;
 						if (run.joinerApartMeters > 0) SearchApart();
@@ -520,7 +564,7 @@ namespace Anaglyph.LaserTag.Editor
 			}
 
 			// the host hears of the refinement through Player 2's notes, and counts from when it does
-			if (SimPlayer.IsMainEditor && run.secondsAfterRefined > 0 && !refinedNoted && File.Exists(FirstsPath(run)) && File.ReadAllText(FirstsPath(run)).Contains("refined "))
+			if (SimPlayer.IsMainEditor && run.secondsAfterRefined > 0 && !refinedNoted && File.Exists(FirstsPath(run, FollowerName(run))) && File.ReadAllText(FirstsPath(run, FollowerName(run))).Contains("refined "))
 			{
 				refinedNoted = true;
 				endsAt = Mathf.Min(endsAt, Time.realtimeSinceStartup + run.secondsAfterRefined);
@@ -782,7 +826,7 @@ namespace Anaglyph.LaserTag.Editor
 				if (site.crossLink)
 					s.crossLinks++;
 
-			if (SimPlayer.IsMainEditor)
+			if (IsLead)
 			{
 				File.WriteAllText(HostRoomPath(run), JsonUtility.ToJson(new Vector4(s.room.x, s.room.y, s.room.z, Yaw(s))));
 				TellMisalignments();
@@ -833,13 +877,14 @@ namespace Anaglyph.LaserTag.Editor
 		// a frame whose matches the true pose explains this many of shows what the host saw: nothing before it could align
 		private const int SharedViewMatches = 30;
 
-		private static string FirstsPath(Run forRun) => Path.Combine(forRun.folder, "player2.firsts.txt");
+		private static string FirstsPath(Run forRun, string player) => Path.Combine(forRun.folder, player + ".firsts.txt");
+		private static bool leadNoted;
 
 		private static void NoteFirst(ref bool noted, string what)
 		{
 			if (noted) return;
 			noted = true;
-			File.AppendAllText(FirstsPath(run), $"{what} {Time.realtimeSinceStartup.ToString("F2", System.Globalization.CultureInfo.InvariantCulture)}\n");
+			File.AppendAllText(FirstsPath(run, PlayerName), $"{what} {Time.realtimeSinceStartup.ToString("F2", System.Globalization.CultureInfo.InvariantCulture)}\n");
 		}
 
 		/// <summary>
@@ -927,8 +972,8 @@ namespace Anaglyph.LaserTag.Editor
 		private static string FirstAlignment(Run ended, List<Sample> player)
 		{
 			float shared = -1, aligned = -1, search = -1, refined = -1;
-			if (File.Exists(FirstsPath(ended)))
-				foreach (string line in File.ReadAllLines(FirstsPath(ended)))
+			if (File.Exists(FirstsPath(ended, FollowerName(ended))))
+				foreach (string line in File.ReadAllLines(FirstsPath(ended, FollowerName(ended))))
 				{
 					string[] parts = line.Split(' ');
 					if (parts.Length != 2 || !float.TryParse(parts[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float at)) continue;
@@ -1031,9 +1076,19 @@ namespace Anaglyph.LaserTag.Editor
 
 		private static string Summarize(Run ended)
 		{
-			List<Sample> host = ReadSamples(Path.Combine(ended.folder, "host.jsonl"));
-			List<Sample> player = ReadSamples(Path.Combine(ended.folder, "player2.jsonl"));
-			StringBuilder text = new($"two players, {ended.minutes:F1} min, graph {(ended.graph ? "on" : "off")}{(ended.seed != 0 ? $", seed {ended.seed}" : "")}{(ended.speed > 0 ? $", {ended.speed:F1} m/s" : "")}{(ended.map == MapUse ? ", from a saved map" : ended.map == MapGrow ? ", growing the saved map" : "")}{(ended.joinerPhone ? ", Player 2 on a phone" : "")}: ");
+			List<Sample> host = ReadSamples(Path.Combine(ended.folder, LeadName(ended) + ".jsonl"));
+			List<Sample> player = ReadSamples(Path.Combine(ended.folder, FollowerName(ended) + ".jsonl"));
+			StringBuilder text = new($"two players, {ended.minutes:F1} min, graph {(ended.graph ? "on" : "off")}{(ended.seed != 0 ? $", seed {ended.seed}" : "")}{(ended.speed > 0 ? $", {ended.speed:F1} m/s" : "")}{(ended.map == MapUse ? ", from a saved map" : ended.map == MapGrow ? ", growing the saved map" : "")}{(ended.joinerPhone ? ", Player 2 on a phone" : "")}{(ended.virtualPlayers > 0 ? $", {ended.virtualPlayers} virtual player{(ended.virtualPlayers > 1 ? "s" : "")} without Burst" : "")}: ");
+			if (ended.operatorHost)
+			{
+				text.Append($"{OperatorSummary(ended)}; {LeadName(ended)} stood in for it and is the host below, {FollowerName(ended)} is Player 2; ");
+				if (host.Count > 0)
+				{
+					int aligned = host.FindIndex(s => s.phase == nameof(CanonAlignment.Phase.Aligned));
+					text.Append(aligned < 0 ? "THE STAND-IN NEVER ALIGNED; " : $"the stand-in was aligned {host[aligned].time - host[0].time:F0} s into its run and ended {host[^1].phase} with {host[^1].ownViews} own views, {host[^1].sharedViews} shared; ");
+				}
+			}
+
 			if (host.Count == 0 || player.Count == 0) return text.Append($"no comparison: {host.Count} host samples, {player.Count} from Player 2").ToString();
 
 			List<(double time, float offset, float yaw, float apart)> pairs = new();

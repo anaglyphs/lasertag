@@ -376,7 +376,7 @@ namespace Anaglyph.LaserTag.EnvSyncing
 			if (!EnvScanner.Instance) { Drop("frame: no scanner"); return; }
 			// a peer's frame is in the shared frame; until this headset is in it too, the
 			// frame would land in the wrong place
-			if (!ColocationManager.IsLocalized) { Drop("frame: not localized yet"); return; }
+			if (!ColocationManager.HoldsSharedFrame) { Drop("frame: not in the shared frame yet"); return; }
 
 			if (payload.Count < FramePayloadHeaderBytes || payload.Count > MaxFrameBytes) { Drop("frame: bad size"); return; }
 			if (SyncBytes.Read<uint>(payload, 0) != FramePayloadMagic) { Drop("frame: bad magic"); return; }

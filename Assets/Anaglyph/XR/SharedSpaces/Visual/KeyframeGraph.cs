@@ -317,6 +317,7 @@ namespace Anaglyph.XR.SharedSpaces
 			ownUntoldEdges.Clear();
 			ownEdgesSolved = false;
 			linkKey = 0;
+			foundsFrame = false;
 			nextOwnIndex = 0;
 			sentPoses.Clear();
 			solvedPoses.Clear();
@@ -404,8 +405,9 @@ namespace Anaglyph.XR.SharedSpaces
 
 			// the frame everything else is held to; any other track starts only tied to the graph:
 			// until an alignment does that, this headset's views are its own alone
-			bool isRoot = knots.Length == 0 && SyncBus.IsAuthority;
+			bool isRoot = knots.Length == 0 && (SyncBus.IsAuthority || foundsFrame);
 			if (newTrack && linkKey == 0 && !isRoot) return -1;
+			foundsFrame = false;
 
 			ulong key = KnotKeys.Make(Owner, nextOwnIndex++);
 			int previous = lastKnotGeneration == generation ? lastOwnKnot : -1;
@@ -444,6 +446,7 @@ namespace Anaglyph.XR.SharedSpaces
 			sigmaTranslation = math.max(sigmaTranslation, settings.edgeSigma);
 			sigmaYaw = math.max(sigmaYaw, math.radians(settings.edgeYawSigmaDegrees));
 			linkKey = 0;
+			foundsFrame = false;
 			if (!TryKey(anchorNode, out ulong anchor) || !knotByKey.ContainsKey(anchor))
 			{
 				if (keys.Count == 0) return;
@@ -462,6 +465,19 @@ namespace Anaglyph.XR.SharedSpaces
 				inliers = LinkInliers,
 			};
 		}
+
+		/// <summary>
+		/// The next track starts a frame no one else holds, standing in for an authority that has
+		/// none: with no knots yet, its first is the one everything else is held to. With knots held,
+		/// it is tied to the first of them as the raw frame stands at <paramref name="focus"/>.
+		/// </summary>
+		public void FoundNextTrack(float3 focus)
+		{
+			LinkNextTrack(0, focus);
+			foundsFrame = linkKey == 0;
+		}
+
+		private bool foundsFrame;
 
 		private const int LinkInliers = -1;
 		// at or below this, an edge is no pair of views' and carries its own information: a link, or a revisit's single measurement

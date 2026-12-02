@@ -66,6 +66,8 @@ namespace Anaglyph.LaserTag.Maps
 		public static bool SkipSaveForTests;
 #endif
 
+		private int mapsLoading;
+
 		public bool HasMap(Space space) => space != null && store.HasVisualMap(space.id);
 
 		/// <summary>The catalog's vocabulary, read once; null until the first map saved builds it.</summary>
@@ -301,67 +303,78 @@ namespace Anaglyph.LaserTag.Maps
 			string path = store.VisualMapPath(space.id);
 
 			VisualMapData data;
+			// a headset standing in for this device must not found a frame the saved map is about to replace
+			mapsLoading++;
+			provider.SavedMapIsLoading = true;
 			try
 			{
-				await Awaitable.BackgroundThreadAsync();
 				try
 				{
-					using FileStream f = new(path, FileMode.Open, FileAccess.Read);
-					data = VisualMapFile.Read(f);
+					await Awaitable.BackgroundThreadAsync();
+					try
+					{
+						using FileStream f = new(path, FileMode.Open, FileAccess.Read);
+						data = VisualMapFile.Read(f);
+					}
+					finally
+					{
+						await Awaitable.MainThreadAsync();
+					}
 				}
-				finally
+				catch (Exception e)
 				{
-					await Awaitable.MainThreadAsync();
+					Debug.LogException(e);
+					Verified(space);
+					return;
+				}
+
+				if (token.IsCancellationRequested || !localizer || !provider) return;
+				// an unreadable map, or one of another frame, has nothing to protect: a fresh one replaces it
+				if (data == null)
+				{
+					Debug.LogWarning($"[{nameof(VisualMapPersistence)}] {path} is not a map: ignored");
+					Verified(space);
+					return;
+				}
+				if (data.frameId != space.frameId)
+				{
+					Debug.Log($"[{nameof(VisualMapPersistence)}] the saved map is in another frame than the space: ignored");
+					Verified(space);
+					return;
+				}
+				if (data.landmarks.Count < MinLandmarks)
+				{
+					Debug.Log($"[{nameof(VisualMapPersistence)}] the saved map has {data.landmarks.Count} landmarks, too few to relocalize against: ignored");
+					Verified(space);
+					return;
+				}
+				try
+				{
+					float alignDeadline = Time.realtimeSinceStartup + AlignTimeout;
+					while (provider && provider.Alignment.CurrentPhase != CanonAlignment.Phase.Aligned && Time.realtimeSinceStartup < alignDeadline)
+						await Awaitable.WaitForSecondsAsync(0.25f, token);
+				}
+				catch (OperationCanceledException) { return; }
+				if (!localizer || !provider) return;
+				if (provider.Alignment.CurrentPhase != CanonAlignment.Phase.Aligned)
+				{
+					Debug.Log($"[{nameof(VisualMapPersistence)}] the rig took no alignment in {AlignTimeout:F0} s ({provider.Alignment.CurrentPhase}): the saved map for space {space.id} is not loaded, and not replaced");
+					provider.Note($"Map: {space.name} not loaded, the rig took no alignment in {AlignTimeout:F0} s");
+					return;
+				}
+
+				// whatever was mapped since the space came up is in a frame about to be replaced
+				if (!provider.RestoreMap(data))
+				{
+					Debug.LogWarning($"[{nameof(VisualMapPersistence)}] {path} has no graph: ignored");
+					Verified(space);
+					return;
 				}
 			}
-			catch (Exception e)
+			finally
 			{
-				Debug.LogException(e);
-				Verified(space);
-				return;
-			}
-
-			if (token.IsCancellationRequested || !localizer || !provider) return;
-			// an unreadable map, or one of another frame, has nothing to protect: a fresh one replaces it
-			if (data == null)
-			{
-				Debug.LogWarning($"[{nameof(VisualMapPersistence)}] {path} is not a map: ignored");
-				Verified(space);
-				return;
-			}
-			if (data.frameId != space.frameId)
-			{
-				Debug.Log($"[{nameof(VisualMapPersistence)}] the saved map is in another frame than the space: ignored");
-				Verified(space);
-				return;
-			}
-			if (data.landmarks.Count < MinLandmarks)
-			{
-				Debug.Log($"[{nameof(VisualMapPersistence)}] the saved map has {data.landmarks.Count} landmarks, too few to relocalize against: ignored");
-				Verified(space);
-				return;
-			}
-			try
-			{
-				float alignDeadline = Time.realtimeSinceStartup + AlignTimeout;
-				while (provider && provider.Alignment.CurrentPhase != CanonAlignment.Phase.Aligned && Time.realtimeSinceStartup < alignDeadline)
-					await Awaitable.WaitForSecondsAsync(0.25f, token);
-			}
-			catch (OperationCanceledException) { return; }
-			if (!localizer || !provider) return;
-			if (provider.Alignment.CurrentPhase != CanonAlignment.Phase.Aligned)
-			{
-				Debug.Log($"[{nameof(VisualMapPersistence)}] the rig took no alignment in {AlignTimeout:F0} s ({provider.Alignment.CurrentPhase}): the saved map for space {space.id} is not loaded, and not replaced");
-				provider.Note($"Map: {space.name} not loaded, the rig took no alignment in {AlignTimeout:F0} s");
-				return;
-			}
-
-			// whatever was mapped since the space came up is in a frame about to be replaced
-			if (!provider.RestoreMap(data))
-			{
-				Debug.LogWarning($"[{nameof(VisualMapPersistence)}] {path} has no graph: ignored");
-				Verified(space);
-				return;
+				mapsLoading--;
+				if (provider) provider.SavedMapIsLoading = mapsLoading > 0;
 			}
 
 			savedRevision = localizer.Map.Revision;

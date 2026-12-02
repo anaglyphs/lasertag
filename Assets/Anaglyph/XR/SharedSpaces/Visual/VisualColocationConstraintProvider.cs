@@ -32,6 +32,9 @@ namespace Anaglyph.XR.SharedSpaces
 	/// Where the runtime shares anchors, the authority also shares one (<see cref="SessionAnchor"/>):
 	/// a joiner that finds it is aligned at once, without waiting for a camera match, and a headset
 	/// with no camera stays on it, the only thing it has to follow.
+	///
+	/// An authority with no rig keeps the map, the graph and the scan but has no frame or anchor
+	/// to give: the headset it names (<see cref="FrameStandIn"/>) gives both.
 	/// </summary>
 	[RequireComponent(typeof(VisualLocalizer))]
 	public class VisualColocationConstraintProvider : MonoBehaviour, IColocationConstraintProvider
@@ -142,6 +145,13 @@ namespace Anaglyph.XR.SharedSpaces
 
 		private CanonAlignment alignment;
 		private SessionAnchor sessionAnchor;
+		private FrameStandIn standIn;
+		// the authority's map this headset last gave its own frame to; -1 for none
+		private int foundedMapEpoch = -1;
+		private float nextFrameLostReport;
+		private const float FrameLostReportSeconds = 5f;
+		// the authority's map the published session anchor belongs to, for an authority that doesn't make it
+		private int anchorMapEpoch = -1;
 
 		/// <summary>Answers whether the headset reaches the internet, which sharing or downloading the session anchor needs. Asked every 2 seconds at most. No answerer means it does.</summary>
 		public IInternetAccess InternetAccess { get; set; }
@@ -298,6 +308,7 @@ namespace Anaglyph.XR.SharedSpaces
 			track.KnotFor = graph.KnotFor;
 			alignment = new CanonAlignment(LogTag, () => IsAvailable && !FollowsSessionAnchor, () => SeesByCamera && localizer.Map.Count > 0);
 			sessionAnchor = new SessionAnchor(CanonOf, () => HasInternet, message => log.Outcome(message));
+			standIn = new FrameStandIn();
 			localizer.KeyframeAdded += OnKeyframeAdded;
 			localizer.KeyframeExtracted += graph.Add;
 		}
@@ -344,6 +355,7 @@ namespace Anaglyph.XR.SharedSpaces
 			if (Colocator.Instance != null) Colocator.Instance.Fitted -= OnFitted;
 			alignment.Dispose();
 			sessionAnchor.Dispose();
+			standIn.Dispose();
 			rawFit.Dispose();
 			if (localizer && ReferenceEquals(localizer.RangeSensor, rangeSensor)) localizer.RangeSensor = null;
 			rangeSensor?.Dispose();
@@ -411,6 +423,7 @@ namespace Anaglyph.XR.SharedSpaces
 			alignment.Update();
 			// a view mapped under a search or a rough alignment would hold the next alignment to where that one put it
 			localizer.MappingPaused = IsRunning && (alignment.CurrentPhase == Phase.Searching || alignmentIsRough);
+			UpdateStandIn();
 			UpdateSessionAnchor();
 			UpdateCorrection();
 			graph.Update();
@@ -800,16 +813,91 @@ namespace Anaglyph.XR.SharedSpaces
 			}
 
 			Phase phase = alignment.CurrentPhase;
-			if (SyncBus.IsAuthority)
+			Camera head = MainXRRig.Camera;
+			if (SyncBus.IsAuthority && HasNoFrameOfItsOwn)
 			{
-				Camera head = MainXRRig.Camera;
+				// its stand-in makes the anchor: the one published stays until the map it stands in is gone
+				if (anchorMapEpoch != mapSync.Epoch) sessionAnchor.Drop();
+				anchorMapEpoch = mapSync.Epoch;
+				return;
+			}
+
+			bool standsIn = standIn.IsThisHeadset && phase == Phase.Aligned && SeesByCamera && !AlignmentUnconfirmed;
+			if (SyncBus.IsAuthority || standsIn)
+			{
 				Pose levelAtHead = head ? new Pose(head.transform.position, Quaternion.Euler(0, head.transform.eulerAngles.y, 0)) : default;
-				sessionAnchor.UpdateAuthority(phase == Phase.Aligned && head, alignment.Generation, levelAtHead);
+				sessionAnchor.UpdateMaker(phase == Phase.Aligned && head, alignment.Generation, levelAtHead);
 				return;
 			}
 
 			sessionAnchor.UpdateJoiner(phase == Phase.Searching || !SeesByCamera);
 			if (phase == Phase.Searching && TryGetSessionAnchor(out Pose live, out Pose canon)) AlignToSessionAnchor(live, canon);
+		}
+
+		// ---- an authority with no rig -----------------------------------------------
+
+		private static bool HasNoFrameOfItsOwn => MainXRRig.Instance == null;
+
+		/// <summary>The headset the authority named to stand in for it, if it named one.</summary>
+		public FrameStandIn.Assignment StandIn => standIn.Current;
+
+		/// <summary>This headset is the one standing in for an authority with no rig.</summary>
+		public bool StandsInForAuthority => standIn.IsThisHeadset;
+
+		/// <summary>Whoever owns the map is about to restore a saved one: until it has, no headset's frame is taken in its place.</summary>
+		public bool SavedMapIsLoading { get; set; }
+
+		private void UpdateStandIn()
+		{
+			if (!SyncBus.Active || !IsRunning)
+			{
+				foundedMapEpoch = -1;
+				return;
+			}
+
+			if (SyncBus.IsAuthority)
+			{
+				if (!HasNoFrameOfItsOwn || SavedMapIsLoading || !standIn.TryChoose(mapSync.Subscribers, out ulong chosen, out bool startsOver))
+				{
+					standIn.Withdraw();
+					return;
+				}
+
+				// with no views to find it by, what an earlier founding left here is in a frame no one holds
+				if (startsOver && localizer.Map.Count == 0)
+				{
+					ClearMap();
+					ClearScan();
+				}
+
+				standIn.Assign(chosen, mapSync.Epoch);
+				return;
+			}
+
+			FrameStandIn.Assignment named = standIn.Current;
+			bool nothingToAlignTo = standIn.IsThisHeadset && alignment.CurrentPhase == Phase.Searching && SeesByCamera &&
+			                        mapSync.HasHostMap && mapSync.HostEpoch == named.mapEpoch && localizer.Map.Count == 0;
+			if (!nothingToAlignTo) return;
+			if (foundedMapEpoch != named.mapEpoch) FoundFrame(named.mapEpoch);
+			else if (Time.unscaledTime >= nextFrameLostReport)
+			{
+				nextFrameLostReport = Time.unscaledTime + FrameLostReportSeconds;
+				standIn.ReportFrameLost();
+			}
+		}
+
+		/// <summary>The authority has no frame and holds no views of one: this headset's frame, as it stands, is everyone's from here on.</summary>
+		private void FoundFrame(ushort mapEpoch)
+		{
+			Camera head = MainXRRig.Camera;
+			if (!head) return;
+			foundedMapEpoch = mapEpoch;
+			watch.End();
+			graph.FoundNextTrack(head.transform.position);
+			alignment.TakeOwnFrameAsCanon();
+			alignmentIsRough = false;
+			anchorFollowedIn = -1;
+			log.Outcome("Colocate: the authority has no frame of its own, this headset's is everyone's now");
 		}
 
 		private bool TryGetSessionAnchor(out Pose live, out Pose canon)

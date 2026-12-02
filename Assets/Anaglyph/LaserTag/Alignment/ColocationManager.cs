@@ -87,6 +87,12 @@ namespace Anaglyph.LaserTag
 		/// The same alone or in a session; peers localized in the same space are colocated
 		/// </summary>
 		public static bool IsLocalized { get; private set; }
+
+		/// <summary>
+		/// What this device holds of the shown space is in its frame: a localized headset, or an
+		/// operator, which has no rig to be anywhere else and holds only what headsets sent in it.
+		/// </summary>
+		public static bool HoldsSharedFrame => IsLocalized || HeadsetConfiguration.IsOperatorDevice;
 		public static event Action<bool> LocalizedChanged = delegate { };
 
 		/// <summary>
@@ -298,7 +304,8 @@ namespace Anaglyph.LaserTag
 			{
 				nextInternetCheck = Time.unscaledTime + InternetCheckSeconds;
 				authorityHasInternet.Value = ((IInternetAccess)this).HasInternet;
-				authoritySharesAnchors.Value = !Anaglyph.XR.HandheldAR.IsActive &&
+				// an operator shares none itself: the headset standing in for it does
+				authoritySharesAnchors.Value = HeadsetConfiguration.IsOperatorDevice || !Anaglyph.XR.HandheldAR.IsActive &&
 					MetaPermissionChecks.CheckSharedSpatialAnchors().support == CapabilitySupport.Supported;
 			}
 

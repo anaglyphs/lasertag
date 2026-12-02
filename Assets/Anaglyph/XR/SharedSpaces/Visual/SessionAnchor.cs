@@ -11,9 +11,10 @@ using SerializableGuid = UnityEngine.XR.ARSubsystems.SerializableGuid;
 namespace Anaglyph.XR.SharedSpaces
 {
 	/// <summary>
-	/// One anchor the session authority shares through the headset runtime, for the others to
-	/// find the authority's frame by: where the runtime tracks it on each headset, against where
-	/// the authority says it stands. It lives for the session and is saved nowhere. A runtime
+	/// One anchor shared through the headset runtime, for the others to find the session's frame
+	/// by: where the runtime tracks it on each headset, against where its maker says it stands.
+	/// The authority makes it, or the headset standing in for an authority with no rig
+	/// (<see cref="FrameStandIn"/>). It lives for the session and is saved nowhere. A runtime
 	/// that shares no anchors (any but Meta's) leaves it empty. Sharing and downloading go
 	/// through the runtime's cloud, so neither is tried without internet.
 	/// </summary>
@@ -23,7 +24,7 @@ namespace Anaglyph.XR.SharedSpaces
 		{
 			/// <summary>The anchor's id, which is also the group it is shared with. Empty while there is none.</summary>
 			public Guid guid;
-			/// <summary>Where the anchor stands in the authority's frame.</summary>
+			/// <summary>Where the anchor stands in the session's frame.</summary>
 			public Pose canon;
 		}
 
@@ -32,6 +33,8 @@ namespace Anaglyph.XR.SharedSpaces
 		private const float SurfaceSeconds = 5f;
 		private const float ManagerLookupSeconds = 5f;
 		private const int EnhancedSpatialServicesOff = -1000169004;
+		// a maker that isn't the authority asks it to publish: what is published trails what this headset holds by this long at most
+		private const float PublishSeconds = 2f;
 
 		private readonly SyncVariable<Published> published = new("colocation.visual.sessionAnchor");
 		private readonly Func<Pose, Pose> canonOf;
@@ -43,8 +46,9 @@ namespace Anaglyph.XR.SharedSpaces
 		private ARAnchor held;
 		// the anchor held or being downloaded; empty while one is being made
 		private Guid guid;
-		// the authority's alignment the anchor was made in; -1 for one downloaded
+		// its maker's alignment the anchor was made in; -1 for one downloaded
 		private int frame = -1;
+		private float publishedBy;
 		private bool busy;
 		private int request;
 		private float retryAt;
@@ -81,32 +85,34 @@ namespace Anaglyph.XR.SharedSpaces
 		}
 
 		/// <summary>
-		/// The authority, every frame: keeps one anchor shared, made at <paramref name="mintAt"/>,
+		/// The anchor's maker, every frame: keeps one anchor shared, made at <paramref name="mintAt"/>,
 		/// for as long as <paramref name="alignmentGeneration"/> stays the alignment it was made in.
 		/// </summary>
-		public void UpdateAuthority(bool aligned, int alignmentGeneration, Pose mintAt)
+		public void UpdateMaker(bool aligned, int alignmentGeneration, Pose mintAt)
 		{
 			Guid current = published.Value.guid;
+			if (guid != current && Time.unscaledTime < publishedBy) return;
 			bool any = held != null || busy || current != Guid.Empty;
-			if (!aligned || any && (frame != alignmentGeneration || guid != current)) Drop();
+			if (!aligned || any && (frame != alignmentGeneration || guid != current)) Withdraw();
 
 			if (!aligned || held != null || busy || published.Value.guid != Guid.Empty || Time.unscaledTime < retryAt) return;
 			XRAnchorSubsystem sharing = Sharing;
 			if (sharing != null && Online()) Mint(sharing, alignmentGeneration, mintAt);
 		}
 
-		/// <summary>Everyone else, every frame: downloads the authority's anchor while <paramref name="wanted"/>.</summary>
+		/// <summary>Everyone else, every frame: downloads the shared anchor while <paramref name="wanted"/>.</summary>
 		public void UpdateJoiner(bool wanted)
 		{
 			Guid current = published.Value.guid;
-			if (guid != current && (held != null || busy)) Release();
+			bool making = busy && frame != -1;
+			if (making || guid != current && (held != null || busy)) Release();
 
 			if (!wanted || current == Guid.Empty || held != null || busy || Time.unscaledTime < retryAt) return;
 			XRAnchorSubsystem sharing = Sharing;
 			if (sharing != null && Online()) Load(sharing, current);
 		}
 
-		/// <summary>The anchor where the runtime tracks it now, and where the authority says it stands.</summary>
+		/// <summary>The anchor where the runtime tracks it now, and where its maker says it stands.</summary>
 		public bool TryGetTracked(out Pose live, out Pose canon)
 		{
 			live = canon = default;
@@ -122,6 +128,19 @@ namespace Anaglyph.XR.SharedSpaces
 		{
 			Release();
 			if (SyncBus.IsAuthority && published.Value.guid != Guid.Empty) published.Value = default;
+		}
+
+		// the maker lets go of its anchor and takes it back from everyone
+		private void Withdraw()
+		{
+			Release();
+			if (published.Value.guid != Guid.Empty) Publish(default);
+		}
+
+		private void Publish(Published value)
+		{
+			published.Request(value);
+			publishedBy = SyncBus.IsAuthority ? 0 : Time.unscaledTime + PublishSeconds;
 		}
 
 		private void Release()
@@ -161,7 +180,7 @@ namespace Anaglyph.XR.SharedSpaces
 
 				SerializableGuid id = minted.trackableId;
 				XRResultStatus shared = await MetaAnchorGroups.ShareAsync(manager, minted, id);
-				if (mine != request || minted == null || !SyncBus.Active || !SyncBus.IsAuthority) return;
+				if (mine != request || minted == null || !SyncBus.Active) return;
 				if (shared.IsError())
 				{
 					Failed($"could not be shared ({Describe(shared)})");
@@ -172,7 +191,7 @@ namespace Anaglyph.XR.SharedSpaces
 				minted = null;
 				guid = id.guid;
 				lastFailure = null;
-				published.Value = new Published { guid = guid, canon = canonOf(PoseOf(held)) };
+				Publish(new Published { guid = guid, canon = canonOf(PoseOf(held)) });
 				outcome("Session anchor: shared");
 			}
 			catch (Exception e)

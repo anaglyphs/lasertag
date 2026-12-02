@@ -72,8 +72,8 @@ namespace Anaglyph.LaserTag.Maps
 		public bool UsingTwoTagMode => colocation.UsingTwoTagMode;
 		public float TagSizeCm => space?.alignment.tagSizeCm ?? Space.DefaultTagSizeCm;
 
-		/// <summary>Scans may be integrated and shared: localized, and in two-tag mode the pair is chosen.</summary>
-		public bool CanIntegrateEnvironment => ColocationManager.IsLocalized && (!colocation.UsingTwoTagMode || space.alignment.HasPair);
+		/// <summary>Scans may be integrated and shared: in the shared frame, and in two-tag mode the pair is chosen.</summary>
+		public bool CanIntegrateEnvironment => space != null && ColocationManager.HoldsSharedFrame && (!colocation.UsingTwoTagMode || space.alignment.HasPair);
 
 		private bool RoundInProgress => MatchReferee.State is MatchState.Playing or MatchState.Countdown;
 		private static string L(string key) => MenuCopy.Get("Map", key);
