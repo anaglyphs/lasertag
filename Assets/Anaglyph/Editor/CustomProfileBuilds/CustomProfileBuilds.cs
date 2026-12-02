@@ -1,30 +1,37 @@
+#if UNITY_EDITOR
 using System.Collections.Generic;
 using UnityEditor;
 using UnityEditor.Build.Profile;
 using UnityEditor.Build.Reporting;
 
-namespace Anaglyph.LaserTag.Editor
+namespace Anaglyph.Editor
 {
 	/// <summary>
-	/// Sends the Build and Build And Run buttons to a build profile's own build method when it registered one,
-	/// and to Unity's default build otherwise.
+	/// Build profiles with their own build code. The Build and Build And Run buttons and
+	/// <see cref="ProfileBuild"/> build a registered profile through its method, and any other profile as Unity does.
 	/// </summary>
 	[InitializeOnLoad]
-	public static class ProfileBuildButton
+	public static class CustomProfileBuilds
 	{
 		/// <summary>Builds to the given path with the given options; null when it couldn't start.</summary>
 		public delegate BuildReport ProfileBuildMethod(string outputPath, BuildOptions options);
 
 		private static readonly Dictionary<string, ProfileBuildMethod> buildMethodsByProfileName = new();
 
-		static ProfileBuildButton() => BuildPlayerWindow.RegisterBuildPlayerHandler(Build);
+		static CustomProfileBuilds() => BuildPlayerWindow.RegisterBuildPlayerHandler(BuildFromButton);
 
 		public static void Register(string profileName, ProfileBuildMethod build) => buildMethodsByProfileName[profileName] = build;
 
-		private static void Build(BuildPlayerOptions options)
+		public static bool TryGetBuildMethod(BuildProfile profile, out ProfileBuildMethod build)
+		{
+			build = null;
+			return profile != null && buildMethodsByProfileName.TryGetValue(profile.name, out build);
+		}
+
+		private static void BuildFromButton(BuildPlayerOptions options)
 		{
 			BuildProfile active = BuildProfile.GetActiveBuildProfile();
-			if (active == null || !buildMethodsByProfileName.TryGetValue(active.name, out ProfileBuildMethod build))
+			if (!TryGetBuildMethod(active, out ProfileBuildMethod build))
 			{
 				BuildPlayerWindow.DefaultBuildMethods.BuildPlayer(options);
 				return;
@@ -37,3 +44,4 @@ namespace Anaglyph.LaserTag.Editor
 		}
 	}
 }
+#endif

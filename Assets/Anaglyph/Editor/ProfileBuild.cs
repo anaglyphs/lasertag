@@ -13,6 +13,7 @@ namespace Anaglyph.Editor
 	/// <c>-executeMethod Anaglyph.Editor.ProfileBuild.BuildFromCommandLine -buildProfilePath &lt;asset&gt; -buildOutputPath &lt;path&gt;
 	/// [-buildNumber N] [-developmentBuild]</c>.
 	/// Android signs with the keystore passwords in RELEASE_KEYSTORE_PASS and RELEASE_KEYALIAS_PASS.
+	/// A profile registered in <see cref="CustomProfileBuilds"/> builds through its own method.
 	/// </summary>
 	public static class ProfileBuild
 	{
@@ -73,11 +74,14 @@ namespace Anaglyph.Editor
 			AssetDatabase.SaveAssets();
 
 			Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(outputPath))!);
+			BuildOptions options = development ? BuildOptions.Development : BuildOptions.None;
+			if (CustomProfileBuilds.TryGetBuildMethod(profile, out CustomProfileBuilds.ProfileBuildMethod customBuild))
+				return customBuild(outputPath, options);
 			return BuildPipeline.BuildPlayer(new BuildPlayerWithProfileOptions
 			{
 				buildProfile = profile,
 				locationPathName = outputPath,
-				options = development ? BuildOptions.Development : BuildOptions.None,
+				options = options,
 			});
 		}
 

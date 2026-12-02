@@ -9,6 +9,7 @@
   <Project Path="Meshia.MeshSimplification.Runtime.csproj" />
   <Project Path="Anaglyph.csproj" />
   <Project Path="AprilTag.Runtime.csproj" />
+  <Project Path="Anaglyph.CustomProfileBuilds.Editor.csproj" />
   <Project Path="Anaglyph.LaserTag.MapTests.csproj" />
   <Project Path="Assembly-CSharp-Editor.csproj" />
   <Project Path="Anaglyph.LaserTag.PhoneBuild.Editor.csproj" />
@@ -27,7 +28,6 @@
   <Project Path="Anaglyph.Permissions.csproj" />
   <Project Path="Anaglyph.XR.Input.csproj" />
   <Project Path="Anaglyph.GPU.csproj" />
-  <Project Path="Anaglyph.LaserTag.ProfileBuildButton.Editor.csproj" />
   <Project Path="Anaglyph.LaserTag.MenuRuntimeTests.csproj" />
   <Project Path="Meshia.MeshSimplification.Editor.csproj" />
   <Project Path="Assembly-CSharp.csproj" />

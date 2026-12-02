@@ -3,7 +3,8 @@
     "rootNamespace": "",
     "references": [
         "Unity.XR.OpenXR",
-        "Anaglyph.LaserTag.ProfileBuildButton.Editor"
+        "Anaglyph.CustomProfileBuilds.Editor",
+        "Unity.XR.OpenXR.Editor"
     ],
     "includePlatforms": [
         "Editor"

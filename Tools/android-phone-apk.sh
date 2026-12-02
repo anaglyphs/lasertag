@@ -30,9 +30,7 @@ if [ -f "$apk" ] && [ "$(cat "$built_tree_stamp" 2>/dev/null || true)" = "$tree"
 else
 	rm -f "$apk" "$built_tree_stamp"
 	echo "android-phone-apk: Unity build (log: $log_dir/unity.log)"
-	# the phone profile builds only through PhoneBuild, which swaps Quest's XR loader and manifest for ARCore's
-	build_method=Anaglyph.LaserTag.Editor.PhoneBuild.BuildFromCommandLine \
-		run_profile_build "$dir" Android "$profile" "$apk_output" "$log_dir/unity.log" \
+	run_profile_build "$dir" Android "$profile" "$apk_output" "$log_dir/unity.log" \
 		|| fail "Unity build failed; see $log_dir/unity.log"
 	[ -f "$apk" ] || fail "Unity reported success but wrote no APK at $apk; see $log_dir/unity.log"
 	echo "$tree" > "$built_tree_stamp"

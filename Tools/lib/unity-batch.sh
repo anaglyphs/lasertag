@@ -44,7 +44,6 @@ working_tree_snapshot() {
 }
 
 # run_profile_build <dir> <unity build target> <profile asset> <output path> <log> [ProfileBuild args...]
-# A profile with its own build code sets build_method for the call (same arguments and exit codes as ProfileBuild).
 run_profile_build() {
 	local dir="$1" build_target="$2" profile="$3" output="$4" log="$5"
 	shift 5
@@ -53,7 +52,7 @@ run_profile_build() {
 		unity_exit=0
 		# -activeBuildProfile compiles with the profile's defines at launch, so switching profiles needs no relaunch
 		"$unity_app/Contents/MacOS/Unity" -batchmode -projectPath "$dir" -buildTarget "$build_target" \
-			-activeBuildProfile "$profile" -executeMethod "${build_method:-Anaglyph.Editor.ProfileBuild.BuildFromCommandLine}" \
+			-activeBuildProfile "$profile" -executeMethod Anaglyph.Editor.ProfileBuild.BuildFromCommandLine \
 			-buildProfilePath "$profile" -buildOutputPath "$output" "$@" -logFile "$log" || unity_exit=$?
 		[ "$unity_exit" -eq 0 ] || [ "$attempt" -eq 3 ] && break
 		# 2: the build method found the profile inactive at launch and activated it; it needs a relaunch to compile with its defines

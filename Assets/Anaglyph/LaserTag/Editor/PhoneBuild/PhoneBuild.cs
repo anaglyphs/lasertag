@@ -10,6 +10,7 @@ using UnityEngine;
 using UnityEngine.Rendering.Universal;
 using UnityEngine.XR.ARFoundation;
 using UnityEngine.XR.Management;
+using Anaglyph.Editor;
 
 namespace Anaglyph.LaserTag.Editor
 {
@@ -25,48 +26,16 @@ namespace Anaglyph.LaserTag.Editor
 		private const string RendererPath = "Assets/Anaglyph/LaserTag/URP Renderer Data.asset";
 		private const string ARCoreLoader = "UnityEngine.XR.ARCore.ARCoreLoader";
 		private const string OpenXRLoader = "UnityEngine.XR.OpenXR.OpenXRLoader";
-		private const string OutputPath = "Builds/Phone/Lasertag Phone.apk";
 		private const string ManifestPath = "Assets/Plugins/Android/AndroidManifest.xml";
 		/// <summary>The phone's own manifest: no headset requirements, turning with the phone. Stands in for the Quest one while the phone builds.</summary>
 		public const string PhoneManifestPath = "Assets/Settings/Build Profiles/Android Phone/AndroidManifest.xml";
-
-		/// <summary>Exit code asking for a relaunch: the profile was just activated, so its defines aren't compiled in yet.</summary>
-		public const int ProfileActivatedExitCode = 2;
 
 		/// <summary>A phone build is under way, with its loader and manifest in place.</summary>
 		public static bool InProgress { get; private set; }
 
 		[InitializeOnLoadMethod]
 		private static void RegisterBuildButton() =>
-			ProfileBuildButton.Register("Android Phone", (outputPath, options) => Build(outputPath, options));
-
-		/// <summary>
-		/// For <c>-executeMethod</c> in batch mode, with optional <c>-buildOutputPath &lt;apk&gt;</c> and <c>-developmentBuild</c>.
-		/// Exits 0 when the APK was built, or <see cref="ProfileActivatedExitCode"/> when it activated the profile and needs a relaunch.
-		/// </summary>
-		public static void BuildFromCommandLine()
-		{
-			if (BuildProfile.GetActiveBuildProfile() != EnsureProfile())
-			{
-				BuildProfile.SetActiveBuildProfile(EnsureProfile());
-				AssetDatabase.SaveAssets();
-				Debug.Log($"[{nameof(PhoneBuild)}] activated {ProfilePath}; relaunch to build with its defines");
-				EditorApplication.Exit(ProfileActivatedExitCode);
-				return;
-			}
-
-			string[] args = Environment.GetCommandLineArgs();
-			int outputIndex = Array.IndexOf(args, "-buildOutputPath");
-			string outputPath = outputIndex >= 0 && outputIndex + 1 < args.Length ? args[outputIndex + 1] : OutputPath;
-			BuildOptions options = Array.IndexOf(args, "-developmentBuild") >= 0 ? BuildOptions.Development : BuildOptions.None;
-			BuildReport report = Build(outputPath, options);
-			Debug.Log($"[{nameof(PhoneBuild)}] {Describe(report)}");
-			EditorApplication.Exit(report != null && report.summary.result == BuildResult.Succeeded ? 0 : 1);
-		}
-
-		private static string Describe(BuildReport report) => report == null
-			? "not built: see the console"
-			: $"{report.summary.result}, {report.summary.totalErrors} errors, {report.summary.totalSize / 1e6:F0} MB at {report.summary.outputPath}";
+			CustomProfileBuilds.Register("Android Phone", (outputPath, options) => Build(outputPath, options));
 
 		public static BuildReport Build(string outputPath, BuildOptions options)
 		{

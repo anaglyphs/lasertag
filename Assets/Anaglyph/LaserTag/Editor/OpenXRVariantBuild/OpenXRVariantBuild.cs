@@ -9,6 +9,8 @@ using UnityEditor.Build.Reporting;
 using UnityEngine;
 using UnityEngine.XR.OpenXR;
 using UnityEngine.XR.OpenXR.Features;
+using UnityEditor.XR.OpenXR.Features;
+using Anaglyph.Editor;
 
 namespace Anaglyph.LaserTag.Editor
 {
@@ -19,9 +21,6 @@ namespace Anaglyph.LaserTag.Editor
 	/// </summary>
 	public static class OpenXRVariantBuild
 	{
-		/// <summary>Exit code asking for a relaunch: the profile was just activated, so its defines aren't compiled in yet.</summary>
-		public const int ProfileActivatedExitCode = 2;
-
 		private const string ManifestPath = "Assets/Plugins/Android/AndroidManifest.xml";
 		private const string TemplateProfilePath = "Assets/Settings/Build Profiles/Meta Quest.asset";
 
@@ -46,7 +45,6 @@ namespace Anaglyph.LaserTag.Editor
 			public string ProfilePath;
 			public string AndroidAppId;
 			public string ManifestPath;
-			public string DefaultOutputPath;
 			/// <summary>Full type names of the OpenXR features this headset needs on.</summary>
 			public string[] EnabledFeatures;
 			/// <summary>Turns off a feature Quest has on, beyond Meta's own.</summary>
@@ -59,38 +57,9 @@ namespace Anaglyph.LaserTag.Editor
 			MetaOnlyAssemblies.Contains(feature.GetType().Assembly.GetName().Name) ||
 			MetaOnlyFeatures.Contains(feature.GetType().FullName);
 
-		public static string Describe(BuildReport report) => report == null
-			? "not built: see the console"
-			: $"{report.summary.result}, {report.summary.totalErrors} errors, {report.summary.totalSize / 1e6:F0} MB at {report.summary.outputPath}";
-
-		/// <summary>Makes the Build and Build And Run buttons build this headset's profile through <see cref="Build"/>.</summary>
+		/// <summary>Makes the Build buttons and ProfileBuild build this headset's profile through <see cref="Build"/>.</summary>
 		public static void RegisterBuildButton(Variant variant) =>
-			ProfileBuildButton.Register(variant.ProfileName, (outputPath, options) => Build(variant, outputPath, options));
-
-		/// <summary>
-		/// For <c>-executeMethod</c> in batch mode, with optional <c>-buildOutputPath &lt;apk&gt;</c> and <c>-developmentBuild</c>.
-		/// Exits 0 when the APK was built, or <see cref="ProfileActivatedExitCode"/> when it activated the profile and needs a relaunch.
-		/// </summary>
-		public static void BuildFromCommandLine(Variant variant)
-		{
-			BuildProfile profile = EnsureProfile(variant);
-			if (BuildProfile.GetActiveBuildProfile() != profile)
-			{
-				BuildProfile.SetActiveBuildProfile(profile);
-				AssetDatabase.SaveAssets();
-				Debug.Log($"[{nameof(OpenXRVariantBuild)}] activated {variant.ProfilePath}; relaunch to build with its defines");
-				EditorApplication.Exit(ProfileActivatedExitCode);
-				return;
-			}
-
-			string[] args = Environment.GetCommandLineArgs();
-			int outputIndex = Array.IndexOf(args, "-buildOutputPath");
-			string outputPath = outputIndex >= 0 && outputIndex + 1 < args.Length ? args[outputIndex + 1] : variant.DefaultOutputPath;
-			BuildOptions options = Array.IndexOf(args, "-developmentBuild") >= 0 ? BuildOptions.Development : BuildOptions.None;
-			BuildReport report = Build(variant, outputPath, options);
-			Debug.Log($"[{nameof(OpenXRVariantBuild)}] {Describe(report)}");
-			EditorApplication.Exit(report != null && report.summary.result == BuildResult.Succeeded ? 0 : 1);
-		}
+			CustomProfileBuilds.Register(variant.ProfileName, (outputPath, options) => Build(variant, outputPath, options));
 
 		public static BuildReport Build(Variant variant, string outputPath, BuildOptions options)
 		{
@@ -111,6 +80,8 @@ namespace Anaglyph.LaserTag.Editor
 			}
 
 			Dictionary<OpenXRFeature, bool> questFeatureStates = features.ToDictionary(feature => feature, feature => feature.enabled);
+			List<OpenXRFeatureSetManager.FeatureSet> featureSets = OpenXRFeatureSetManager.FeatureSetsForBuildTarget(BuildTargetGroup.Android);
+			Dictionary<OpenXRFeatureSetManager.FeatureSet, bool> questFeatureSetStates = featureSets.ToDictionary(set => set, set => set.isEnabled);
 			byte[] questManifest = File.ReadAllBytes(ManifestPath);
 			try
 			{
@@ -118,10 +89,18 @@ namespace Anaglyph.LaserTag.Editor
 				AssetDatabase.ImportAsset(ManifestPath);
 				ProfileInProgress = variant.ProfileName;
 
+				// an enabled feature group silently keeps its required features from being turned off
+				SetFeatureGroupsEnabled(featureSets, _ => false);
 				foreach (OpenXRFeature feature in features)
 				{
 					if (IsMetaOnly(feature) || variant.AlsoDisable(feature)) feature.enabled = false;
 					if (variant.EnabledFeatures.Contains(feature.GetType().FullName)) feature.enabled = true;
+				}
+				string[] stillMetaEnabled = features.Where(feature => feature.enabled && IsMetaOnly(feature)).Select(feature => feature.GetType().Name).ToArray();
+				if (stillMetaEnabled.Length > 0)
+				{
+					Debug.LogError($"[{nameof(OpenXRVariantBuild)}] couldn't turn off Meta's OpenXR features ({string.Join(", ", stillMetaEnabled)})");
+					return null;
 				}
 				variant.Prepare(features);
 				SetMetaOpenXRLoaderIncluded(false);
@@ -141,11 +120,18 @@ namespace Anaglyph.LaserTag.Editor
 				SetMetaOpenXRLoaderIncluded(true);
 				File.WriteAllBytes(ManifestPath, questManifest);
 				AssetDatabase.ImportAsset(ManifestPath);
+				SetFeatureGroupsEnabled(featureSets, set => questFeatureSetStates[set]);
 				foreach ((OpenXRFeature feature, bool enabled) in questFeatureStates)
 					if (feature != null) feature.enabled = enabled;
 				EditorUtility.SetDirty(openXR);
 				AssetDatabase.SaveAssets();
 			}
+		}
+
+		private static void SetFeatureGroupsEnabled(List<OpenXRFeatureSetManager.FeatureSet> featureSets, Func<OpenXRFeatureSetManager.FeatureSet, bool> enabled)
+		{
+			foreach (OpenXRFeatureSetManager.FeatureSet set in featureSets) set.isEnabled = enabled(set);
+			OpenXRFeatureSetManager.SetFeaturesFromEnabledFeatureSets(BuildTargetGroup.Android);
 		}
 
 		// OVRPlugin.aar carries its own OpenXR loader, which collides with other headsets'; Meta's build step

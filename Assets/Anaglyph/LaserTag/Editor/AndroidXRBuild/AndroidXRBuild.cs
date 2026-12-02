@@ -16,7 +16,6 @@ namespace Anaglyph.LaserTag.Editor
 			ProfilePath = ProfilePath,
 			AndroidAppId = "com.trev3d.lasertagandroidxr",
 			ManifestPath = "Assets/Settings/Build Profiles/Android XR/AndroidManifest.xml",
-			DefaultOutputPath = "Builds/AndroidXR/Lasertag Android XR.apk",
 			EnabledFeatures = new[]
 			{
 				"UnityEngine.XR.OpenXR.Features.Android.AndroidXRSupportFeature",
@@ -30,9 +29,6 @@ namespace Anaglyph.LaserTag.Editor
 
 		[InitializeOnLoadMethod]
 		private static void RegisterBuildButton() => OpenXRVariantBuild.RegisterBuildButton(Variant);
-
-		/// <inheritdoc cref="OpenXRVariantBuild.BuildFromCommandLine"/>
-		public static void BuildFromCommandLine() => OpenXRVariantBuild.BuildFromCommandLine(Variant);
 
 		private class Guard : IPreprocessBuildWithReport
 		{

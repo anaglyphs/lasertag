@@ -6,7 +6,7 @@
         "Unity.XR.Management.Editor",
         "Unity.XR.ARFoundation",
         "Unity.RenderPipelines.Universal.Runtime",
-        "Anaglyph.LaserTag.ProfileBuildButton.Editor"
+        "Anaglyph.CustomProfileBuilds.Editor"
     ],
     "includePlatforms": [
         "Editor"

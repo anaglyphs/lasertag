@@ -16,7 +16,6 @@ namespace Anaglyph.LaserTag.Editor
 			ProfilePath = ProfilePath,
 			AndroidAppId = "com.trev3d.lasertagspaces",
 			ManifestPath = "Assets/Settings/Build Profiles/Snapdragon Spaces/AndroidManifest.xml",
-			DefaultOutputPath = "Builds/Spaces/Lasertag Spaces.apk",
 			EnabledFeatures = new[]
 			{
 				"Qualcomm.Snapdragon.Spaces.BaseRuntimeFeature",
@@ -52,9 +51,6 @@ namespace Anaglyph.LaserTag.Editor
 
 		[InitializeOnLoadMethod]
 		private static void RegisterBuildButton() => OpenXRVariantBuild.RegisterBuildButton(Variant);
-
-		/// <inheritdoc cref="OpenXRVariantBuild.BuildFromCommandLine"/>
-		public static void BuildFromCommandLine() => OpenXRVariantBuild.BuildFromCommandLine(Variant);
 
 		private class Guard : IPreprocessBuildWithReport
 		{
