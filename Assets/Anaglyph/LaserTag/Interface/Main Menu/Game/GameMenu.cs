@@ -293,9 +293,9 @@ namespace Anaglyph.LaserTag.Interface
 			bool gamePanelIsThePalette = placingForMatch && menu != null && menu.IsVisible;
 			// the game panel stays the palette while the menu is closed
 			MapEditor.MapEditor.SetHandPaletteHidden(placingForMatch && menu != null);
-			// in the room it goes to the off hand if there is one, and stays there through lost tracking
+			// in the room it goes to the off hand when both hands track, since the other one places, and stays there through lost tracking
 			menu?.SetGamePanelOnHand(gamePanelIsThePalette &&
-				(menu.OnScreen || menu.GamePanelOnHand || MainMenuController.OffHandIsTracked));
+				(menu.OnScreen || menu.GamePanelOnHand || MainMenuController.BothHandsAreTracked));
 			// the tools wait for the panel to land on the hand
 			bool toolsReadyForMatch = placingForMatch && (menu == null || !menu.GamePanelIsJumpingToHand);
 			SetEditorActive(editingFromMaps || toolsReadyForMatch);

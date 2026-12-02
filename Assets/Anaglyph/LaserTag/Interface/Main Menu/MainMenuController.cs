@@ -116,7 +116,8 @@ namespace Anaglyph.LaserTag.Interface
 		public event Action MenuRequestedWhileGamePanelOnHand = delegate { };
 
 		private static HandInput OffHand => HandInput.Get(Dominance.Hand == Handedness.Left ? Handedness.Right : Handedness.Left);
-		public static bool OffHandIsTracked => OffHand is var hand && hand != null && hand.IsTracking;
+		public static bool BothHandsAreTracked => IsTracked(Handedness.Left) && IsTracked(Handedness.Right);
+		private static bool IsTracked(Handedness handedness) => HandInput.Get(handedness) is var hand && hand != null && hand.IsTracking;
 
 		/// <summary>Coming back, the menu is placed in front of the player again.</summary>
 		public void SetGamePanelOnHand(bool onHand)
