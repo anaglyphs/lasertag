@@ -255,7 +255,7 @@ MonoBehaviour:
     neighborDistance: 5
     trackMinCosine: 0.82
   inferenceSettings:
-    extractorBackend: 256
+    extractorBackend: 512
     matcherBackend: 256
     framesPerRun: 6
     urgentFramesPerRun: 2
@@ -298,7 +298,6 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Anaglyph.Lasertag::Anaglyph.LaserTag.VisualColocation
   queriesEnabled: 1
-  depthRayCast: {fileID: 7200000, guid: 3e75a133dd1b34d65a14e6d7645f3976, type: 3}
   queryInterval: 1
   searchQueryInterval: 0.2
   searchViews: 5
@@ -307,6 +306,24 @@ MonoBehaviour:
   joinFrameWindow: 6
   refineSigmaShare: 0.7
   shareSessionAnchor: 1
+  depthRayCast: {fileID: 7200000, guid: 3e75a133dd1b34d65a14e6d7645f3976, type: 3}
+  depthRangeSettings:
+    stereoHeadset:
+      floorMeters: 0.01
+      perMeter: 0
+      perMeterSquared: 0.012
+      maxMeters: 5
+    lidar:
+      floorMeters: 0.01
+      perMeter: 0.01
+      perMeterSquared: 0.003
+      maxMeters: 7
+    motionDepth:
+      floorMeters: 0.02
+      perMeter: 0.02
+      perMeterSquared: 0.01
+      maxMeters: 5
+    minMeters: 0.2
   gateSettings:
     alignment:
       minInliers: 30
@@ -364,6 +381,23 @@ MonoBehaviour:
     looseAgreeSeconds: 3
     looseAgreeDegrees: 5
     looseAgreeMeters: 0.5
+    steady:
+      minInliers: 30
+      maxNormalizedRms: 2
+      maxYawSigmaDegrees: 1.5
+      minRangedInliers: 15
+      maxTranslationSigma: 0.2
+      translationSigmaPerMeter: 0
+      maxRmsPixels: 15
+      rangedInliersTrustedPastMaxRmsPixels: 0
+      confidentYawSigmaDegrees: 0
+      confidentTranslationSigma: 0
+      confidentInliers: 0
+      confidentInlierShare: 0
+    steadyResultsToAgree: 3
+    steadyAgreeSeconds: 3
+    steadyAgreeDegrees: 2
+    steadyAgreeMeters: 0.15
     acceptConfidentSingleFrames: 1
     agreeTranslation: 0.05
     agreeYawDegrees: 1
@@ -385,6 +419,7 @@ MonoBehaviour:
     confirmedCheckSeconds: 10
   unfamiliarPlaceSettings:
     seconds: 4
+    secondsForAGuess: 2
     secondsAfterTheMapWasFound: 30
     minViews: 4
     minFeatures: 100
@@ -468,7 +503,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Anaglyph.XR.VisualLocalization::Anaglyph.XR.VisualLocalization.SkyView
   model: {fileID: 5022602860645237092, guid: d7cc93ec471364508b614130973e31af, type: 3}
-  backend: 256
+  backend: 512
   framesPerLook: 8
   secondsBetweenLooks: 1
   degreesTurnedForNewLook: 20
@@ -492,5 +527,10 @@ MonoBehaviour:
   dotTexture: {fileID: 2800000, guid: ebfd30a4609294d1f9f4d5ba35a5da98, type: 3}
   depthRayCast: {fileID: 7200000, guid: 3e75a133dd1b34d65a14e6d7645f3976, type: 3}
   maxDots: 256
+  seenDotSlots: 64
+  seenDotsPerView: 12
+  recognizedColor: {r: 0.3, g: 1, b: 0.45, a: 1}
+  seenColor: {r: 1, g: 1, b: 1, a: 0.85}
   dotSeconds: 4
   fadeInSeconds: 0.15
+  fadeOutOnAlignedSeconds: 0.5

@@ -96,6 +96,32 @@ namespace Anaglyph.LaserTag.Tests
 		}
 
 		[Test]
+		public void ASpaceKnownAtTheConnectedAccessPointComesBeforeAnyThatIsNot()
+		{
+			Space named = Space.Create("APARTMENT");
+			Map arranged = Map.Create("Map 1");
+			arranged.objects.Add(new MapObjectRecord { prefabId = "base", pose = Pose.identity });
+			named.maps.Add(arranged);
+			Space generated = Space.Create("Space 12");
+			Assert.That(generated.NoteAccessPoint("aa:bb:cc:dd:ee:ff"), Is.True);
+			Assert.That(generated.NoteAccessPoint("aa:bb:cc:dd:ee:ff"), Is.False);
+
+			Assert.That(generated.PriorityAt("aa:bb:cc:dd:ee:ff"), Is.GreaterThan(named.PriorityAt("aa:bb:cc:dd:ee:ff")));
+			Assert.That(generated.PriorityAt("11:22:33:44:55:66"), Is.EqualTo(generated.Priority));
+			Assert.That(generated.PriorityAt(null), Is.EqualTo(generated.Priority));
+		}
+
+		[Test]
+		public void OnlyTheLatestAccessPointsAreKept()
+		{
+			Space space = Space.Create("APARTMENT");
+			for (int i = 0; i <= Space.MaxAccessPoints; i++) space.NoteAccessPoint($"aa:bb:cc:dd:ee:{i:x2}");
+			Assert.That(space.accessPoints.Count, Is.EqualTo(Space.MaxAccessPoints));
+			Assert.That(space.accessPoints.Contains("aa:bb:cc:dd:ee:00"), Is.False);
+			Assert.That(space.accessPoints[^1], Is.EqualTo($"aa:bb:cc:dd:ee:{Space.MaxAccessPoints:x2}"));
+		}
+
+		[Test]
 		public void OldKeyframesLeaveTheWindow()
 		{
 			RecognitionVotes votes = new(2);

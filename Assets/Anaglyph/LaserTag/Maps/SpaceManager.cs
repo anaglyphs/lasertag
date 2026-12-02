@@ -4,6 +4,7 @@ using System.Threading;
 using Anaglyph.LaserTag.MapEditor;
 using Unity.Netcode;
 using Anaglyph.LaserTag.Matches;
+using Anaglyph.Netcode;
 using Anaglyph.Netcode.SyncVariables;
 using Anaglyph.XR;
 using Anaglyph.XR.SharedSpaces.SharedAnchors;
@@ -236,8 +237,9 @@ namespace Anaglyph.LaserTag.Maps
 			if (space != null) space.lastUsed = DateTime.UtcNow.Ticks;
 			SetMap(nextMap);
 			colocationManager.InvalidateAlignment();
-			Alignment.Apply(space, preserve: false);
+			// before colocation starts again: what was built in the old frame must not be there to relocalize against
 			FrameChanged.Invoke();
+			Alignment.Apply(space, preserve: false);
 			if (space != null && colocationManager.VisualProvider)
 				colocationManager.VisualProvider.Note($"Space: showing {space.name} ({space.id.Substring(0, 8)}){(store.HasVisualMap(space.id) ? ", has a saved map" : ", no saved map")}");
 			if (space != null) visualMaps.LoadAndRelocalize(space, shown.Token, OnRelocalizationFailed, loaded => loaded.id == provisionalSpaceId);
@@ -393,6 +395,7 @@ namespace Anaglyph.LaserTag.Maps
 			{
 				Space kept = JsonUtility.FromJson<Space>(json);
 				kept.lastUsed = DateTime.UtcNow.Ticks;
+				kept.NoteAccessPoint(ConnectedAccessPoint.Id);
 				if (!store.Save(kept)) return;
 				keptSessionSpaceJson = json;
 				Space replaced = localSpaceIsUnconfirmedGuess ? null : localSpace;
@@ -423,8 +426,9 @@ namespace Anaglyph.LaserTag.Maps
 			map = nextMap;
 			Objects.RemoveLocalObjects();
 			colocationManager.InvalidateAlignment();
-			Alignment.Apply(space, preserve: false);
+			// before colocation starts again: what was built in the old frame must not be there to relocalize against
 			FrameChanged.Invoke();
+			Alignment.Apply(space, preserve: false);
 			SpaceChanged.Invoke();
 			MapChanged.Invoke();
 		}
@@ -441,8 +445,9 @@ namespace Anaglyph.LaserTag.Maps
 			visualMaps.Invalidate();
 			store.DeleteVisualMap(space.id);
 			colocationManager.InvalidateAlignment();
-			Alignment.Apply(space, preserve: false);
+			// before colocation starts again: what was built in the old frame must not be there to relocalize against
 			FrameChanged.Invoke();
+			Alignment.Apply(space, preserve: false);
 		}
 
 		// ------- saving ----------------------------------------------
@@ -479,6 +484,7 @@ namespace Anaglyph.LaserTag.Maps
 		{
 			dirty = false;
 			if (space == null || showingSessionSpace) return true;
+			if (ColocationManager.IsLocalized) space.NoteAccessPoint(ConnectedAccessPoint.Id);
 			ListShownSpaceWhileSaved();
 			if (!store.Save(space))
 			{
@@ -511,7 +517,7 @@ namespace Anaglyph.LaserTag.Maps
 			while (true)
 			{
 				await Awaitable.WaitForSecondsAsync(10f, token);
-				if (space != null && !showingSessionSpace && store.Keeps(space) && ColocationManager.IsLocalized) visualMaps.Save(space, false, false);
+				if (space != null && !showingSessionSpace && store.Keeps(space) && ColocationManager.HoldsSharedFrame) visualMaps.Save(space, false, false);
 				KeepSessionSpace(forceVisualSave: false);
 			}
 		}
@@ -841,15 +847,44 @@ namespace Anaglyph.LaserTag.Maps
 				return;
 			}
 			showingSessionSpace = false;
-			// the session's space is the host's: nothing of it is this device's to forget. What was
-			// kept of it is localSpace, shown next as this device's own
-			space = null;
-			map = null;
 			Space local = localSpace;
 			localSpace = null;
-			Show(local, local != null ? MostRecentMap(local) : null);
+			if (StandsAlignedInSessionSpace) KeepShowingSessionSpace(local);
+			else
+			{
+				// the session's space is the host's: nothing of it is this device's to forget. What was
+				// kept of it is local, shown next as this device's own
+				space = null;
+				map = null;
+				Show(local, local != null ? MostRecentMap(local) : null);
+			}
 			Save();
 			if (space == null) Startup(lifetime.Token).RunUntilCancelled();
+		}
+
+		private bool StandsAlignedInSessionSpace => space != null && ColocationManager.IsLocalized &&
+			!(colocationManager.VisualProvider && colocationManager.VisualProvider.AlignmentUnconfirmed);
+
+		/// <summary>
+		/// The session's space stays shown as this device's own, in the frame the headset stands
+		/// aligned in: nothing realigns. <paramref name="local"/> is the copy kept of it, or the
+		/// space shown before joining when the session's was not worth a file.
+		/// </summary>
+		private void KeepShowingSessionSpace(Space local)
+		{
+			bool kept = local != null && local.id == space.id && local.frameId == space.frameId;
+			space = kept ? local : JsonUtility.FromJson<Space>(JsonUtility.ToJson(space));
+			space.lastUsed = DateTime.UtcNow.Ticks;
+			shown?.Cancel();
+			shown?.Dispose();
+			shown = new CancellationTokenSource();
+			provisionalSpaceId = null;
+			replaceableSpaceId = null;
+			SetMap(MostRecentMap(space));
+			Alignment.Apply(space, preserve: true);
+			SpaceChanged.Invoke();
+			MapChanged.Invoke();
+			if (local != null && local != space && !spaces.Contains(local)) Forget(local);
 		}
 
 		// ------- startup ---------------------------------------------
@@ -888,6 +923,7 @@ namespace Anaglyph.LaserTag.Maps
 		private async Awaitable ProbeAndLoad(CancellationToken token)
 		{
 			if (Role == SpaceRole.Client || space != null || !SpaceAlignment.TrackingReady) return;
+			ConnectedAccessPoint.RequestAccess();
 			ProbeResult result = await Discovery.ProbeAsync(spaces, token);
 			SpacesChanged.Invoke();
 			if (token.IsCancellationRequested || Role == SpaceRole.Client || space != null) return;

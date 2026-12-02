@@ -395,7 +395,9 @@ namespace Anaglyph.LaserTag.Maps
 			bool guessed = isGuessed != null && isGuessed(space);
 			if (!provider.RelocalizeAgainstMap(guessed))
 			{
-				Debug.Log($"[{nameof(VisualMapPersistence)}] couldn't relocalize against the saved map for space {space.id}: it is not replaced");
+				// a device with no rig is in the space's frame already, as the map is
+				if (!provider.IsAvailable) Verified(space);
+				else Debug.Log($"[{nameof(VisualMapPersistence)}] couldn't relocalize against the saved map for space {space.id}: it is not replaced");
 				return;
 			}
 

@@ -87,7 +87,7 @@ namespace Anaglyph.XR.VisualLocalization
 		/// one frame carries the whole network: on the GPU that keeps the dispatches from
 		/// crowding out rendering, on the CPU the Burst jobs from crowding out the game.
 		/// Spread by frames rather than layers per frame, since the networks differ a lot in
-		/// layer count (XFeat ~50, LighterGlue ~700 mostly tiny ones). 1 or less schedules
+		/// layer count (XFeat ~50, LighterGlue ~460 mostly tiny ones). 1 or less schedules
 		/// everything at once.
 		///
 		/// On the GPU, give <paramref name="commands"/>: left to itself the worker submits a
@@ -128,10 +128,11 @@ namespace Anaglyph.XR.VisualLocalization
 	}
 
 	/// <summary>
-	/// XFeat sparse extraction. The network (see Tools~/export_xfeat.py) runs detection
-	/// and 5×5 NMS on the GPU and returns the dense score map and descriptor field; the
-	/// top-K and descriptor sampling run in a Burst job, since Inference Engine's GPU TopK
-	/// over every pixel cost ~40× the whole network.
+	/// XFeat sparse extraction. The network (see Tools~/export_xfeat.py) is XFeat's plain
+	/// layers, returning the descriptor field, each 8×8 cell's keypoint logits and the
+	/// reliability map. The keypoint map, its 5×5 NMS, the top-K and descriptor sampling run in
+	/// a Burst job: as Inference Engine layers over every pixel they cost a third of the
+	/// network on a Quest's CPU, and its GPU TopK ~40× the whole network.
 	/// </summary>
 	public sealed class XFeatExtractor : IDisposable
 	{
@@ -178,12 +179,14 @@ namespace Anaglyph.XR.VisualLocalization
 				worker.SetInput(0, input);
 				await XFeatModels.ScheduleAsync(worker, commands, layerCount, FramesPerRun);
 
-				// both requested before either is awaited, so they come back together
-				Awaitable<Tensor<float>> scoreReadback = ((Tensor<float>)worker.PeekOutput("score")).ReadbackAndCloneAsync();
+				// all requested before any is awaited, so they come back together
 				Awaitable<Tensor<float>> featsReadback = ((Tensor<float>)worker.PeekOutput("feats")).ReadbackAndCloneAsync();
-				using Tensor<float> score = await scoreReadback;
+				Awaitable<Tensor<float>> logitsReadback = ((Tensor<float>)worker.PeekOutput("logits")).ReadbackAndCloneAsync();
+				Awaitable<Tensor<float>> heatReadback = ((Tensor<float>)worker.PeekOutput("heat")).ReadbackAndCloneAsync();
 				using Tensor<float> feats = await featsReadback;
-				return await SparsifyAsync(score, feats, content);
+				using Tensor<float> logits = await logitsReadback;
+				using Tensor<float> heat = await heatReadback;
+				return await SparsifyAsync(feats, logits, heat, content);
 			}
 			finally
 			{
@@ -192,7 +195,7 @@ namespace Anaglyph.XR.VisualLocalization
 		}
 
 		// the tensors must outlive the job: the caller disposes them after this returns
-		private static async Awaitable<FeatureSet> SparsifyAsync(Tensor<float> score, Tensor<float> feats, float4 content)
+		private static async Awaitable<FeatureSet> SparsifyAsync(Tensor<float> feats, Tensor<float> logits, Tensor<float> heat, float4 content)
 		{
 			const int d = FeatureSet.DescriptorSize;
 			NativeArray<float2> keypoints = new(MaxKeypoints, Allocator.Persistent);
@@ -203,8 +206,9 @@ namespace Anaglyph.XR.VisualLocalization
 			{
 				JobHandle handle = new SparsifyJob
 				{
-					score = score.AsReadOnlyNativeArray(),
 					feats = feats.AsReadOnlyNativeArray(),
+					logits = logits.AsReadOnlyNativeArray(),
+					heat = heat.AsReadOnlyNativeArray(),
 					keypoints = keypoints,
 					scores = scores,
 					descriptors = descriptors,
@@ -241,8 +245,12 @@ namespace Anaglyph.XR.VisualLocalization
 		[BurstCompile]
 		private struct SparsifyJob : IJob
 		{
-			[ReadOnly] public NativeArray<float>.ReadOnly score;
+			/// <summary>Descriptor field, 64 × field: not unit length.</summary>
 			[ReadOnly] public NativeArray<float>.ReadOnly feats;
+			/// <summary>65 × field: a keypoint at each of a cell's 8×8 pixels (channel = row × 8 + column), and none.</summary>
+			[ReadOnly] public NativeArray<float>.ReadOnly logits;
+			/// <summary>Reliability, one per field cell.</summary>
+			[ReadOnly] public NativeArray<float>.ReadOnly heat;
 			public NativeArray<float2> keypoints;
 			public NativeArray<float> scores;
 			public NativeArray<half> descriptors;
@@ -258,34 +266,49 @@ namespace Anaglyph.XR.VisualLocalization
 				public int CompareTo(Peak other) => other.score != score ? other.score.CompareTo(score) : index.CompareTo(other.index);
 			}
 
-			private const int Bins = 4096;
+			private const int Bins = 4096, FieldCells = FieldWidth * FieldHeight, CellPixels = Cell * Cell, NmsRadius = 2;
+			private const float DetectionThreshold = 0.05f;
 
 			public void Execute()
 			{
-				// the strongest MaxKeypoints of a few hundred thousand scores, without sorting them
-				// all (tens of milliseconds on a Quest core, holding up the engine's own jobs): a
-				// histogram finds the score that admits at least that many, and only those are sorted
-				float max = 0;
-				for (int i = 0; i < score.Length; i++)
-					if (Inside(i)) max = math.max(max, score[i]);
-				if (max <= 0)
+				NativeArray<float> keypointMap = new(Width * Height, Allocator.Temp);
+				FillKeypointMap(keypointMap);
+
+				int2 min = math.max(0, (int2)math.ceil(content.xy));
+				int2 max = math.min(new int2(Width, Height), (int2)math.ceil(content.zw));
+				NativeList<Peak> peaks = new(MaxKeypoints * 4, Allocator.Temp);
+				float strongest = 0;
+				for (int y = min.y; y < max.y; y++)
 				{
-					count.Value = 0;
-					return;
+					for (int x = min.x; x < max.x; x++)
+					{
+						float probability = keypointMap[y * Width + x];
+						if (probability <= 0 || !IsLocalMaximum(keypointMap, x, y, probability)) continue;
+						float score = probability * Reliability(x, y);
+						if (score <= 0) continue;
+						peaks.Add(new Peak { score = score, index = y * Width + x });
+						strongest = math.max(strongest, score);
+					}
 				}
 
-				float toBin = Bins / max;
-				NativeArray<int> histogram = new(Bins, Allocator.Temp);
-				for (int i = 0; i < score.Length; i++)
-					if (score[i] > 0 && Inside(i)) histogram[math.min(Bins - 1, (int)(score[i] * toBin))]++;
+				// sorting only what a histogram of the scores admits: a busy frame has many times
+				// MaxKeypoints peaks, and sorting them all holds a worker the engine's own jobs need
+				if (peaks.Length > MaxKeypoints * 2)
+				{
+					float toBin = Bins / strongest;
+					NativeArray<int> histogram = new(Bins, Allocator.Temp);
+					for (int i = 0; i < peaks.Length; i++) histogram[math.min(Bins - 1, (int)(peaks[i].score * toBin))]++;
 
-				int threshold = Bins - 1;
-				for (int admitted = histogram[threshold]; threshold > 0 && admitted < MaxKeypoints; admitted += histogram[--threshold]) { }
+					int threshold = Bins - 1;
+					for (int admitted = histogram[threshold]; threshold > 0 && admitted < MaxKeypoints; admitted += histogram[--threshold]) { }
 
-				NativeList<Peak> peaks = new(MaxKeypoints * 2, Allocator.Temp);
-				for (int i = 0; i < score.Length; i++)
-					if (score[i] > 0 && Inside(i) && math.min(Bins - 1, (int)(score[i] * toBin)) >= threshold)
-						peaks.Add(new Peak { score = score[i], index = i });
+					int kept = 0;
+					for (int i = 0; i < peaks.Length; i++)
+						if (math.min(Bins - 1, (int)(peaks[i].score * toBin)) >= threshold)
+							peaks[kept++] = peaks[i];
+					peaks.Length = kept;
+				}
+
 				peaks.Sort();
 
 				int n = math.min(MaxKeypoints, peaks.Length);
@@ -301,40 +324,103 @@ namespace Anaglyph.XR.VisualLocalization
 				count.Value = n;
 			}
 
-			private bool Inside(int i)
+			// softmax over each cell's 65 logits, its first 64 spread over the cell's pixels;
+			// what is under the detection threshold stays 0
+			private void FillKeypointMap(NativeArray<float> keypointMap)
 			{
-				float x = i % Width, y = i / Width;
-				return x >= content.x && y >= content.y && x < content.z && y < content.w;
+				NativeArray<float> largest = new(FieldCells, Allocator.Temp);
+				NativeArray<float> sum = new(FieldCells, Allocator.Temp);
+				NativeArray<float> exponentials = new(logits.Length, Allocator.Temp, NativeArrayOptions.UninitializedMemory);
+
+				for (int cell = 0; cell < FieldCells; cell++) largest[cell] = logits[cell];
+				for (int channel = 1; channel <= CellPixels; channel++)
+					for (int cell = 0; cell < FieldCells; cell++)
+						largest[cell] = math.max(largest[cell], logits[channel * FieldCells + cell]);
+
+				for (int channel = 0; channel <= CellPixels; channel++)
+				{
+					for (int cell = 0; cell < FieldCells; cell++)
+					{
+						float exponential = math.exp(logits[channel * FieldCells + cell] - largest[cell]);
+						exponentials[channel * FieldCells + cell] = exponential;
+						sum[cell] += exponential;
+					}
+				}
+
+				for (int channel = 0; channel < CellPixels; channel++)
+				{
+					int row = channel / Cell, column = channel % Cell;
+					for (int cell = 0; cell < FieldCells; cell++)
+					{
+						float probability = exponentials[channel * FieldCells + cell] / sum[cell];
+						if (probability <= DetectionThreshold) continue;
+						int y = cell / FieldWidth * Cell + row, x = cell % FieldWidth * Cell + column;
+						keypointMap[y * Width + x] = probability;
+					}
+				}
 			}
 
-			// grid_sample(bilinear, zeros padding, align_corners=False) at XFeat's grid
-			// normalization 2x/(W-1)-1, then unit length
+			private static bool IsLocalMaximum(NativeArray<float> keypointMap, int x, int y, float probability)
+			{
+				int x0 = math.max(0, x - NmsRadius), x1 = math.min(Width - 1, x + NmsRadius);
+				int y0 = math.max(0, y - NmsRadius), y1 = math.min(Height - 1, y + NmsRadius);
+				for (int v = y0; v <= y1; v++)
+					for (int u = x0; u <= x1; u++)
+						if (keypointMap[v * Width + u] > probability) return false;
+				return true;
+			}
+
+			// the reliability map enlarged to the image: interpolate(bilinear, align_corners=False)
+			private float Reliability(int x, int y)
+			{
+				float fx = math.max(0, (x + 0.5f) / Cell - 0.5f), fy = math.max(0, (y + 0.5f) / Cell - 0.5f);
+				int x0 = (int)fx, y0 = (int)fy;
+				int x1 = math.min(x0 + 1, FieldWidth - 1), y1 = math.min(y0 + 1, FieldHeight - 1);
+				float tx = fx - x0, ty = fy - y0;
+				float top = math.lerp(heat[y0 * FieldWidth + x0], heat[y0 * FieldWidth + x1], tx);
+				float bottom = math.lerp(heat[y1 * FieldWidth + x0], heat[y1 * FieldWidth + x1], tx);
+				return math.lerp(top, bottom, ty);
+			}
+
+			// grid_sample(bilinear, zeros padding, align_corners=False) of the field's unit
+			// descriptors, at XFeat's grid normalization 2x/(W-1)-1, then unit length
 			private void SampleDescriptor(float2 pixel, int offset)
 			{
-				const int d = FeatureSet.DescriptorSize, plane = FieldWidth * FieldHeight;
+				const int d = FeatureSet.DescriptorSize;
 				float fx = pixel.x * FieldWidth / (Width - 1) - 0.5f;
 				float fy = pixel.y * FieldHeight / (Height - 1) - 0.5f;
 				int x0 = (int)math.floor(fx), y0 = (int)math.floor(fy);
 				float tx = fx - x0, ty = fy - y0;
 
+				int4 xs = new(x0, x0 + 1, x0, x0 + 1), ys = new(y0, y0, y0 + 1, y0 + 1);
+				float4 weights = new((1 - tx) * (1 - ty), tx * (1 - ty), (1 - tx) * ty, tx * ty);
+				int4 cells = default;
+				float4 scales = default;
+				for (int tap = 0; tap < 4; tap++)
+				{
+					if (xs[tap] < 0 || ys[tap] < 0 || xs[tap] >= FieldWidth || ys[tap] >= FieldHeight) continue;
+					int cell = ys[tap] * FieldWidth + xs[tap];
+					float squared = 0;
+					for (int c = 0; c < d; c++) squared += feats[c * FieldCells + cell] * feats[c * FieldCells + cell];
+					cells[tap] = cell;
+					scales[tap] = weights[tap] / math.max(math.sqrt(squared), 1e-12f);
+				}
+
 				// normalized in floats, stored in halves
 				float sum = 0;
 				for (int c = 0; c < d; c++)
 				{
-					float v = Sample(c * plane, x0, y0, tx, ty);
+					float v = Blend(c * FieldCells, cells, scales);
 					sum += v * v;
 				}
 
 				float inv = sum > 0 ? math.rsqrt(sum) : 0;
-				for (int c = 0; c < d; c++) descriptors[offset + c] = (half)(Sample(c * plane, x0, y0, tx, ty) * inv);
+				for (int c = 0; c < d; c++) descriptors[offset + c] = (half)(Blend(c * FieldCells, cells, scales) * inv);
 			}
 
-			private float Sample(int b, int x0, int y0, float tx, float ty) =>
-				Tap(b, x0, y0) * (1 - tx) * (1 - ty) + Tap(b, x0 + 1, y0) * tx * (1 - ty) +
-				Tap(b, x0, y0 + 1) * (1 - tx) * ty + Tap(b, x0 + 1, y0 + 1) * tx * ty;
-
-			private float Tap(int planeBase, int x, int y) =>
-				x < 0 || y < 0 || x >= FieldWidth || y >= FieldHeight ? 0 : feats[planeBase + y * FieldWidth + x];
+			private float Blend(int channelBase, int4 cells, float4 scales) =>
+				feats[channelBase + cells.x] * scales.x + feats[channelBase + cells.y] * scales.y +
+				feats[channelBase + cells.z] * scales.z + feats[channelBase + cells.w] * scales.w;
 		}
 	}
 

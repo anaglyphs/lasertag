@@ -25,9 +25,9 @@ namespace Anaglyph.XR.VisualLocalization
 			public int framesPerRun = 6;
 			[Tooltip("Frames each XFeat extraction is spread over while the headset is waiting on an alignment (relocalizing, joining): latency matters more then")]
 			public int urgentFramesPerRun = 2;
-			[Tooltip("Frames each LighterGlue match is spread over outside urgent alignments (loop closure). It is ~700 layers and the heaviest network; spreading it thin keeps background queries out of the frame time")]
+			[Tooltip("Frames each LighterGlue match is spread over outside urgent alignments (loop closure). It is ~460 layers and the heaviest network; spreading it thin keeps background queries out of the frame time")]
 			public int matcherFramesPerRun = 30;
-			[Tooltip("Frames each LighterGlue match is spread over while something waits on it (a relocalization, a joiner's query): its ~700 layers in a couple of frames stall them, both in dispatching on this thread and on the GPU")]
+			[Tooltip("Frames each LighterGlue match is spread over while something waits on it (a relocalization, a joiner's query): its ~460 layers in a couple of frames stall them, both in dispatching on this thread and on the GPU")]
 			public int urgentMatcherFramesPerRun = 10;
 			[Tooltip("Keyframes scored per frame when retrieving the views a query might share, each a few million multiply-adds on a worker thread; without a camera to narrow it, a query is scored against the whole map")]
 			public int retrievalCandidatesPerFrame = VisualMap.DefaultCandidatesPerFrame;

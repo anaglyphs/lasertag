@@ -27,11 +27,15 @@ namespace Anaglyph.LaserTag.Maps
 		public List<TagRef> tags = new();
 		public List<AnchorRef> anchors = new();
 		public List<Map> maps = new();
+		/// <summary>Wi-Fi access points this device was connected to while aligned here, in the order it first met them.</summary>
+		public List<string> accessPoints = new();
 
 		/// <summary>References the headset observes. A saved visual map is a file question: see the store.</summary>
 		public bool HasReferences => tags.Count > 0 || anchors.Count > 0;
 		public bool HasTags => tags.Count > 0;
 		public const string GeneratedNamePrefix = "Space ";
+		public const int MaxAccessPoints = 8;
+		private const int PriorityOfBeingAtItsAccessPoint = 4;
 
 		/// <summary>The player named it: not blank, and not a generated "Space N".</summary>
 		public bool HasGivenName => !string.IsNullOrEmpty(name) &&
@@ -48,6 +52,19 @@ namespace Anaglyph.LaserTag.Maps
 
 		/// <summary>How much the player made of it: a name they gave it, objects they placed. Of the spaces that look like a room, the highest is tried first.</summary>
 		public int Priority => (HasGivenName ? 1 : 0) + (HasPlacedObjects ? 1 : 0);
+
+		/// <summary><see cref="Priority"/> for a device connected to <paramref name="accessPoint"/> (null for none): a space known at it comes before any that is not.</summary>
+		public int PriorityAt(string accessPoint) =>
+			Priority + (accessPoint != null && accessPoints.Contains(accessPoint) ? PriorityOfBeingAtItsAccessPoint : 0);
+
+		/// <returns>Whether the list changed.</returns>
+		public bool NoteAccessPoint(string accessPoint)
+		{
+			if (string.IsNullOrEmpty(accessPoint) || accessPoints.Contains(accessPoint)) return false;
+			accessPoints.Add(accessPoint);
+			if (accessPoints.Count > MaxAccessPoints) accessPoints.RemoveAt(0);
+			return true;
+		}
 
 		public Guid Id => Guid.TryParseExact(id, "N", out Guid guid) ? guid : Guid.Empty;
 		public Guid FrameId => Guid.TryParseExact(frameId, "N", out Guid guid) ? guid : Guid.Empty;
@@ -106,6 +123,9 @@ namespace Anaglyph.LaserTag.Maps
 			tags ??= new();
 			anchors ??= new();
 			maps ??= new();
+			accessPoints ??= new();
+			accessPoints.RemoveAll(string.IsNullOrEmpty);
+			if (accessPoints.Count > MaxAccessPoints) accessPoints.RemoveRange(0, accessPoints.Count - MaxAccessPoints);
 
 			HashSet<int> tagIds = new();
 			DropWhere(tags, where, "tag", tag => tag.id < 0 ? "negative id" : !ValidPose(tag.pose) ? "invalid pose"

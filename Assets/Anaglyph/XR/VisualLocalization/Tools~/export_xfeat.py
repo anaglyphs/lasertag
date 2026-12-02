@@ -2,9 +2,12 @@
 Exports XFeat (sparse extractor) and LighterGlue to Sentis-friendly ONNX.
 
   xfeat_dense.onnx     image [1,1,H,W] (0..1 grayscale)
-                       -> score [1,1,H,W] (keypoint score, zero off NMS peaks), feats [1,64,H/8,W/8] (unit)
-                       top-K and descriptor sampling happen on the CPU: Unity Inference
-                       Engine's GPU TopK over H*W took ~200 ms, the dense net ~5 ms
+                       -> feats [1,64,H/8,W/8] (descriptor field, not unit),
+                          logits [1,65,H/8,W/8] (keypoint position within each 8x8 cell, and none),
+                          heat [1,1,H/8,W/8] (reliability)
+                       the network's plain layers only: the keypoint map, its NMS, top-K and
+                       descriptor sampling are XFeatExtractor's Burst job, where they cost a
+                       fraction of what Unity Inference Engine's full-resolution layers do
   lighterglue.onnx     kpts0 [N0,2], desc0 [N0,64], kpts1 [N1,2], desc1 [N1,64] (pixels at H,W)
                        -> matches0 [N0] (index into 1, or -1), mscores0 [N0]
 
@@ -61,23 +64,25 @@ class XFeatExtract(nn.Module):
         return feats, logits, heat
 
     def forward(self, image):
-        feats, logits, heat = self.backbone(image)
-        feats = F.normalize(feats, dim=1)
-
-        # keypoint heatmap: softmax over 65, drop the dustbin, pixel-shuffle to full res
-        prob = F.softmax(logits, 1)[:, :64]
-        kh = prob.reshape(1, 8, 8, H // 8, W // 8).permute(0, 3, 1, 4, 2).reshape(1, 1, H, W)
-
-        # 5x5 NMS above threshold, scored by the reliability map
-        local_max = F.max_pool2d(kh, 5, stride=1, padding=2)
-        keep = (kh == local_max) & (kh > DETECTION_THRESHOLD)
-        rel = F.interpolate(heat, (H, W), mode="bilinear", align_corners=False)
-        score = torch.where(keep, kh * rel, torch.zeros_like(kh))
-        return score, feats
+        return self.backbone(image)
 
 
-def sparse(score, feats):
-    """What XFeatExtractor does on the CPU: top-K peaks, bilinear descriptors in XFeat's grid normalization."""
+def sparse(feats, logits, heat):
+    """What XFeatExtractor's job does: keypoint map, NMS, top-K peaks, bilinear descriptors in XFeat's grid normalization."""
+    feats, logits, heat = (torch.from_numpy(t) for t in (feats, logits, heat))
+    feats = F.normalize(feats, dim=1)
+
+    # keypoint heatmap: softmax over 65, drop the dustbin, pixel-shuffle to full res
+    prob = F.softmax(logits, 1)[:, :64]
+    kh = prob.reshape(1, 8, 8, H // 8, W // 8).permute(0, 3, 1, 4, 2).reshape(1, 1, H, W)
+
+    # 5x5 NMS above threshold, scored by the reliability map
+    local_max = F.max_pool2d(kh, 5, stride=1, padding=2)
+    keep = (kh == local_max) & (kh > DETECTION_THRESHOLD)
+    rel = F.interpolate(heat, (H, W), mode="bilinear", align_corners=False)
+    score = torch.where(keep, kh * rel, torch.zeros_like(kh)).numpy()
+    feats = feats.numpy()
+
     s = score.reshape(-1)
     idx = np.argsort(-s, kind="stable")[:K]
     idx = idx[s[idx] > 0]
@@ -150,8 +155,10 @@ class LighterGlueExport(nn.Module):
         # in Unity Inference Engine, and the traced forms cost several
         self.position = rows_of(lg.posenc.Wr, lambda t: t.repeat_interleave(2, 0))
         self.self_projections = nn.ModuleList(SelfProjections(t.self_attn.Wqkv) for t in lg.transformers)
+        # attention's 1/sqrt(head size), half on each side of the product
         self.cross_qk = nn.ModuleList(
-            rows_of(t.cross_attn.to_qk, lambda w, s=t.cross_attn.scale ** 0.5: w * s) for t in lg.transformers)
+            rows_of(t.cross_attn.to_qk, lambda w, s=(t.cross_attn.to_qk.out_features // t.cross_attn.heads) ** -0.25: w * s)
+            for t in lg.transformers)
         final = lg.log_assignment[-1].final_proj
         self.final_proj = rows_of(final, lambda t: t * final.out_features ** -0.25)
 
@@ -210,7 +217,7 @@ def export():
     img = torch.rand(1, 1, H, W)
     with torch.no_grad():
         torch.onnx.export(ext, (img,), os.path.join(OUT, "xfeat_dense.onnx"), opset_version=17,
-                          input_names=["image"], output_names=["score", "feats"], dynamo=False)
+                          input_names=["image"], output_names=["feats", "logits", "heat"], dynamo=False)
 
     lg = LighterGlueExport().eval()
     args = (torch.rand(700, 2) * torch.tensor([GLUE_W, GLUE_H]), F.normalize(torch.randn(700, 64), dim=-1),

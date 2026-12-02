@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Threading;
+using Anaglyph.Netcode;
 using Anaglyph.XR.SharedSpaces.SharedAnchors;
 using Anaglyph.XR.VisualLocalization;
 using UnityEngine;
@@ -83,7 +84,7 @@ namespace Anaglyph.LaserTag.Maps
 	/// frames. The words only rank: on headset maps the space the headset stands in comes first
 	/// two times in three and among the first three nearly always, but no score separates it
 	/// from the others. So the probe's answer is a guess, the one with the highest
-	/// <see cref="Space.Priority"/> of the few best ranked, and relocalizing against that space's
+	/// <see cref="Space.PriorityAt"/> of the few best ranked, and relocalizing against that space's
 	/// map once it is shown decides: a space whose map fails to relocalize is rejected, left
 	/// out of probes until the headset changes rooms, and the next probe guesses again. After
 	/// <see cref="MaxGuesses"/> rejections the room is none of the saved spaces. The per-space
@@ -196,7 +197,8 @@ namespace Anaglyph.LaserTag.Maps
 			}
 
 			if (operation != generation || index != recognitionIndex) return null;
-			string recognized = votes.Add(scores, MinScore, id => PriorityOf(all, id));
+			string accessPoint = ConnectedAccessPoint.Id;
+			string recognized = votes.Add(scores, MinScore, id => PriorityOf(all, id, accessPoint));
 			if (recognized == null) return null;
 			Space best = Find(all, recognized);
 			if (best != null) Debug.Log($"[{nameof(SpaceDiscovery)}] recognized space {best.id} ({best.name}) while walking");
@@ -281,7 +283,9 @@ namespace Anaglyph.LaserTag.Maps
 			foreach (Space space in spaces)
 				if (visualMaps.HasMap(space)) candidates.Add(space);
 			if (candidates.Count == 0 || rejected.Count >= MaxGuesses) return new(ProbeOutcome.NoMatches);
-			candidates.Sort((a, b) => a.Priority != b.Priority ? b.Priority.CompareTo(a.Priority) : b.lastUsed.CompareTo(a.lastUsed));
+			string accessPoint = ConnectedAccessPoint.Id;
+			candidates.Sort((a, b) => a.PriorityAt(accessPoint) != b.PriorityAt(accessPoint)
+				? b.PriorityAt(accessPoint).CompareTo(a.PriorityAt(accessPoint)) : b.lastUsed.CompareTo(a.lastUsed));
 
 			VisualLocalizer localizer = VisualLocalizer.Instance;
 			if (localizer == null || !localizer.IsAvailable || !SpaceAlignment.TrackingReady) return new(ProbeOutcome.Indeterminate);
@@ -331,7 +335,7 @@ namespace Anaglyph.LaserTag.Maps
 				}
 
 				if (frames < ProbeFrames) return new(ProbeOutcome.Indeterminate);
-				string guess = SpaceRanking.BestOfTop(votes, MaxGuesses - rejected.Count, id => PriorityOf(candidates, id));
+				string guess = SpaceRanking.BestOfTop(votes, MaxGuesses - rejected.Count, id => PriorityOf(candidates, id, accessPoint));
 				// a map saved without probes can't be ranked: it gets its turn after those that can
 				return Report(Find(candidates, guess) ?? (unscorable.Count > 0 ? unscorable[0] : null), candidates, frames, votes);
 			}
@@ -344,7 +348,7 @@ namespace Anaglyph.LaserTag.Maps
 			return null;
 		}
 
-		private static int PriorityOf(IReadOnlyList<Space> spaces, string id) => Find(spaces, id)?.Priority ?? 0;
+		private static int PriorityOf(IReadOnlyList<Space> spaces, string id, string accessPoint) => Find(spaces, id)?.PriorityAt(accessPoint) ?? 0;
 
 		private ProbeResult Report(Space best, List<Space> candidates, int frames, Dictionary<string, float> votes)
 		{
@@ -356,6 +360,8 @@ namespace Anaglyph.LaserTag.Maps
 				lastScores[space.id] = score;
 				parts.Add($"{space.id.Substring(0, 8)}={score:F2}");
 			}
+			string at = ConnectedAccessPoint.Id;
+			if (at != null) parts.Add($"at access point {at}{(best != null && best.accessPoints.Contains(at) ? ", known there" : "")}");
 			Debug.Log($"[{nameof(SpaceDiscovery)}] {frames} frames: {(best != null ? $"space {best.id} ({best.name})" : "no saved space")} {string.Join(" ", parts)}");
 			if (colocation.VisualProvider) colocation.VisualProvider.Note($"Probe: {frames} frames, {(best != null ? best.name : "no saved space")} of {candidates.Count} ({string.Join(" ", parts)})");
 			return best != null ? new(ProbeOutcome.Matches, best) : new(ProbeOutcome.NoMatches);
