@@ -240,9 +240,9 @@ namespace Anaglyph.LaserTag.Editor
 			File.Delete(LatestPath);
 
 			// what the settings were goes back when the run ends
-			SessionState.SetString(SettingsKey, $"{PlayModeAutoConnect.Setting.Value},{PlayModeXRSimulation.Setting.Value},{PlayModeTrackingDrift.Setting.Value}");
+			SessionState.SetString(SettingsKey, $"{PlayModeAutoConnect.Setting.Value},{PlayModeDevice.Current},{PlayModeTrackingDrift.Setting.Value}");
 			PlayModeAutoConnect.Setting.Value = true;
-			PlayModeXRSimulation.Setting.Value = true;
+			PlayModeDevice.Current = SimulatedDevice.HeadsetWithDepth;
 			PlayModeTrackingDrift.Setting.Value = true;
 			SessionState.SetBool(RunningKey, true);
 
@@ -393,7 +393,7 @@ namespace Anaglyph.LaserTag.Editor
 			string[] settings = SessionState.GetString(SettingsKey, "").Split(',');
 			if (settings.Length != 3) return;
 			PlayModeAutoConnect.Setting.Value = bool.Parse(settings[0]);
-			PlayModeXRSimulation.Setting.Value = bool.Parse(settings[1]);
+			PlayModeDevice.Current = Enum.TryParse(settings[1], out SimulatedDevice device) ? device : SimulatedDevice.HeadsetWithDepth;
 			PlayModeTrackingDrift.Setting.Value = bool.Parse(settings[2]);
 		}
 
@@ -680,7 +680,7 @@ namespace Anaglyph.LaserTag.Editor
 				SessionState.SetString(ClonePlayedKey, current.folder);
 				PlayModeAutoConnect.Setting.Value = true;
 				PlayModeAutoConnect.JoinByDiscovery = current.joinerDiscovers;
-				PlayModeXRSimulation.Setting.Value = true;
+				PlayModeDevice.Current = SimulatedDevice.HeadsetWithDepth;
 				PlayModeTrackingDrift.Setting.Value = true;
 				File.WriteAllText(CloneReadyPath(current), SimEnvironmentSetting.Current);
 				EditorApplication.isPlaying = true;

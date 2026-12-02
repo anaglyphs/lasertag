@@ -183,10 +183,15 @@ RadioButton #unity-checkmark {
 	background-color: var(--primary);
 }
 
-.title {
+.title,
+.alert__title {
 	-unity-text-align: middle-left;
 	font-size: var(--font-size-title, 32px);
 	-unity-font-definition: var(--font-nav-title);
+}
+
+.alert__title {
+	white-space: normal;
 }
 
 /* Nav titles, and buttons that stand in for them; cap height fills the nav bar */

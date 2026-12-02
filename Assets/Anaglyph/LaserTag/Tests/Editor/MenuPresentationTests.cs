@@ -171,12 +171,12 @@ namespace Anaglyph.LaserTag.Tests
 			errors.Show(MenuAlerts.Error("Alignment failure", "First detail", "alignment"));
 			errors.Show(MenuAlerts.Error("Map failure", "Second detail", "map"));
 			Assert.That(nav.CurrentPage.name, Is.EqualTo("alert"));
-			Assert.That(root.Q<NavHeader>("alert-header").Title, Is.EqualTo("Alignment failure"));
+			Assert.That(root.Q<Label>("alert-title").text, Is.EqualTo("Alignment failure"));
 			errors.Unbind();
 			errors.Bind(nav);
 			for (int i = 0; i < 2; i++) yield return null;
 			Submit(root.Q<Button>("alert-primary-button"));
-			Assert.That(root.Q<NavHeader>("alert-header").Title, Is.EqualTo("Map failure"));
+			Assert.That(root.Q<Label>("alert-title").text, Is.EqualTo("Map failure"));
 			Submit(root.Q<Button>("alert-primary-button"));
 			Assert.That(nav.CurrentPage.name, Is.EqualTo("home-page"));
 			Assert.That(nav.CurrentPage.name, Is.EqualTo("home-page"));
@@ -190,14 +190,14 @@ namespace Anaglyph.LaserTag.Tests
 			errors.Bind(NavView.RequireIn(root));
 			errors.Show(MenuAlerts.LocalizedError("Map", "error.anchors-title", "error.anchors-details"));
 			for (int i = 0; i < 5; i++) yield return null;
-			string original = root.Q<NavHeader>("alert-header").Title;
+			string original = root.Q<Label>("alert-title").text;
 			Assert.That(original, Is.EqualTo("Shared spatial anchors unavailable"));
 			var pseudo = PseudoLocale.CreatePseudoLocale();
 			try
 			{
 				LocalizationSettings.SelectedLocale = pseudo;
 				for (int i = 0; i < 5; i++) yield return null;
-				Assert.That(root.Q<NavHeader>("alert-header").Title, Is.Not.EqualTo(original));
+				Assert.That(root.Q<Label>("alert-title").text, Is.Not.EqualTo(original));
 			}
 			finally
 			{
@@ -225,7 +225,7 @@ namespace Anaglyph.LaserTag.Tests
 			servicesError.Invoke(null, null);
 			for (int i = 0; i < 5; i++) yield return null;
 			Assert.That(connectionNav.CurrentPage.name, Is.EqualTo("alert"));
-			Assert.That(connection.Q<NavHeader>("alert-header").Title, Is.EqualTo(MenuCopy.Get("ConnectionMenu", "error.relay-title")));
+			Assert.That(connection.Q<Label>("alert-title").text, Is.EqualTo(MenuCopy.Get("ConnectionMenu", "error.relay-title")));
 			Assert.That(gameNav.CurrentPage.name, Is.Not.EqualTo("alert"));
 			for (int i = 0; i < 2; i++) yield return null;
 			Submit(connection.Q<Button>("alert-primary-button"));
@@ -237,7 +237,7 @@ namespace Anaglyph.LaserTag.Tests
 				string key = error == SpatialAnchorColocationConstraintProvider.Error.SharingFailed ? "share" : "anchors";
 				for (int i = 0; i < 5; i++) yield return null;
 				Assert.That(connectionNav.CurrentPage.name, Is.EqualTo("alert"));
-				Assert.That(connection.Q<NavHeader>("alert-header").Title, Is.EqualTo(MenuCopy.Get("Map", $"error.{key}-title")));
+				Assert.That(connection.Q<Label>("alert-title").text, Is.EqualTo(MenuCopy.Get("Map", $"error.{key}-title")));
 				Assert.That(gameNav.CurrentPage.name, Is.Not.EqualTo("alert"));
 				for (int i = 0; i < 2; i++) yield return null;
 				Submit(connection.Q<Button>("alert-primary-button"));
@@ -247,7 +247,7 @@ namespace Anaglyph.LaserTag.Tests
 			alignmentError.Invoke(null, null);
 			for (int i = 0; i < 5; i++) yield return null;
 			Assert.That(gameNav.CurrentPage.name, Is.EqualTo("alert"));
-			Assert.That(game.Q<NavHeader>("alert-header").Title, Is.EqualTo(MenuCopy.Get("Map", "error.alignment-title")));
+			Assert.That(game.Q<Label>("alert-title").text, Is.EqualTo(MenuCopy.Get("Map", "error.alignment-title")));
 			Assert.That(connectionNav.CurrentPage.name, Is.EqualTo("home-page"));
 
 			gameErrors.Dispose();

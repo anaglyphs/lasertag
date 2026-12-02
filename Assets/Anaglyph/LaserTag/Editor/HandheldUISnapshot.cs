@@ -73,9 +73,8 @@ namespace Anaglyph.LaserTag.Editor
 			device = Array.Find(Devices, d => d.name == wanted);
 			if (device.name == null) device = Devices[0];
 			SessionState.SetString(DeviceKey, device.name);
-			SessionState.SetString(SettingsKey, $"{PlayModeXRSimulation.Setting.Value},{PlayModePhoneSimulation.Setting.Value},{PlayModeAutoConnect.Setting.Value}");
-			PlayModeXRSimulation.Setting.Value = true;
-			PlayModePhoneSimulation.Setting.Value = true;
+			SessionState.SetString(SettingsKey, $"{PlayModeDevice.Current},{PlayModeAutoConnect.Setting.Value}");
+			PlayModeDevice.Current = SimulatedDevice.PhoneWithDepth;
 			PlayModeAutoConnect.Setting.Value = false;
 			SessionState.SetBool(RunningKey, true);
 			playStartedAt = -1;
@@ -200,10 +199,9 @@ namespace Anaglyph.LaserTag.Editor
 		{
 			EditorApplication.update -= Tick;
 			SessionState.EraseBool(RunningKey);
-			string[] saved = SessionState.GetString(SettingsKey, "true,false,true").Split(',');
-			PlayModeXRSimulation.Setting.Value = bool.Parse(saved[0]);
-			PlayModePhoneSimulation.Setting.Value = bool.Parse(saved[1]);
-			PlayModeAutoConnect.Setting.Value = bool.Parse(saved[2]);
+			string[] saved = SessionState.GetString(SettingsKey, "HeadsetWithDepth,true").Split(',');
+			PlayModeDevice.Current = Enum.TryParse(saved[0], out SimulatedDevice device) ? device : SimulatedDevice.HeadsetWithDepth;
+			PlayModeAutoConnect.Setting.Value = saved.Length < 2 || bool.Parse(saved[^1]);
 			Debug.Log($"[{nameof(HandheldUISnapshot)}] done: {Folder}");
 			if (Environment.GetCommandLineArgs() is { } args && Array.IndexOf(args, "-quitWhenDone") >= 0) EditorApplication.Exit(0);
 		}

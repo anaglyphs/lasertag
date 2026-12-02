@@ -70,7 +70,7 @@ MonoBehaviour:
     m_Metadata:
       m_Items: []
   - m_Id: 221241349
-    m_Localized: "Hosting or joining over the internet needs an internet connection. Check this headset\u2019s Wi-Fi, or host over the local network."
+    m_Localized: "Hosting or joining via Relay requires an internet connection. Check this headset\u2019s Wi-Fi, or host over the local network."
     m_Metadata:
       m_Items: []
   - m_Id: 221241350

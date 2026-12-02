@@ -18,6 +18,11 @@ namespace Anaglyph.LaserTag
 	{
 		private const float PermissionCheckInterval = 0.5f;
 
+#if UNITY_EDITOR
+		/// Never starts occlusion, as on a device without depth. Set from the device picked in the Lasertag Simulation Controls window.
+		public static bool SimulatedNoDepthInEditor { get; set; }
+#endif
+
 		private AROcclusionManager occlusionManager;
 		private bool paused;
 		private bool focused = true;
@@ -51,6 +56,9 @@ namespace Anaglyph.LaserTag
 
 		private static bool IsDepthReady()
 		{
+#if UNITY_EDITOR
+			if (SimulatedNoDepthInEditor) return false;
+#endif
 			XRLoader loader = XRGeneralSettings.Instance?.Manager?.activeLoader;
 			if (loader == null || loader.GetLoadedSubsystem<XROcclusionSubsystem>() == null)
 				return false;

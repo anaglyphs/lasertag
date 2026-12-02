@@ -11,7 +11,7 @@ namespace Anaglyph.LaserTag
 	public static class CameraLessHeadset
 	{
 #if UNITY_EDITOR
-		/// Set from the Lasertag Simulation Settings window.
+		/// Set from the device picked in the Lasertag Simulation Controls window.
 		public static bool SimulatedInEditor { get; set; }
 #endif
 

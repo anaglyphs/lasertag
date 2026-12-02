@@ -33,10 +33,17 @@ namespace Anaglyph.LaserTag.Editor
 			scroll = scrollView.scrollPosition;
 
 			EditorGUILayout.LabelField("Simulation", EditorStyles.boldLabel);
-			DrawToggle("Simulate XR", PlayModeXRSimulation.Setting);
-			DrawToggle("Play as a phone", PlayModePhoneSimulation.Setting);
+			// applied when play starts
+			using (new EditorGUI.DisabledScope(Application.isPlaying))
+			{
+				var device = (SimulatedDevice)EditorGUILayout.Popup(
+					"Device", (int)PlayModeDevice.Current, PlayModeDevice.Labels);
+				if (device != PlayModeDevice.Current)
+					PlayModeDevice.Current = device;
+			}
+
 			DrawToggle("Simulate tracking drift", PlayModeTrackingDrift.Setting);
-			DrawToggle("Show simulated environment", PlayModeSimulationVisibility.Setting);
+			DrawToggle("Show simulated environment in Scene View", PlayModeSimulationVisibility.Setting);
 			DrawToggle("Show scanned environment mesh", PlayModeChunkVisibility.Setting);
 
 			EditorGUILayout.Space();
@@ -54,10 +61,7 @@ namespace Anaglyph.LaserTag.Editor
 				(int)SimulatedConnectivity.State,
 				SimulatedConnectivity.Labels,
 				SimulatedConnectivity.Values);
-
-			SimulatedCameraLessHeadset.Enabled = EditorGUILayout.ToggleLeft(
-				"Simulate a headset without a camera (Quest 2)", SimulatedCameraLessHeadset.Enabled);
-
+©
 			if (Application.isPlaying)
 				EditorGUILayout.LabelField("State", NetcodeManagement.State.ToString());
 
@@ -136,25 +140,6 @@ namespace Anaglyph.LaserTag.Editor
 
 		private static void Apply() =>
 			NetworkConnectivityTest.SimulatedNetworkState = State;
-	}
-
-	/// Simulates <see cref="CameraLessHeadset"/>, kept in SessionState so it survives domain reloads.
-	[InitializeOnLoad]
-	public static class SimulatedCameraLessHeadset
-	{
-		private const string Key = "Anaglyph.Lasertag.SimulatedCameraLessHeadset";
-
-		static SimulatedCameraLessHeadset() => CameraLessHeadset.SimulatedInEditor = Enabled;
-
-		public static bool Enabled
-		{
-			get => SessionState.GetBool(Key, false);
-			set
-			{
-				SessionState.SetBool(Key, value);
-				CameraLessHeadset.SimulatedInEditor = value;
-			}
-		}
 	}
 
 	/// Simulated permission state, kept in SessionState so it survives domain
@@ -300,28 +285,60 @@ namespace Anaglyph.LaserTag.Editor
 		}
 	}
 
-	/// Selects the XR mode and simulation environment for the main editor.
-	/// Multiplayer Play Mode virtual players always use XR mode.
-	public static class PlayModeXRSimulation
+	public enum SimulatedDevice
 	{
-		public static readonly PlayModeSetting Setting = new("Anaglyph.PlayMode.SimulateXR");
+		Operator,
+		PhoneWithDepth,
+		PhoneWithoutDepth,
+		HeadsetWithDepth,
+		HeadsetWithoutCameraOrDepth
 	}
 
-	/// Plays over XR Simulation with the phone's screen UI and touch input, shown
-	/// in the Device Simulator view. The previous play mode view returns on exit.
-	[InitializeOnLoad]
-	public static class PlayModePhoneSimulation
+	/// The device the editor plays as. An EditorPrefs int, so Multiplayer Play Mode
+	/// virtual players and ParrelSync clones read the main editor's choice.
+	public static class PlayModeDevice
 	{
-		public static readonly PlayModeSetting Setting = new("Anaglyph.PlayMode.SimulatePhone");
+		public static readonly string[] Labels =
+		{
+			"Operator",
+			"Phone with depth",
+			"Phone without depth",
+			"Headset with camera and depth",
+			"Headset without camera and depth"
+		};
 
+		private const string Key = "Anaglyph.PlayMode.Device";
+
+		public static SimulatedDevice Current
+		{
+			get => (SimulatedDevice)EditorPrefs.GetInt(Key, (int)SimulatedDevice.HeadsetWithDepth);
+			set => EditorPrefs.SetInt(Key, (int)value);
+		}
+
+		/// Clones and virtual players have no desktop of their own to operate from.
+		public static SimulatedDevice ThisEditor =>
+			Current == SimulatedDevice.Operator && !SimPlayer.IsMainEditor ? SimulatedDevice.HeadsetWithDepth : Current;
+
+		public static bool SimulatesXR => ThisEditor != SimulatedDevice.Operator;
+
+		public static bool IsPhone => ThisEditor is SimulatedDevice.PhoneWithDepth or SimulatedDevice.PhoneWithoutDepth;
+
+		public static bool HasDepth => ThisEditor is SimulatedDevice.PhoneWithDepth or SimulatedDevice.HeadsetWithDepth;
+
+		public static bool IsCameraLessHeadset => ThisEditor == SimulatedDevice.HeadsetWithoutCameraOrDepth;
+	}
+
+	/// Shows a phone device in the Device Simulator view, and returns the previous
+	/// play mode view on exit.
+	[InitializeOnLoad]
+	public static class PlayModePhoneView
+	{
 		private const string ViewBeforePlayKey = "Anaglyph.PlayMode.ViewBeforePlay";
 
-		static PlayModePhoneSimulation()
+		static PlayModePhoneView()
 		{
 			EditorApplication.playModeStateChanged += OnPlayModeStateChanged;
 		}
-
-		private static bool PlaysAsPhone => Setting.Value && PlayModeXRSimulation.Setting.Value;
 
 		private static void OnPlayModeStateChanged(PlayModeStateChange change)
 		{
@@ -329,7 +346,7 @@ namespace Anaglyph.LaserTag.Editor
 			{
 				case PlayModeStateChange.ExitingEditMode:
 					SessionState.SetInt(ViewBeforePlayKey, (int)PlayModeWindow.GetViewType());
-					if (PlaysAsPhone)
+					if (PlayModeDevice.IsPhone)
 						PlayModeWindow.SetViewType(PlayModeWindow.PlayModeViewTypes.SimulatorView);
 					break;
 
@@ -400,7 +417,7 @@ namespace Anaglyph.LaserTag.Editor
 			}
 
 			if (NetcodeManagement.State != NetcodeState.Disconnected ||
-			    EditorApplication.timeSinceStartup < nextAttempt)
+				EditorApplication.timeSinceStartup < nextAttempt)
 				return;
 
 			nextAttempt = EditorApplication.timeSinceStartup + RetryInterval;
@@ -556,8 +573,8 @@ namespace Anaglyph.LaserTag.Editor
 
 			// Both are spawned during play, so re-apply whenever a new one shows up
 			bool unchanged = show == appliedValue &&
-			                 scene.handle == appliedSceneHandle &&
-			                 simulator == appliedSimulator;
+							 scene.handle == appliedSceneHandle &&
+							 simulator == appliedSimulator;
 
 			if (unchanged) return;
 

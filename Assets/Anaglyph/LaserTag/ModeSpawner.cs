@@ -14,25 +14,15 @@ namespace Anaglyph.LaserTag
 
 		[SerializeField] private GameObject arFoundationSimulator;
 
-		private static bool ShouldSimulateXR
-		{
-			get
-			{
-#if UNITY_EDITOR
-				// ParrelSync clones and Multiplayer Play Mode virtual players have no headset
-				return Editor.PlayModeXRSimulation.Setting.Value ||
-				       !Anaglyph.XR.SimPlayer.IsMainEditor;
-#else
-				return false;
-#endif
-			}
-		}
-
 		private void Awake()
 		{
-			bool simulateXR = ShouldSimulateXR;
 #if UNITY_EDITOR
-			Anaglyph.XR.HandheldAR.SimulatedInEditor = simulateXR && Editor.PlayModePhoneSimulation.Setting.Value;
+			bool simulateXR = Editor.PlayModeDevice.SimulatesXR;
+			Anaglyph.XR.HandheldAR.SimulatedInEditor = Editor.PlayModeDevice.IsPhone;
+			CameraLessHeadset.SimulatedInEditor = Editor.PlayModeDevice.IsCameraLessHeadset;
+			DepthPermissionController.SimulatedNoDepthInEditor = !Editor.PlayModeDevice.HasDepth;
+#else
+			bool simulateXR = false;
 #endif
 			bool handheld = Anaglyph.XR.HandheldAR.IsActive;
 			bool usingXR = XRSettings.enabled || simulateXR || handheld;
