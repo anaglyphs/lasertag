@@ -373,15 +373,6 @@ namespace Anaglyph.LaserTag.Maps
 			if (Role == SpaceRole.Host) Sync.Publish(space, map, MapRevision, changingMap);
 		}
 
-		// stored poses stop meaning the same place: a new frame id, and alignment starts over
-		private void Rebase()
-		{
-			space.frameId = Space.NewId();
-			visualMaps.Invalidate();
-			store.DeleteVisualMap(space.id);
-			RestartAlignment();
-		}
-
 		// ------- saving ----------------------------------------------
 
 		/// <summary>Writes the shown space soon, coalescing a burst of edits into one write.</summary>
@@ -564,18 +555,6 @@ namespace Anaglyph.LaserTag.Maps
 			space.name = TrimName(name);
 			SpaceChanged.Invoke();
 			SpacesChanged.Invoke();
-			return Save();
-		}
-
-		public string ResetAlignmentBlocker() =>
-			space == null ? L("space.load-first") : Role != SpaceRole.Offline ? L("space.busy") : null;
-
-		/// <summary>Forgets the shown space's visual map and gives it a new frame; the maps keep their poses.</summary>
-		public bool ResetAlignment()
-		{
-			if (ResetAlignmentBlocker() != null) return false;
-			Rebase();
-			SpaceChanged.Invoke();
 			return Save();
 		}
 

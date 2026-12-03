@@ -73,12 +73,7 @@ namespace Anaglyph.LaserTag.Tests
 					Assert.That(catalog.Q<Button>(action), Is.Not.Null, action);
 				foreach (string removed in new[] { "space-picker", "load-space-button", "duplicate-map-button", "current-space-label", "undo-space-rebase" })
 					Assert.That(root.Q(removed), Is.Null, removed);
-				var details = root.Q<NavPage>("space-details");
-				Assert.That(details, Is.Not.Null);
-				Assert.That(details.hierarchy.parent, Is.TypeOf<NavView>());
-				Assert.That(details.Q<TextField>("space-name-field"), Is.Not.Null);
-				Assert.That(catalog.Q("space-name-field"), Is.Null);
-				Assert.That(details.Q("delete-space-button"), Is.Null);
+				Assert.That(root.Q("space-details"), Is.Null, "spaces are renamed in their catalog row");
 				Assert.That(root.Q("delete-space-modal"), Is.Null);
 				Assert.That(root.Q<AlertPage>(), Is.Not.Null);
 			}
@@ -118,14 +113,71 @@ namespace Anaglyph.LaserTag.Tests
 			root.Q<NavView>("match-nav").AddToClassList("game-menu-hidden");
 			root.Q<NavView>("maps-nav").RemoveFromClassList("game-menu-hidden");
 			var list = root.Q<NavView>("maps-nav").GetPage("maps-page").Q<ScrollView>("map-list");
-			var row = new MapRows().Build(Map.Create("Arena"), false, null, () => { });
+			var row = new CatalogRows().Build(CatalogRows.ForMap(Map.Create("Arena"), false, null, () => { }));
 			list.Add(row);
 			for (int i = 0; i < 2; i++) yield return null;
 			Assert.That(row.Q("load-map-button"), Is.Null);
 			Assert.That(row.Q<Button>("map-row-button"), Is.Not.Null);
-			Assert.That(row.ClassListContains(MapRows.UnloadableUssClassName), Is.True);
+			Assert.That(row.ClassListContains(CatalogRows.UnloadableUssClassName), Is.True);
 			foreach (string action in new[] { "edit-map-button", "delete-map-button" })
 				Assert.That(row.Q(action).resolvedStyle.display, Is.EqualTo(DisplayStyle.None), action);
+		}
+
+		[UnityTest]
+		public IEnumerator EditTurnsASpaceEntryIntoANameFieldUntilItLosesFocus()
+		{
+			var list = new VisualElement();
+			window.rootVisualElement.Add(list);
+			string name = "Hall";
+			var renames = new System.Collections.Generic.List<string>();
+			CatalogRows rows = null;
+			void Rebuild()
+			{
+				rows.BeginRebuild();
+				list.Clear();
+				list.Add(rows.Build(new CatalogRows.Entry
+				{
+					Kind = CatalogRows.SpaceKind, Id = "a", Name = name, Current = true, MaxNameLength = 40,
+					Load = () => { }, Delete = () => { },
+					Edit = () => rows.BeginRename(CatalogRows.SpaceKind, "a"),
+					Rename = typed => { renames.Add(typed); name = typed; return true; },
+				}));
+			}
+			rows = new CatalogRows(Rebuild);
+			Rebuild();
+			Assert.That(list.Q<Button>("space-row-button"), Is.Not.Null);
+			Assert.That(list.Q<TextField>("space-name-field"), Is.Null);
+
+			rows.BeginRename(CatalogRows.SpaceKind, "a");
+			var field = list.Q<TextField>("space-name-field");
+			Assert.That(field, Is.Not.Null);
+			Assert.That(field.value, Is.EqualTo("Hall"));
+			Assert.That(list.Q("space-row-button"), Is.Null);
+			Assert.That(list.Q("space-row").ClassListContains(CatalogRows.RenamingUssClassName), Is.True);
+
+			field.value = "Great hall";
+			Rebuild();
+			field = list.Q<TextField>("space-name-field");
+			Assert.That(field.value, Is.EqualTo("Great hall"), "rows built again mid-rename keep what was typed");
+			Assert.That(renames, Is.Empty, "the field replaced by a rebuild does not finish the rename");
+			for (int i = 0; i < 2; i++) yield return null;
+
+			using (var blur = FocusOutEvent.GetPooled(field, null, FocusChangeDirection.unspecified, field.focusController))
+				field.SendEvent(blur);
+			Assert.That(renames, Is.EqualTo(new[] { "Great hall" }));
+			Assert.That(list.Q<TextField>("space-name-field"), Is.Null);
+			Assert.That(list.Q<Button>("space-row-button").Q<Label>().text, Is.EqualTo("Great hall"));
+
+			rows.BeginRename(CatalogRows.SpaceKind, "a");
+			field = list.Q<TextField>("space-name-field");
+			field.value = "Discarded";
+			using (var escape = KeyDownEvent.GetPooled('\0', KeyCode.Escape, EventModifiers.None))
+			{
+				escape.target = field;
+				field.SendEvent(escape);
+			}
+			Assert.That(renames.Count, Is.EqualTo(1), "escape leaves the name as it was");
+			Assert.That(list.Q<TextField>("space-name-field"), Is.Null);
 		}
 
 		[UnityTest]
@@ -136,7 +188,7 @@ namespace Anaglyph.LaserTag.Tests
 			root.Q<NavView>("match-nav").AddToClassList("game-menu-hidden");
 			root.Q<NavView>("maps-nav").RemoveFromClassList("game-menu-hidden");
 			var list = root.Q<NavView>("maps-nav").GetPage("maps-page").Q<ScrollView>("map-list");
-			var row = new MapRows().Build(Map.Create("Arena"), false, null, () => { });
+			var row = new CatalogRows().Build(CatalogRows.ForMap(Map.Create("Arena"), false, null, () => { }));
 			list.Add(row);
 			var main = row.Q("map-row-button"); var delete = row.Q("delete-map-button");
 			for (int i = 0; i < 3; i++) yield return null;
@@ -239,11 +291,11 @@ namespace Anaglyph.LaserTag.Tests
 			var root = Load("Assets/Anaglyph/LaserTag/Operator/OperatorMenu.uxml");
 			root.Q<TabView>("tabs").activeTab = root.Q<Tab>("maps-tab");
 			using var picker = new MapPickerBinder(true);
-			picker.Bind(root.Q("map-catalog-section"), () => { }, () => { });
+			picker.Bind(root.Q("map-catalog-section"), () => { });
 			for (int i = 0; i < 8; i++) root.Q<ScrollView>("map-list").Add(new Button { text = "Layout " + i });
 			for (int i = 0; i < 4; i++) yield return null;
 			Assert.That(root.Q("map-list").resolvedStyle.height, Is.GreaterThanOrEqualTo(180));
-			Assert.That(root.Q("space-details").resolvedStyle.display, Is.EqualTo(DisplayStyle.None));
+			Assert.That(root.Q("map-editing-page").resolvedStyle.display, Is.EqualTo(DisplayStyle.None));
 			Assert.That(root.Q("new-space-button").resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex));
 			var mapList = root.Q<ScrollView>("map-list");
 			Assert.That(root.Q<ScrollView>(className: "operator-map-catalog-scroll"), Is.Null);
@@ -259,12 +311,12 @@ namespace Anaglyph.LaserTag.Tests
 			var root = Load("Assets/Anaglyph/LaserTag/Operator/OperatorMenu.uxml");
 			root.Q("new-space-button").style.display = operatorMode ? DisplayStyle.None : DisplayStyle.Flex;
 			using var picker = new MapPickerBinder(operatorMode);
-			picker.Bind(root.Q("map-catalog-section"), () => { }, () => { });
+			picker.Bind(root.Q("map-catalog-section"), () => { });
 			Assert.That(root.Q("new-space-button").style.display.value, Is.EqualTo(operatorMode ? DisplayStyle.Flex : DisplayStyle.None));
 		}
 
 		[UnityTest]
-		public IEnumerator SharedMapFieldsBindAloneAndOperatorErrorsReturnToSpaceSettings()
+		public IEnumerator SharedMapFieldsBindAloneAndOperatorErrorsReturnToMapSettings()
 		{
 			Assert.That(SpaceManager.Instance, Is.Null, "This test must not change an active map.");
 			var catalog = Load(sharedPath + "MapCatalog.uxml");
@@ -288,8 +340,8 @@ namespace Anaglyph.LaserTag.Tests
 			desktop.Q("update-popup-backdrop").style.display = DisplayStyle.None;
 			desktop.Q<TabView>("tabs").activeTab = desktop.Q<Tab>("maps-tab");
 			var navigation = desktop.Q<NavView>("maps-nav");
-			var settings = navigation.GetPage("space-details");
-			using var spaceBinder = new SpaceDetailsBinder(settings);
+			var settings = navigation.GetPage("map-editing-page");
+			Assert.That(settings.Q<Label>("map-editing-unsupported-label"), Is.Not.Null);
 			navigation.GoToPage(settings);
 			using var errors = new MenuAlerts(MenuErrorArea.Game);
 			errors.Bind(navigation);
@@ -305,7 +357,7 @@ namespace Anaglyph.LaserTag.Tests
 				dismiss.SendEvent(up);
 			Assert.That(navigation.CurrentPage, Is.SameAs(settings));
 			Assert.That(settings.Q<NavView>(), Is.Null);
-			Assert.That(settings.Q("space-name-field"), Is.Not.Null);
+			Assert.That(settings.Q("map-name-field"), Is.Not.Null);
 		}
 
 	}

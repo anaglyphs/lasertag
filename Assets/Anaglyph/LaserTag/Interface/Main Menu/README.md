@@ -24,19 +24,14 @@ systems. The menus submit requests and display eligibility/blocker messages.
 
 XR and Operator own their page layouts. The headset's map pages live in `Game/`;
 `OperatorMapsPage` and `OperatorMapSettingsPage` live beside `OperatorMenu`. The
-map editing pages contain layout settings. Both menus use `SpaceDetailsPage` for
-space naming and alignment; the operator also edits tag size and registrations there.
-Headset tag configuration and measurement remain in the physical tool palette.
+map editing pages contain layout settings. Spaces are renamed in their catalog row.
+The operator cannot edit a map's objects; its map settings page says so.
 
 `../Shared/Game` contains the reusable sections and their binders:
 
 - `MapCatalog` / `MapPickerBinder`: saved-map selection, creation, loading, and deletion.
-- `SpaceDetailsPage` / `SpaceDetailsBinder`: current-space naming, alignment and
-  operator tag configuration, plus reset and deletion.
+- `CatalogRows`: the one row used for spaces and maps: load, edit, delete, and renaming in place.
 - `MapNameField` / `MapNameBinder`: current-map naming and its blocker message.
-- `AlignmentSettings` / `AlignmentSettingsBinder`: alignment choice, saved preference,
-  status, pair selection, and operator tag size/count/removal. Owns method-specific
-  visibility and pending size edits; requires no navigation.
 - `MatchSettingsBinder`: match form values and callbacks.
 
 A binder receives its section root, so field names are local to that instance.
@@ -48,11 +43,7 @@ contract. Gameplay requests still go to the existing coordinator.
 shows every space with its maps and exposes space creation only to the operator. Game and Operator explicitly call
 `Bind` after preparing their buttons and `Unbind` when disabled.
 
-Headset-only `MapProbeBinder` owns probing. `GameMenu` activates the tag palette
-while a tag-based space's settings are open and routes automatic registration there.
-`PaletteMenu` owns tag configuration, measurement and physical tool presentation.
-The operator administers tag data through `SpaceDetailsBinder` without entering XR
-editing mode.
+Headset-only `MapProbeBinder` owns probing. `PaletteMenu` presents the object palette.
 
 `../Shared/MenuErrorPage.uxml` is used by Connection, Game, and the operator map panel.
 Shared sections retain their localization keys when filenames or locations change.

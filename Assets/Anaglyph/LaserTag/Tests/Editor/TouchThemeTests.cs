@@ -98,8 +98,6 @@ namespace Anaglyph.LaserTag.Tests
 				items[i].Add(label);
 				grid.Add(items[i]);
 			}
-			VisualElement actions = root.Q("palette-actions");
-			actions.AddToClassList("palette-actions--placing-objects");
 			for (int frame = 0; frame < 5; frame++) yield return null;
 
 			Assert.That(items[1].worldBound.y, Is.EqualTo(items[0].worldBound.y).Within(.5f));
@@ -113,11 +111,6 @@ namespace Anaglyph.LaserTag.Tests
 			VisualElement panel = root.Q<Anaglyph.Menu.NavPage>("objects-page").Q(className: "palette-root");
 			Assert.That(panel.worldBound.yMax - items[3].worldBound.yMax, Is.LessThan(30), "No empty strip under the grid.");
 
-			actions.RemoveFromClassList("palette-actions--placing-objects");
-			yield return null;
-			Assert.That(root.Q("done-button").resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex), "Tag tools keep Done.");
-
-			actions.AddToClassList("palette-actions--placing-objects");
 			root.AddToClassList(HandheldScreenUI.TouchScreenUssClassName);
 			yield return null;
 			Assert.That(root.Q("done-button").resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex));

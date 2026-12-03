@@ -42,8 +42,6 @@ namespace Anaglyph.LaserTag.Interface
 		private float nextMatchObjectsRefresh;
 		private const float MatchObjectsRefreshSeconds = .25f;
 		private MapNameBinder mapName;
-		private SpaceDetailsBinder spaceDetails;
-		private NavPage spaceDetailsPage;
 
 		private MatchReferee Referee => MatchReferee.Instance;
 
@@ -69,21 +67,18 @@ namespace Anaglyph.LaserTag.Interface
 			matchNavigation = Require<NavView>(root, "match-nav");
 			playingPage = matchNavigation.GetPage("playing-page");
 			editingMapPage = mapsNavigation.GetPage("editing-map-page");
-			spaceDetailsPage = mapsNavigation.GetPage("space-details");
 			manageMapsPage = mapsNavigation.GetPage("manage-maps-page");
 			matchObjectsPage = matchNavigation.GetPage(MatchObjectsBinder.PageName);
 
 			mapManager = GetComponent<MapManagerUI>();
 			if (mapManager == null)
 				throw new InvalidOperationException("GameMenu requires MapManagerUI on the same object.");
-			mapManager.Bind(Require<VisualElement>(root, "map-catalog-section"), spaceDetailsPage,
-				ShowMapEditing, alerts);
+			mapManager.Bind(Require<VisualElement>(root, "map-catalog-section"), ShowMapEditing, alerts);
 			mapProbe = new MapProbeBinder(Require<Button>(root, "probe-maps-button"));
 			loadedSpaceMaps = new LoadedSpaceMapsBinder(Require<VisualElement>(root, "loaded-space-maps-section"), ShowMapEditing);
 			matchSettings = new MatchSettingsBinder(root);
 			matchObjects = new MatchObjectsBinder(matchObjectsPage, objectDatabase, ArmObjectForPlacing);
 			mapName = new MapNameBinder(Require<VisualElement>(editingMapPage, "map-name-section"));
-			spaceDetails = new SpaceDetailsBinder(spaceDetailsPage);
 			mapsNavigation.Changed += OnNavPageChanged;
 			matchNavigation.Changed += OnMatchPageChanged;
 
@@ -143,8 +138,6 @@ namespace Anaglyph.LaserTag.Interface
 			SetEditorActive(false);
 			MapEditor.MapEditor.SetHandPaletteHidden(false);
 			menu?.SetGamePanelOnHand(false);
-			spaceDetails?.Dispose();
-			spaceDetails = null;
 			mapName?.Dispose();
 			mapName = null;
 			navView = null;
@@ -157,11 +150,6 @@ namespace Anaglyph.LaserTag.Interface
 			if (matchObjects != null && shownSection == Section.Match && Time.unscaledTime >= nextMatchObjectsRefresh)
 				RefreshMatchObjects();
 			if (shownSection != Section.Maps) return;
-			if (mapsNavigation?.CurrentPage == spaceDetailsPage)
-			{
-				spaceDetails?.Refresh();
-				UpdateEditor();
-			}
 			if (mapsNavigation?.CurrentPage == editingMapPage) mapName?.Refresh();
 		}
 
@@ -276,18 +264,17 @@ namespace Anaglyph.LaserTag.Interface
 			finally { updatingEditor = false; }
 		}
 
-		// no menu page leads to the maps section: leaving space settings returns to the match pages
-		private bool IsBehindSpaceSettings(NavPage page) =>
+		// no menu page leads to the maps section: leaving map editing returns to the match pages
+		private bool IsBehindMapEditing(NavPage page) =>
 			page == null || page == manageMapsPage || page.name == mapsNavigation.FirstPageName;
 
 		private void OnNavPageChanged(NavPage page)
 		{
-			if (shownSection == Section.Maps && IsBehindSpaceSettings(page))
+			if (shownSection == Section.Maps && IsBehindMapEditing(page))
 			{
 				ShowSection(Section.Match);
 				return;
 			}
-			if (page == spaceDetailsPage) spaceDetails.Refresh();
 			if (page == editingMapPage) mapName.Refresh();
 			UpdateEditor();
 			if (shownSection == Section.Maps && page == manageMapsPage) mapProbe?.Probe();
@@ -306,8 +293,6 @@ namespace Anaglyph.LaserTag.Interface
 				placingMatchObjects = false;
 				RefreshMatchObjects();
 				mapsNavigation.DismissModal(editingMapPage);
-				if (mapsNavigation.CurrentPage == spaceDetailsPage)
-					mapsNavigation.GoToPage(manageMapsPage);
 				UpdateEditor();
 			}
 		}

@@ -799,6 +799,10 @@ MonoBehaviour:
     m_Key: maps.recognizing
     m_Metadata:
       m_Items: []
+  - m_Id: 29042098769485824
+    m_Key: OperatorMapSettingsPage.map-editing-unsupported-label.text
+    m_Metadata:
+      m_Items: []
   m_Metadata:
     m_Items: []
   m_KeyGenerator:

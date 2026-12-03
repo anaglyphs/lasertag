@@ -23,10 +23,6 @@
 		name="GameMatchObjectsPage"
 		src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/Game/GameMatchObjectsPage.uxml?fileID=9197481963319205126&amp;guid=2e97524984af34a178878d2ad8a94dc2&amp;type=3#GameMatchObjectsPage"
 	/>
-    <ui:Template
-		name="SpaceDetailsPage"
-		src="project://database/Assets/Anaglyph/LaserTag/Interface/Shared/Game/SpaceDetailsPage.uxml?fileID=9197481963319205126&amp;guid=cab95617b3e34299901e6bfe788493f3&amp;type=3#SpaceDetailsPage"
-	/>
     <Style
 		src="project://database/Assets/Anaglyph/LaserTag/Interface/LaserTagStyle.uss?fileID=7433441132597879392&amp;guid=9bde092a3b54b4999a5046033ab19531&amp;type=3#LaserTagStyle"
 	/>
@@ -51,9 +47,6 @@
                         </Anaglyph.Menu.NavPage>
                         <Anaglyph.Menu.NavPage name="manage-maps-page">
                             <ui:Instance template="GameManageMapsPage" />
-                        </Anaglyph.Menu.NavPage>
-                        <Anaglyph.Menu.NavPage name="space-details">
-                            <ui:Instance template="SpaceDetailsPage" />
                         </Anaglyph.Menu.NavPage>
                         <Anaglyph.Menu.NavPage name="editing-map-page" show-back-button="false">
                             <ui:Instance template="GameMapEditingPage" />

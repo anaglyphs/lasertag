@@ -7,7 +7,6 @@ and operator map pages demonstrate different compositions of the same sections.
 | UXML section root | Binder | Responsibility |
 | --- | --- | --- |
 | `map-catalog-section` | `MapPickerBinder` (via `MapManagerUI`) | Create maps; select, load, and delete saved maps and spaces. |
-| `space-details` (page) | `SpaceDetailsBinder` | Name/reset the current space. |
 | `map-name-section` | `MapNameBinder` | Rename the current map on focus loss. |
 
 Instantiate a UXML fragment with a `Template`/`Instance` using its canonical asset
@@ -22,8 +21,8 @@ disable. Refreshes update values without emitting user changes and preserve fiel
 being typed in. Do not keep binders attached to a replaced visual tree.
 
 `MapManagerUI` retains catalog selection between bindings. Space and map rows share
-one selection. Editing a selected space loads it and its most recently used map before
-opening space details. Loading a map switches to its space when necessary. Deleting a selected space opens `DeleteSpacePage` as a modal in the parent `NavView`,
+one selection. Editing a space loads it, then turns its row's main button into a name field
+until the field loses focus (`CatalogRows.BeginRename`); the rows can be built again under it without losing what was typed. Loading a map switches to its space when necessary. Deleting a selected space opens `DeleteSpacePage` as a modal in the parent `NavView`,
 without activating the space. The modal names the space, warns that its maps are also
 deleted, and rechecks eligibility on confirmation. Cancel or Back leaves it untouched.
 The catalog selection is the deletion target; map naming

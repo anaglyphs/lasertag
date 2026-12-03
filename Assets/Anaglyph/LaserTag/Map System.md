@@ -2,7 +2,7 @@
 
 A **space** is one physical room and its maps, saved together as one JSON document under
 `Application.persistentDataPath/spaces-v3`. A **map** is one layout of that room. Poses are in
-the space's frame; the frame only changes when alignment is reset, and the maps keep their poses through that. The previous `map-catalog-v2`
+the space's frame; the frame stays the same from one session to the next. The previous `map-catalog-v2`
 catalog is imported once on first launch and left in place. See
 [Spaces and maps: implementation](../../../readme/map-spaces.md).
 

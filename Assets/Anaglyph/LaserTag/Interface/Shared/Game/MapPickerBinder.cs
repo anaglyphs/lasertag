@@ -13,27 +13,27 @@ namespace Anaglyph.LaserTag.Interface
 	/// <summary>Every space saved to this device with its maps, whether or not it belongs to this room. A space is saved once objects are placed in one of its maps.</summary>
 	public sealed class MapPickerBinder : IDisposable
 	{
-		public const string SpaceRowUssClassName = "catalog-space-row";
-		public const string SpaceRowHoveredUssClassName = "catalog-space-row--hovered";
-		public const string ActiveSpaceRowUssClassName = "catalog-space-row--active";
-
 		private readonly bool operatorMode;
-		private readonly MapRows mapRows = new();
+		private readonly CatalogRows rows;
 		private bool bound;
 		private Button newSpaceButton;
 		private ScrollView mapList;
-		private Action editMap, editSpace;
+		private Action editMap;
 		private AlertPresenter alerts;
 		private Alert deleteSpaceAlert;
 		private string deleteSpaceId;
 
-		public MapPickerBinder(bool operatorMode) => this.operatorMode = operatorMode;
+		public MapPickerBinder(bool operatorMode)
+		{
+			this.operatorMode = operatorMode;
+			rows = new CatalogRows(Rebuild);
+		}
 
 		/// <param name="alerts">Asks before deleting a space; without it spaces cannot be deleted.</param>
-		public void Bind(VisualElement root, Action editMap, Action editSpace, AlertPresenter alerts = null)
+		public void Bind(VisualElement root, Action editMap, AlertPresenter alerts = null)
 		{
 			Dispose();
-			this.editMap = editMap; this.editSpace = editSpace;
+			this.editMap = editMap;
 			this.alerts = alerts;
 			root.MakeButtonsActOnPress();
 			newSpaceButton = Require<Button>(root, "new-space-button");
@@ -61,20 +61,23 @@ namespace Anaglyph.LaserTag.Interface
 			SpaceManager.SpacesChanged -= Rebuild;
 			MatchReferee.StateChanged -= OnMatchStateChanged;
 			newSpaceButton.clicked -= OnNewSpace;
+			rows.ForgetRename();
 			mapList.Clear();
 			mapList = null; newSpaceButton = null;
-			editMap = editSpace = null;
+			editMap = null;
 			HideSpaceDeletion();
 			alerts = null;
 		}
 
-		private void EditSpace(string id)
+		private void RenameSpace(string id)
 		{
-			if (SpaceManager.Instance?.LoadSpace(id) == true) editSpace?.Invoke();
+			SpaceManager manager = SpaceManager.Instance;
+			if (manager == null) return;
+			if (manager.Space?.id == id || manager.LoadSpace(id)) rows.BeginRename(CatalogRows.SpaceKind, id);
 		}
 		private void OnNewSpace()
 		{
-			if (operatorMode && SpaceManager.Instance?.NewSpace() == true) editSpace?.Invoke();
+			if (operatorMode) SpaceManager.Instance?.NewSpace();
 		}
 		private void OnMatchStateChanged(MatchState _) => Rebuild();
 		private void OnNetcodeStateChanged(NetcodeState _) => Rebuild();
@@ -127,34 +130,26 @@ namespace Anaglyph.LaserTag.Interface
 			if (deleteSpaceAlert != null && FindSpace(SpaceManager.Instance, deleteSpaceId) == null) HideSpaceDeletion();
 		}
 
-		private VisualElement BuildSpaceRow(Space space, bool active, SpaceManager manager)
+		private CatalogRows.Entry ForSpace(Space space, bool active, SpaceManager manager)
 		{
+			string id = space.id;
 			string unavailable = MenuCopy.Get("Map", "maps.unavailable");
-			string loadBlocker = manager == null ? unavailable : manager.LoadSpaceBlocker(space.id);
-			VisualElement row = new() { name = "space-row" };
-			row.AddToClassList(SpaceRowUssClassName);
-			row.EnableInClassList(ActiveSpaceRowUssClassName, active);
-
-			Button load = new() { clickable = new PressClickable(() => SpaceManager.Instance?.LoadSpace(space.id)), name = "load-space-button", tooltip = active ? space.name : loadBlocker ?? space.name };
-			load.AddToClassList("map-row");
-			load.EnableInClassList("option--selected", active);
-			Label title = new(space.name) { pickingMode = PickingMode.Ignore }; title.AddToClassList("catalog-space-name"); load.Add(title);
-			Label status = new(MenuCopy.Get("Map", active ? "space.active" : "space.presence." + (manager?.GetSpacePresence(space.id) ?? MapPresence.Unknown))) { pickingMode = PickingMode.Ignore };
-			status.AddToClassList("catalog-row-status"); load.Add(status);
-			row.Add(load);
-
-			Button edit = MapRows.IconButton("edit-space-button", "catalog-edit", MenuCopy.Get("Map", "space.edit"), () => EditSpace(space.id));
-			MapRows.SetBlocker(edit, editSpace == null ? unavailable : active ? null : loadBlocker, edit.tooltip);
-			row.Add(edit);
-
-			Button delete = MapRows.IconButton("delete-space-button", "catalog-delete", MenuCopy.Get("Map", "space.delete"), () => RequestSpaceDeletion(space.id));
-			delete.AddToClassList("destructive");
-			MapRows.SetBlocker(delete, manager == null || alerts == null ? unavailable : manager.DeleteSpaceBlocker(space.id), delete.tooltip);
-			row.Add(delete);
-			if (delete.enabledSelf) row.AddManipulator(new SwipeToReveal(delete, MapRows.SwipedOpenDeleteWidth, () => RequestSpaceDeletion(space.id)));
-
-			MapRows.TrackHover(row, SpaceRowHoveredUssClassName);
-			return row;
+			string loadBlocker = manager == null ? unavailable : manager.LoadSpaceBlocker(id);
+			return new CatalogRows.Entry
+			{
+				Kind = CatalogRows.SpaceKind, Id = id, Name = space.name, Current = active,
+				Status = MenuCopy.Get("Map", active ? "space.active" : "space.presence." + (manager?.GetSpacePresence(id) ?? MapPresence.Unknown)),
+				LoadBlocker = loadBlocker,
+				Load = () => SpaceManager.Instance?.LoadSpace(id),
+				EditTooltip = MenuCopy.Get("Map", "space.edit"),
+				EditBlocker = manager == null ? unavailable : active ? manager.RenameSpaceBlocker() : loadBlocker,
+				Edit = () => RenameSpace(id),
+				Rename = name => SpaceManager.Instance?.Space?.id == id && SpaceManager.Instance.RenameSpace(name),
+				MaxNameLength = Space.MaxNameLength,
+				DeleteTooltip = MenuCopy.Get("Map", "space.delete"),
+				DeleteBlocker = manager == null || alerts == null ? unavailable : manager.DeleteSpaceBlocker(id),
+				Delete = () => RequestSpaceDeletion(id),
+			};
 		}
 
 		private void Rebuild()
@@ -166,6 +161,7 @@ namespace Anaglyph.LaserTag.Interface
 			Space currentSpace = manager?.Space;
 			List<Space> spaces = manager != null ? new List<Space>(manager.Spaces) : new List<Space>();
 
+			rows.BeginRebuild();
 			mapList.Clear();
 			if (spaces.Count == 0)
 			{
@@ -177,17 +173,17 @@ namespace Anaglyph.LaserTag.Interface
 				bool active = space == currentSpace;
 				VisualElement group = new() { name = "space-" + space.id, userData = space.id };
 				group.AddToClassList("catalog-space");
-				group.Add(BuildSpaceRow(space, active, manager));
+				group.Add(rows.Build(ForSpace(space, active, manager)));
 				VisualElement children = new(); children.AddToClassList("catalog-maps"); group.Add(children);
 				List<Map> maps = new(space.maps);
 				maps.Sort((a, b) => b.lastUsed.CompareTo(a.lastUsed));
-				foreach (Map map in maps) children.Add(mapRows.Build(map, map == currentMap, manager, editMap));
-				if (active) children.Add(MapRows.NewMapButton(manager, editMap));
+				foreach (Map map in maps) children.Add(rows.Build(CatalogRows.ForMap(map, map == currentMap, manager, editMap)));
+				if (active) children.Add(CatalogRows.NewMapButton(manager, editMap));
 				mapList.Add(group);
 			}
 			mapList.MakeButtonsActOnPress();
 			newSpaceButton.text = MenuCopy.Get("Map", "space.new");
-			MapRows.SetBlocker(newSpaceButton, manager == null ? MenuCopy.Get("Map", "maps.unavailable") : manager.NewSpaceBlocker());
+			CatalogRows.SetBlocker(newSpaceButton, manager == null ? MenuCopy.Get("Map", "maps.unavailable") : manager.NewSpaceBlocker());
 		}
 	}
 }

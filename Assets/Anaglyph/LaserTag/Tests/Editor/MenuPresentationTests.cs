@@ -102,14 +102,13 @@ namespace Anaglyph.LaserTag.Tests
 		}
 
 		[UnityTest]
-		public IEnumerator DismissingWarningsReturnsToSpaceDetails()
+		public IEnumerator DismissingWarningsReturnsToThePageBehindThem()
 		{
 			var root = Load("GameMenu");
 			for (int i = 0; i < 2; i++) yield return null;
 			var nav = NavView.RequireIn(root);
 			var maps = root.Q<NavView>("maps-nav");
-			var space = maps.GetPage("space-details");
-			using var binder = new SpaceDetailsBinder(space);
+			var space = maps.GetPage("manage-maps-page");
 			maps.GoToPage(space);
 			using var errors = new MenuAlerts(MenuErrorArea.Game);
 			errors.Bind(nav);

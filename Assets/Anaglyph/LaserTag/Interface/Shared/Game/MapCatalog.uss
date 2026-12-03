@@ -23,27 +23,11 @@
     flex-shrink: 0;
 }
 
-.catalog-space-row,
-.catalog-map-row {
+.catalog-row {
     flex-direction: row;
     align-items: center;
 }
 
-.catalog-space-name {
-    flex-grow: 1;
-    flex-shrink: 1;
-    min-width: 0;
-    font-size: 22px;
-    -unity-font-definition: var(--font-bold);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    margin-left: 4px;
-}
-
-.catalog-space-row {
-    min-height: 48px;
-}
 
 .catalog-maps {
     margin-left: 12px;
@@ -52,8 +36,8 @@
     border-left-color: var(--primary, rgb(150, 150, 150));
 }
 
-.catalog-map-row > .map-row,
-.catalog-space-row > .map-row {
+.catalog-row > .map-row,
+.catalog-row > .catalog-rename-field {
     flex-grow: 1;
     flex-shrink: 1;
     min-width: 0;
@@ -65,7 +49,25 @@
     padding-right: 10px;
 }
 
-.catalog-map-name {
+/* the field stands exactly where the button did, and its input fills it */
+.catalog-row > .catalog-rename-field {
+    padding: 0;
+    margin-top: var(--spacing-small, 4px);
+    margin-bottom: var(--spacing-small, 4px);
+    margin-left: 3px;
+    margin-right: 3px;
+}
+
+.catalog-row > .catalog-rename-field > .unity-base-text-field__input {
+    flex-grow: 1;
+    align-self: stretch;
+    height: auto;
+    margin: 0;
+    padding-left: 10px;
+    padding-right: 10px;
+}
+
+.catalog-row-name {
     flex-grow: 1;
     flex-shrink: 1;
     min-width: 0;
@@ -73,6 +75,12 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+.catalog-row--space .catalog-row-name,
+.catalog-row--space .catalog-rename-field {
+    font-size: 22px;
+    -unity-font-definition: var(--font-bold);
 }
 
 .catalog-row-status {
@@ -109,23 +117,26 @@
     background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/trash.svg");
 }
 
-.catalog-map-row > .catalog-row-action,
-.catalog-space-row > .catalog-row-action {
+.catalog-row > .catalog-row-action {
     display: none;
 }
 
-.catalog-map-row--hovered > .catalog-row-action,
-.catalog-space-row--hovered > .catalog-row-action {
+.catalog-row--hovered > .catalog-row-action {
     display: flex;
 }
 
 /* touch screens have no hover: the loaded map and active space keep their edit buttons showing */
-.touch-screen .catalog-map-row--loaded > .catalog-edit,
-.touch-screen .catalog-space-row--active > .catalog-edit {
+.touch-screen .catalog-row--current > .catalog-edit {
     display: flex;
 }
 
-.catalog-map-row--unloadable .catalog-map-name {
+/* pressing an action would take focus from the name being typed, which already ends the rename */
+.touch-screen .catalog-row--renaming > .catalog-row-action,
+.catalog-row--hovered.catalog-row--renaming > .catalog-row-action {
+    display: none;
+}
+
+.catalog-row--unloadable .catalog-row-name {
     opacity: 0.5;
 }
 

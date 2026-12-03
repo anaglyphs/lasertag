@@ -16,10 +16,10 @@ namespace Anaglyph.LaserTag.Interface
 		[SerializeField] private bool operatorMode;
 		private MapPickerBinder picker;
 
-		public void Bind(VisualElement root, NavPage spaceDetails, Action editMap, AlertPresenter alerts)
+		public void Bind(VisualElement root, Action editMap, AlertPresenter alerts)
 		{
 			picker ??= new MapPickerBinder(operatorMode);
-			picker.Bind(root, editMap, spaceDetails.NavigateHere, alerts);
+			picker.Bind(root, editMap, alerts);
 		}
 
 		public void Unbind() => picker?.Dispose();

@@ -93,13 +93,6 @@ namespace Anaglyph.LaserTag.Tests.PlayMode
 				Assert.That(reloaded.maps.Count, Is.EqualTo(1));
 				Assert.That(manager.LoadMap(first.id), Is.True);
 				Assert.That(space.maps.Count, Is.EqualTo(1));
-
-				if (manager.Role == SpaceRole.Offline)
-				{
-					string frame = space.frameId;
-					Assert.That(manager.ResetAlignment(), Is.True);
-					Assert.That(space.frameId, Is.Not.EqualTo(frame));
-				}
 			}
 			finally
 			{

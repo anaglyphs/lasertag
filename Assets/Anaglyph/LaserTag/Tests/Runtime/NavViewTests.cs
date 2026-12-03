@@ -338,7 +338,7 @@ namespace Anaglyph.LaserTag.Tests
 			var first = nav.CurrentPage;
 			var maps = game.Q<NavView>("maps-nav");
 			var match = game.Q<NavView>("match-nav");
-			maps.GoToPage("space-details");
+			maps.GoToPage("manage-maps-page");
 			maps.AddToClassList("game-menu-hidden");
 			match.RemoveFromClassList("game-menu-hidden");
 			yield return Layout();
@@ -353,7 +353,7 @@ namespace Anaglyph.LaserTag.Tests
 			nav.DismissModal(error);
 			yield return Settled();
 			Assert.That(nav.CurrentPage, Is.SameAs(first));
-			Assert.That(maps.CurrentPage.name, Is.EqualTo("space-details"));
+			Assert.That(maps.CurrentPage.name, Is.EqualTo("manage-maps-page"));
 			Assert.That(match.CurrentPage.name, Is.EqualTo("match-page"));
 		}
 

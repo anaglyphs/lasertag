@@ -8,9 +8,12 @@
         </Bindings>
     </Anaglyph.Menu.NavHeader>
     <ui:VisualElement class="panel-content">
-        <ui:ScrollView mode="Vertical" class="map-settings-scroll">
-            <ui:Instance template="MapNameField"/>
-        </ui:ScrollView>
+        <ui:Instance template="MapNameField"/>
+        <ui:Label name="map-editing-unsupported-label" class="map-editing-unsupported">
+            <Bindings>
+                <UnityEngine.Localization.LocalizedString property="text" table="Map" entry="OperatorMapSettingsPage.map-editing-unsupported-label.text"/>
+            </Bindings>
+        </ui:Label>
         <ui:Button name="finish-editing-button">
             <Bindings>
                 <UnityEngine.Localization.LocalizedString property="text" table="Map" entry="GameMapEditingPage.finish-editing-button.text"/>

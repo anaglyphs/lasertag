@@ -838,6 +838,10 @@ MonoBehaviour:
     m_Localized: "Recognizing where you are\u2026\nLooking and walking around"
     m_Metadata:
       m_Items: []
+  - m_Id: 29042098769485824
+    m_Localized: Operator map editing isn't supported yet.
+    m_Metadata:
+      m_Items: []
   references:
     version: 2
     RefIds:

@@ -14,7 +14,7 @@ namespace Anaglyph.LaserTag.Interface
 		private readonly ScrollView mapList;
 		private readonly FlashingLabel recognizingLabel;
 		private readonly Action editMap;
-		private readonly MapRows mapRows = new();
+		private readonly CatalogRows rows = new();
 
 		public LoadedSpaceMapsBinder(VisualElement section, Action editMap)
 		{
@@ -55,8 +55,8 @@ namespace Anaglyph.LaserTag.Interface
 			mapList.Clear();
 			if (recognizing) return;
 
-			foreach (Map map in space.maps) mapList.Add(mapRows.Build(map, map == manager.Map, manager, editMap));
-			mapList.Add(MapRows.NewMapButton(manager, editMap));
+			foreach (Map map in space.maps) mapList.Add(rows.Build(CatalogRows.ForMap(map, map == manager.Map, manager, editMap)));
+			mapList.Add(CatalogRows.NewMapButton(manager, editMap));
 			mapList.MakeButtonsActOnPress();
 		}
 

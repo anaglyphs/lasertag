@@ -40,8 +40,6 @@ namespace Anaglyph.LaserTag.Operator
 		private NavView mapsNav;
 		private NavPage mapEditingPage;
 		private MapNameBinder mapName;
-		private SpaceDetailsBinder spaceDetails;
-		private NavPage spaceDetailsPage;
 		private bool mapSettingsPresented;
 		private MenuAlerts mapAlerts;
 
@@ -166,9 +164,7 @@ namespace Anaglyph.LaserTag.Operator
 			HeadsetConfiguration.Changed -= RefreshHeadsetConfigurationControls;
 			if (mapsNav != null) mapsNav.Changed -= OnMapsPageChanged;
 			mapAlerts?.Unbind();
-			spaceDetails?.Dispose();
 			mapName?.Dispose();
-			spaceDetails = null;
 			mapName = null;
 			mapSettingsPresented = false;
 			mapsNav = null;
@@ -190,9 +186,7 @@ namespace Anaglyph.LaserTag.Operator
 			if (mapManager == null)
 				throw new InvalidOperationException("OperatorMenu requires MapManagerUI on the same object.");
 			mapEditingPage = mapsNav.GetPage("map-editing-page");
-			spaceDetailsPage = mapsNav.GetPage("space-details");
-			spaceDetails = new SpaceDetailsBinder(spaceDetailsPage);
-			mapManager.Bind(Require<VisualElement>(mapsNav, "map-catalog-section"), spaceDetailsPage,
+			mapManager.Bind(Require<VisualElement>(mapsNav, "map-catalog-section"),
 				() => mapsNav.GoToPage(mapEditingPage), mapAlerts);
 			mapName = new MapNameBinder(Require<VisualElement>(mapEditingPage, "map-name-section"));
 
@@ -212,7 +206,6 @@ namespace Anaglyph.LaserTag.Operator
 		private void RefreshMapSettings()
 		{
 			if (mapSettingsPresented) mapName.Refresh();
-			if (mapsNav?.CurrentPage == spaceDetailsPage) spaceDetails?.Refresh();
 		}
 
 		private void Start()
