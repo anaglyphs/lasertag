@@ -59,7 +59,7 @@ namespace Anaglyph.XR.SharedSpaces
 
 				StringBuilder info = new();
 				info.AppendLine($"captured {DateTime.Now:u}, build {NetcodeManagement.GameVersion}, device {SystemInfo.deviceModel}");
-				AppendState(info, VisualColocationConstraintProvider.Active);
+				AppendState(info, VisualColocationConstraintProvider.Instance);
 
 				await Save(info, folder, "map", () => EnvScan.CaptureAsync(scanner, label: "live map"));
 

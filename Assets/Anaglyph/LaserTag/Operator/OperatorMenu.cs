@@ -62,12 +62,9 @@ namespace Anaglyph.LaserTag.Operator
 		private MatchStartWarningsBinder matchStartWarnings;
 		private OperatorUpdatePrompt updatePrompt;
 
-		[SerializeField] private Material tagIndicatorMaterial;
 
 		private VisualElement viewport;
 		private Camera viewportCamera;
-		private AprilTagSetupWizard tagSetupWizard;
-		private AprilTagSetupViewport tagSetupViewport;
 
 		private const string sidebarWidthPref = "OperatorMenu.SidebarWidth";
 		private const string networkHeightPref = "OperatorMenu.NetworkHeight";
@@ -132,9 +129,6 @@ namespace Anaglyph.LaserTag.Operator
 			BindMapEditing(root);
 
 			BindViewportToCamera(root);
-			tagSetupViewport = new AprilTagSetupViewport(tagIndicatorMaterial);
-			viewport.Add(tagSetupViewport);
-			tagSetupWizard = new AprilTagSetupWizard(mapsNav, tagSetupViewport.FocusTags);
 			RestoreSplitSizes(root);
 
 			bindings.Click(hostButton, StartHosting);
@@ -155,10 +149,6 @@ namespace Anaglyph.LaserTag.Operator
 
 		private void OnDisable()
 		{
-			tagSetupWizard?.Dispose();
-			tagSetupWizard = null;
-			tagSetupViewport?.RemoveFromHierarchy();
-			tagSetupViewport = null;
 			refreshCancellation?.Cancel();
 			refreshCancellation?.Dispose();
 			refreshCancellation = null;
@@ -187,14 +177,7 @@ namespace Anaglyph.LaserTag.Operator
 			matchNav = null;
 		}
 
-		private void Update()
-		{
-			RefreshMapSettings();
-			tagSetupWizard?.Tick();
-		}
-
-		private void LateUpdate() =>
-			tagSetupViewport?.Refresh(viewportCamera, Maps.SpaceManager.Instance?.Space);
+		private void Update() => RefreshMapSettings();
 
 		/// <summary>
 		/// The operator edits map names and space alignment without an editing mode:
@@ -208,7 +191,7 @@ namespace Anaglyph.LaserTag.Operator
 				throw new InvalidOperationException("OperatorMenu requires MapManagerUI on the same object.");
 			mapEditingPage = mapsNav.GetPage("map-editing-page");
 			spaceDetailsPage = mapsNav.GetPage("space-details");
-			spaceDetails = new SpaceDetailsBinder(spaceDetailsPage, operatorMode: true);
+			spaceDetails = new SpaceDetailsBinder(spaceDetailsPage);
 			mapManager.Bind(Require<VisualElement>(mapsNav, "map-catalog-section"), spaceDetailsPage,
 				() => mapsNav.GoToPage(mapEditingPage), mapAlerts);
 			mapName = new MapNameBinder(Require<VisualElement>(mapEditingPage, "map-name-section"));
@@ -533,7 +516,6 @@ namespace Anaglyph.LaserTag.Operator
 				{
 					"battery" => (DescribeBattery(telemetry), BatteryChipClass(telemetry)),
 					"alignment" => (DescribeAlignment(telemetry), AlignmentChipClass(telemetry)),
-					"source" => (DescribeActiveSource(avatar), null),
 					"left-hand" => (DescribeTracking(telemetry.leftHandTracking),
 						TrackingChipClass(telemetry.leftHandTracking)),
 					"right-hand" => (DescribeTracking(telemetry.rightHandTracking),
@@ -619,14 +601,6 @@ namespace Anaglyph.LaserTag.Operator
 		/// Reads as "aligned 3/4": how many of the references that headset can see agree with
 		/// the alignment it is standing in.
 		/// </summary>
-		private static string DescribeActiveSource(PlayerAvatar avatar)
-		{
-			if (!avatar.HeadsetStatus) return "";
-			HeadsetReadiness state = avatar.HeadsetStatus.Readiness;
-			string key = state.activeMethod switch {
-				ColocationManager.ColocationMethod.AprilTag => "alignment.tags", _ => "alignment.anchors" };
-			return MenuCopy.Get("Map", key);
-		}
 		private static string DescribeAlignment(HeadsetTelemetry telemetry) => telemetry.alignment switch
 		{
 			ColocationAlignmentState.Localized => telemetry.constraintCount > 0

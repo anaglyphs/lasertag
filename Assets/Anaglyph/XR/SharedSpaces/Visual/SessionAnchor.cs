@@ -4,7 +4,6 @@ using Anaglyph.Netcode.SyncVariables;
 using UnityEngine;
 using UnityEngine.XR.ARFoundation;
 using UnityEngine.XR.ARSubsystems;
-using Anaglyph.XR.SharedSpaces.SharedAnchors;
 using Object = UnityEngine.Object;
 using SerializableGuid = UnityEngine.XR.ARSubsystems.SerializableGuid;
 

@@ -88,7 +88,6 @@ namespace Anaglyph.LaserTag.Tests
 		{
 			Call("InitializeUI", root);
 			MapEditor.MapEditor.ActiveChanged += Handler<Action<bool>>("OnMapEditorStateChanged");
-			MapEditor.MapEditor.TagRegistrationRequested += Handler<Action>("ShowSpaceAlignment");
 			Call("OnMatchStateChanged", MatchState.NotPlaying);
 			Call("ShowSection", GameMenu.Section.Match);
 		}
@@ -129,15 +128,12 @@ namespace Anaglyph.LaserTag.Tests
 		[TestCase(MatchState.Countdown)]
 		[TestCase(MatchState.Playing)]
 		[TestCase(MatchState.RoundBreak)]
-		public void ActiveMatchClosesTheEditorAndRejectsSpaceSettings(MatchState state)
+		public void ActiveMatchClosesTheEditor(MatchState state)
 		{
 			Call("ShowMatchObjects");
 			Assert.That(MapEditor.MapEditor.IsActive, Is.True);
 			Call("OnMatchStateChanged", state);
 			Assert.That(match.CurrentPage.name, Is.EqualTo("playing-page"));
-			Assert.That(MapEditor.MapEditor.IsActive, Is.False);
-			MapEditor.MapEditor.RequestTagRegistration();
-			Assert.That(maps.ClassListContains("game-menu-hidden"), Is.True);
 			Assert.That(MapEditor.MapEditor.IsActive, Is.False);
 			Call("OnMatchStateChanged", MatchState.NotPlaying);
 			Assert.That(match.CurrentPage.name, Is.EqualTo("match-page"));
@@ -355,22 +351,6 @@ namespace Anaglyph.LaserTag.Tests
 			Call("OnMatchStateChanged", MatchState.NotPlaying);
 			Assert.That(match.CurrentPage.name, Is.EqualTo("match-page"));
 			Assert.That(MapEditor.MapEditor.IsActive, Is.False);
-		}
-
-		[Test]
-		public void TagRegistrationOpensSpaceSettingsAndBackReturnsToMatch()
-		{
-			Assert.That(maps.ClassListContains("game-menu-hidden"), Is.True);
-			Assert.That(match.ClassListContains("game-menu-hidden"), Is.False);
-
-			MapEditor.MapEditor.RequestTagRegistration();
-			Assert.That(maps.ClassListContains("game-menu-hidden"), Is.False);
-			Assert.That(maps.CurrentPage.name, Is.EqualTo("space-details"));
-			Assert.That(match.CurrentPage.name, Is.EqualTo("match-page"));
-
-			maps.GoBack();
-			Assert.That(maps.ClassListContains("game-menu-hidden"), Is.True, "Back from space settings returns to the match pages.");
-			Assert.That(match.ClassListContains("game-menu-hidden"), Is.False);
 		}
 
 		[Test]

@@ -686,14 +686,6 @@
       "dependencies": {},
       "hash": "a122dc90cbe2d4cc2669ddad00b12b3917ef934b"
     },
-    "jp.keijiro.apriltag": {
-      "version": "file:jp.keijiro.apriltag",
-      "depth": 0,
-      "source": "embedded",
-      "dependencies": {
-        "com.unity.burst": "1.6.5"
-      }
-    },
     "com.unity.modules.adaptiveperformance": {
       "version": "1.0.0",
       "depth": 0,

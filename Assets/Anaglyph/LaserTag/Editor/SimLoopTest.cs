@@ -315,7 +315,7 @@ namespace Anaglyph.LaserTag.Editor
 		private bool TryIdealCorrection(out Pose4 ideal)
 		{
 			ideal = Pose4.Identity;
-			VisualColocationConstraintProvider provider = VisualColocationConstraintProvider.Active;
+			VisualColocationConstraintProvider provider = VisualColocationConstraintProvider.Instance;
 			if (provider == null || MainXRRig.Instance == null) return false;
 			Pose canon = provider.Alignment.CanonSpacePose;
 			Matrix4x4 start = Matrix4x4.TRS(roomStart.position, roomStart.rotation, Vector3.one);
@@ -335,7 +335,7 @@ namespace Anaglyph.LaserTag.Editor
 		// the head where the uncorrected alignment places it: where corrections act
 		private Vector3 HeadInCanon()
 		{
-			VisualColocationConstraintProvider provider = VisualColocationConstraintProvider.Active;
+			VisualColocationConstraintProvider provider = VisualColocationConstraintProvider.Instance;
 			Pose canon = provider != null ? provider.Alignment.CanonSpacePose : Pose.identity;
 			Vector3 local = MainXRRig.TrackingSpace.InverseTransformPoint(MainXRRig.Camera.transform.position);
 			return canon.position + canon.rotation * local;

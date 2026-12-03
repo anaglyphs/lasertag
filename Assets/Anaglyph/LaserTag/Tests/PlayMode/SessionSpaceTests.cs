@@ -12,7 +12,6 @@ using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
-using Method = Anaglyph.LaserTag.ColocationManager.ColocationMethod;
 using Space = Anaglyph.LaserTag.Maps.Space;
 
 namespace Anaglyph.LaserTag.Tests.PlayMode
@@ -139,19 +138,6 @@ namespace Anaglyph.LaserTag.Tests.PlayMode
 				Mark("switched-map", manager.Map.id);
 				yield return WaitMark("client-saw-map", Step);
 
-				// method switch into two-tag mode: the frame moves, everyone re-aligns
-				string frameBefore = space.frameId;
-				Assert.That(manager.Alignment.SetMethod(Method.AprilTag), Is.True);
-				yield return null;
-				Assert.That(space.frameId, Is.Not.EqualTo(frameBefore));
-				Assert.That(ColocationManager.Instance.ActiveMethod, Is.EqualTo(Method.AprilTag));
-				Mark("switched-method", space.frameId);
-				yield return WaitMark("client-saw-method", Step);
-
-				// a client's request, applied here and published back
-				yield return WaitFor(() => Mathf.Abs(space.alignment.tagSizeCm - 13f) < .001f, Step, "the client's tag size request");
-				Mark("host-saw-size");
-
 				yield return WaitMark("client-done", Step);
 				NetcodeManagement.Disconnect();
 				yield return WaitFor(() => !SyncBus.Active && manager.Role == SpaceRole.Offline, Step, "the host to go offline");
@@ -204,7 +190,6 @@ namespace Anaglyph.LaserTag.Tests.PlayMode
 				Assert.That(manager.Space.frameId, Is.EqualTo(hostFrame));
 				Assert.That(manager.Map, Is.Not.Null);
 				Assert.That(manager.Map.id, Is.EqualTo(hostMap));
-				Assert.That(manager.Space.alignment.method, Is.EqualTo(Method.Visual));
 				yield return WaitFor(() => !manager.IsChangingMap, Step, "the host's map to settle");
 				// both editors share one catalog folder on this machine, so the file itself cannot be checked;
 				// what can be is that a client's save is a no-op while it shows the host's space
@@ -220,19 +205,6 @@ namespace Anaglyph.LaserTag.Tests.PlayMode
 				Assert.That(manager.Space.id, Is.EqualTo(hostSpace));
 				Assert.That(manager.Space.frameId, Is.EqualTo(hostFrame), "a map switch keeps the frame");
 				Mark("client-saw-map");
-
-				yield return WaitMark("switched-method", Step);
-				string newFrame = ReadMark("switched-method");
-				yield return WaitFor(() => manager.Space.frameId == newFrame && manager.Space.alignment.method == Method.AprilTag, Step, "the method switch");
-				yield return null;
-				Assert.That(ColocationManager.Instance.ActiveMethod, Is.EqualTo(Method.AprilTag));
-				Assert.That(manager.Alignment.UsingTwoTagMode, Is.True);
-				Mark("client-saw-method");
-
-				Assert.That(manager.Alignment.TagSizeBlocker(), Is.Null);
-				Assert.That(manager.Alignment.SetTagSize(13f), Is.True, "a client asks the host");
-				yield return WaitMark("host-saw-size", Step);
-				yield return WaitFor(() => Mathf.Abs(manager.Space.alignment.tagSizeCm - 13f) < .001f, Step, "the host's answer");
 
 				NetcodeManagement.Disconnect();
 				yield return WaitFor(() => !SyncBus.Active && manager.Role == SpaceRole.Offline && manager.Space != null && manager.Space.id == localSpace, Step, "the local space to come back");

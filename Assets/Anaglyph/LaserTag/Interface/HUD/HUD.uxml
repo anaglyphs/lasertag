@@ -48,12 +48,5 @@
         <ui:VisualElement picking-mode="Ignore" name="connection-hud" class="hud-overlay" style="display: flex;">
             <ui:Label picking-mode="Ignore" name="connection-label"  class="connection-label din-expanded bold"/>
         </ui:VisualElement>
-        <ui:VisualElement picking-mode="Ignore" name="tag-registration-hud" class="hud-overlay" style="display: none;">
-            <Anaglyph.Menu.FlashingLabel picking-mode="Ignore" name="tag-registration-label" class="connection-label din-expanded bold" flashing="true">
-                <Bindings>
-                    <UnityEngine.Localization.LocalizedString property="text" table="HUDMenu" entry="tag-registration-label.text" />
-                </Bindings>
-            </Anaglyph.Menu.FlashingLabel>
-        </ui:VisualElement>
     </ui:VisualElement>
 </ui:UXML>

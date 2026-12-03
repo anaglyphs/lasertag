@@ -7,8 +7,7 @@ using UnityEngine;
 namespace Anaglyph.LaserTag.Maps
 {
 	/// <summary>
-	/// The space files in one directory: <c>&lt;id&gt;.json</c> for a space, <c>&lt;id&gt;.private.json</c>
-	/// for what only this device knows about it, <c>&lt;id&gt;.vmap</c> for its visual map and one
+	/// The space files in one directory: <c>&lt;id&gt;.json</c> for a space, <c>&lt;id&gt;.vmap</c> for its visual map and one
 	/// <c>vocabulary.vvoc</c> for the catalog. Only maps with objects are kept, and only the
 	/// spaces <see cref="Keeps"/> says. Every write goes to a <c>.tmp</c> file first and
 	/// replaces the old one. One unreadable file is skipped and logged; it never makes the
@@ -18,6 +17,7 @@ namespace Anaglyph.LaserTag.Maps
 	{
 		public const string CatalogFolder = "spaces-v3";
 		public const string VocabularyFile = "vocabulary.vvoc";
+		// files of tag anchors that versions with tag alignment left beside a space: never a space, deleted with it
 		private const string PrivateSuffix = ".private.json";
 		private const string VisualMapExtension = ".vmap";
 
@@ -28,8 +28,8 @@ namespace Anaglyph.LaserTag.Maps
 		/// <summary>Every space is kept, whatever is in it: for simulation, whose spaces are only ever visual maps.</summary>
 		public bool KeepsEverySpace { get; set; }
 
-		/// <summary>Whether the space is worth a file: objects are placed in it or tags are registered in it.</summary>
-		public bool Keeps(Space space) => KeepsEverySpace || space.HasPlacedObjects || space.HasTags;
+		/// <summary>Whether the space is worth a file: objects are placed in it.</summary>
+		public bool Keeps(Space space) => KeepsEverySpace || space.HasPlacedObjects;
 
 #if UNITY_EDITOR
 		/// <summary>Set: the catalog a test plays from, whichever build profile is active.</summary>
@@ -40,7 +40,7 @@ namespace Anaglyph.LaserTag.Maps
 #endif
 
 		public string SpacePath(string id) => Path.Combine(Directory, id + ".json");
-		public string PrivatePath(string id) => Path.Combine(Directory, id + PrivateSuffix);
+		private string PrivatePath(string id) => Path.Combine(Directory, id + PrivateSuffix);
 		public string VisualMapPath(string id) => Path.Combine(Directory, id + VisualMapExtension);
 		public string VocabularyPath => Path.Combine(Directory, VocabularyFile);
 
@@ -114,7 +114,7 @@ namespace Anaglyph.LaserTag.Maps
 			return WriteAtomically(SpacePath(space.id), JsonUtility.ToJson(kept, true));
 		}
 
-		/// <summary>Removes the space, its visual map and its private file. True when nothing of it is left.</summary>
+		/// <summary>Removes the space and its visual map. True when nothing of it is left.</summary>
 		public bool Delete(string id)
 		{
 			if (!Space.ValidId(id)) return false;
@@ -154,38 +154,6 @@ namespace Anaglyph.LaserTag.Maps
 				success = false;
 			}
 			return success;
-		}
-
-		/// <summary>This device's private references for a space, or null when there are none it can read.</summary>
-		public PrivateReferences LoadPrivate(string spaceId)
-		{
-			if (!Space.ValidId(spaceId)) return null;
-			string path = PrivatePath(spaceId);
-			if (!File.Exists(path)) return null;
-			PrivateReferences references;
-			try
-			{
-				references = JsonUtility.FromJson<PrivateReferences>(File.ReadAllText(path));
-			}
-			catch (Exception e)
-			{
-				Debug.LogWarning($"[{nameof(SpaceStore)}] skipped unreadable private file {path}: {e.GetType().Name}: {e.Message}");
-				return null;
-			}
-			if (references == null || references.spaceId != spaceId || !Space.ValidId(references.frameId))
-			{
-				Debug.LogWarning($"[{nameof(SpaceStore)}] skipped {path}: it does not describe space {spaceId}");
-				return null;
-			}
-			references.Sanitize();
-			return references;
-		}
-
-		public bool SavePrivate(PrivateReferences references)
-		{
-			if (references == null) throw new ArgumentNullException(nameof(references));
-			if (!Space.ValidId(references.spaceId)) throw new ArgumentException("Private references need a valid space id.", nameof(references));
-			return WriteAtomically(PrivatePath(references.spaceId), JsonUtility.ToJson(references, true));
 		}
 
 		/// <summary>Writes a <c>.tmp</c> file beside the target and replaces the target with it.</summary>

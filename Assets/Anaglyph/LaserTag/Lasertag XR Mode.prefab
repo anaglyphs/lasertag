@@ -146,7 +146,6 @@ MonoBehaviour:
   deleteSound: {fileID: 8300000, guid: 90b33cc547ecb4b0eb1dcef5c169f116, type: 3}
   rotationSpeed: 300
   distanceSpeed: 3
-  measurementTipDistance: 0.08
   handSubject: {fileID: 4690625453757267056}
   lineRenderer: {fileID: 7151539148833430239}
 --- !u!120 &7151539148833430239
@@ -514,7 +513,6 @@ MonoBehaviour:
   deleteSound: {fileID: 8300000, guid: 90b33cc547ecb4b0eb1dcef5c169f116, type: 3}
   rotationSpeed: 300
   distanceSpeed: 3
-  measurementTipDistance: 0.08
   handSubject: {fileID: 4269192228584513475}
   lineRenderer: {fileID: 6259261133466939747}
 --- !u!120 &6259261133466939747
@@ -2610,7 +2608,7 @@ MonoBehaviour:
   <trackablesChanged>k__BackingField:
     m_PersistentCalls:
       m_Calls: []
-  m_AnchorPrefab: {fileID: 9207545519972864484, guid: 93b67d91d968440818b656460fab7c5b, type: 3}
+  m_AnchorPrefab: {fileID: 0}
 --- !u!114 &9183178701382868414
 MonoBehaviour:
   m_ObjectHideFlags: 0

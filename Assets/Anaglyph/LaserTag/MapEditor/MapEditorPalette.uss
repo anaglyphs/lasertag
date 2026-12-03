@@ -117,8 +117,8 @@
     display: none;
 }
 
-/* While objects are placed, the menu page that opened the editor also closes it */
-.palette-actions--placing-objects .palette-done {
+/* The menu page that opened the editor also closes it */
+.palette-done {
     display: none;
 }
 
@@ -197,7 +197,7 @@
 }
 
 /* The menu is off screen while objects are placed, so the palette closes the editor itself */
-.touch-screen .palette-actions--placing-objects .palette-done {
+.touch-screen .palette-done {
     display: flex;
 }
 

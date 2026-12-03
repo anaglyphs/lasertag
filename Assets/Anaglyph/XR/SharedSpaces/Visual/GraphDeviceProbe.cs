@@ -70,7 +70,7 @@ namespace Anaglyph.XR.SharedSpaces
 			lastCpu = cpu;
 			lastCpuAt = now;
 
-			VisualColocationConstraintProvider provider = VisualColocationConstraintProvider.Active;
+			VisualColocationConstraintProvider provider = VisualColocationConstraintProvider.Instance;
 			string alignment = provider != null ? $"{provider.Alignment.CurrentPhase} gen {provider.Alignment.Generation}" : "no provider";
 			string graph = provider?.Graph != null ? provider.Graph.Summary : "no graph";
 			string mapping = "";
@@ -229,7 +229,7 @@ namespace Anaglyph.XR.SharedSpaces
 
 		private async Awaitable SnapshotBench()
 		{
-			VisualColocationConstraintProvider provider = VisualColocationConstraintProvider.Active;
+			VisualColocationConstraintProvider provider = VisualColocationConstraintProvider.Instance;
 			VisualMap map = VisualLocalizer.Instance ? VisualLocalizer.Instance.Map : null;
 			if (provider == null || map == null)
 			{

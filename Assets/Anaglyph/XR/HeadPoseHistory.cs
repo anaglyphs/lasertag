@@ -346,9 +346,7 @@ namespace Anaglyph.XR
 			return ts.tvSec * 1_000_000_000L + ts.tvNsec;
 		}
 #else
-		// Editor / non-Android fallback. AR frame timestamps in the simulator
-		// won't line up with this, but AprilTag detection isn't functional there
-		// anyway (BGRA path throws), so it doesn't matter in practice.
+		// Editor / non-Android fallback: the simulator's frames are stamped on this clock
 		public static long MonotonicNs() =>
 			(long)(Time.timeAsDouble * 1e9);
 #endif

@@ -110,13 +110,9 @@ namespace Anaglyph.LaserTag.EnvSyncing
 		private readonly Queue<(ulong client, SpaceFrame context)> snapshotQueue = new();
 		private readonly Dictionary<ulong, float> lastSnapshotRequest = new();
 
-		// Scans are shared under every colocation method: the space's integration gate already
-		// decides whether the local frame is trusted. Peers only need to agree on the method
-		// family they are aligned with
-		private bool CanShareScan => ColocationManager.Instance != null && SpaceManager.Instance != null &&
-			(ColocationManager.UsesSavedReferences(ColocationManager.Instance.ActiveMethod) && ColocationManager.UsesSavedReferences(SpaceManager.Instance.Alignment.SelectedMethod) ||
-			 ColocationManager.Instance.ActiveMethod == SpaceManager.Instance.Alignment.SelectedMethod);
-		private static bool CanIntegrate => SpaceManager.Instance != null && SpaceManager.Instance.Alignment.CanIntegrateEnvironment;
+		private bool CanShareScan => ColocationManager.Instance != null && SpaceManager.Instance != null;
+		// scans are integrated and shared in the shown space's frame only
+		private static bool CanIntegrate => SpaceManager.Instance != null && SpaceManager.Instance.Space != null && ColocationManager.HoldsSharedFrame;
 		bool IEnvIntegrationGate.CanIntegrate => CanIntegrate;
 		private bool CanSendScan => CanShareScan && CanIntegrate;
 		private static SpaceFrame CurrentFrame => SpaceManager.Instance != null ? SpaceManager.Instance.Frame : default;

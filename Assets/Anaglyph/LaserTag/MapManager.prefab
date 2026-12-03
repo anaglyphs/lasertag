@@ -9,16 +9,10 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 8602809240530545973}
-  - component: {fileID: 5227507271294134687}
   - component: {fileID: 8956260993336716548}
   - component: {fileID: 2865989476549954882}
   - component: {fileID: 6911126833990273307}
   - component: {fileID: 9142721848964367083}
-  - component: {fileID: 219892528580798013}
-  - component: {fileID: 1088323605287642758}
-  - component: {fileID: 3794738929113082028}
-  - component: {fileID: 8030733127724905774}
-  - component: {fileID: 6247691024657539827}
   - component: {fileID: 4542216402505528524}
   - component: {fileID: 4959272462355547871}
   - component: {fileID: 4349437884803312086}
@@ -45,18 +39,6 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!114 &5227507271294134687
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 5901269829941828840}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 8207fbfb35514602b8a0d22665607680, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Anaglyph.XRTemplate.SharedSpaces::Anaglyph.XRTemplate.SharedSpaces.AnchorRegistry
 --- !u!114 &8956260993336716548
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -71,7 +53,6 @@ MonoBehaviour:
   m_EditorClassIdentifier: Anaglyph.Lasertag::Anaglyph.LaserTag.LaserTagMapCoordinator
   colocationManager: {fileID: 6911126833990273307}
   objectDatabase: {fileID: 11400000, guid: 93790f38bf42f48f9baa20fd8c0411a3, type: 2}
-  probeTimeoutSeconds: 8
   saveDebounceSeconds: 2
 --- !u!114 &2865989476549954882
 MonoBehaviour:
@@ -104,8 +85,6 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   colocator: {fileID: 9142721848964367083}
-  spatialAnchorColocationProvider: {fileID: 219892528580798013}
-  aprilTagColocationProvider: {fileID: 1088323605287642758}
   visualProvider: {fileID: 4959272462355547871}
 --- !u!114 &9142721848964367083
 MonoBehaviour:
@@ -128,92 +107,6 @@ MonoBehaviour:
   hideCorrectionsInHeadMovement: 0
   correctionPerMeterOfHeadMovement: 0.05
   largestHiddenCorrection: 0.2
---- !u!114 &219892528580798013
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 5901269829941828840}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: d28f806f7533c4f5594d5849a0da7b76, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Anaglyph.XRTemplate.SharedSpaces::Anaglyph.XRTemplate.SharedSpaces.SpatialAnchorConstraintProvider
-  newAnchorDistance: 3
-  placementRaycastLayerMask:
-    serializedVersion: 2
-    m_Bits: 64
---- !u!114 &1088323605287642758
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 5901269829941828840}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 957d6c28a25734df4b30a5e6455a7ef6, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Anaglyph.XRTemplate.SharedSpaces::Anaglyph.XRTemplate.SharedSpaces.TagConstraintProvider
-  lockDistanceScale: 50
-  maxHeadSpeed: 2
-  maxHeadAngSpeed: 2
-  correctionSamples: 30
-  pairPositionSigma: 0.01
-  tagPositionSigma: 0.01
-  tagYawSigmaDegrees: 2
-  revisitWalk: 1
-  visitCapacity: 16
-  anchorPositionSigma: 0.05
-  anchorYawSigmaDegrees: 2
-  anchorSettleSeconds: 0.5
-  tagTracker: {fileID: 8030733127724905774}
---- !u!114 &3794738929113082028
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 5901269829941828840}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: a7d730b41df61f94c9d86576e9c5f2f9, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: 
-  provider: {fileID: 1088323605287642758}
-  indicatorMesh: {fileID: -5322466972774305626, guid: 3a88f3fb66ef78745a11363b74fe2cd4, type: 3}
-  indicatorMaterial: {fileID: 2100000, guid: 27f6747ba6952684fbfb2d2135976c96, type: 2}
-  debugPointMesh: {fileID: 289301614986012343, guid: fd00829a26dc9fc4280b779bc4e1a4b7, type: 3}
-  debugMaterial: {fileID: 2100000, guid: 36177d644ee75d54eb969aa638671804, type: 2}
---- !u!114 &8030733127724905774
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 5901269829941828840}
-  m_Enabled: 0
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 3974b9aa56bda954c903adb0b1b1a236, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: 
-  tagSizeMeters: 0.12
-  simulatorMirrorY: 1
---- !u!114 &6247691024657539827
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 5901269829941828840}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: d0ca1501b32184f499f70771b6e9b8e1, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Anaglyph.Lasertag::Anaglyph.Lasertag.MapDebugVisuals
-  anchorColor: {r: 0, g: 1, b: 1, a: 1}
-  tagColor: {r: 1, g: 0, b: 1, a: 1}
 --- !u!114 &4542216402505528524
 MonoBehaviour:
   m_ObjectHideFlags: 0

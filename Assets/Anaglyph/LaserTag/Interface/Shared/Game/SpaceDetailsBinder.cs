@@ -11,18 +11,15 @@ namespace Anaglyph.LaserTag.Interface
 		private readonly NavPage page;
 		private readonly TextField name;
 		private readonly Button reset;
-		public AlignmentSettingsBinder Alignment { get; }
 		private bool armedReset;
 		private string boundSpace;
 
-		public SpaceDetailsBinder(NavPage page, bool operatorMode = false)
+		public SpaceDetailsBinder(NavPage page)
 		{
 			this.page = page;
 			page.MakeButtonsActOnPress();
 			name = Require<TextField>(page, "space-name-field");
 			reset = Require<Button>(page, "reset-space-alignment");
-			Alignment = new AlignmentSettingsBinder(Require<VisualElement>(page, "alignment-settings-section"), operatorMode);
-			Alignment.Changed += Refresh;
 			name.RegisterValueChangedCallback(OnNameChanged);
 			reset.clicked += Reset;
 			page.NavigatingAway += Disarm;
@@ -33,8 +30,7 @@ namespace Anaglyph.LaserTag.Interface
 			Refresh();
 		}
 		private bool IsCurrent => boundSpace != null && boundSpace == SpaceManager.Instance?.Space?.id;
-		private void FlushPendingSize() => Alignment.FlushPendingSize();
-		private void Disarm() { FlushPendingSize(); armedReset = false; Refresh(); }
+		private void Disarm() { armedReset = false; Refresh(); }
 		private void OnSpace()
 		{
 			if (boundSpace != SpaceManager.Instance?.Space?.id && page.ParentView?.CurrentPage == page) page.GoBack();
@@ -52,7 +48,6 @@ namespace Anaglyph.LaserTag.Interface
 		}
 		public void Refresh()
 		{
-			Alignment.Refresh();
 			SpaceManager manager = SpaceManager.Instance; Space space = manager?.Space;
 			if (boundSpace != space?.id)
 			{
@@ -68,8 +63,6 @@ namespace Anaglyph.LaserTag.Interface
 		}
 		public void Dispose()
 		{
-			Alignment.Changed -= Refresh;
-			Alignment.Dispose();
 			name.UnregisterValueChangedCallback(OnNameChanged);
 			reset.clicked -= Reset;
 			page.NavigatingAway -= Disarm;

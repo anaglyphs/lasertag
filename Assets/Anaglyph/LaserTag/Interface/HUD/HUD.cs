@@ -40,8 +40,7 @@ namespace Anaglyph.LaserTag.Interface.HUD
 			Death,
 			Countdown,
 			Muster,
-			Teamless,
-			TagRegistration
+			Teamless
 		}
 
 		private VisualElement connectionHUD;
@@ -50,7 +49,6 @@ namespace Anaglyph.LaserTag.Interface.HUD
 		private VisualElement countdownHUD;
 		private VisualElement musterHUD;
 		private VisualElement teamlessHUD;
-		private VisualElement tagRegistrationHUD;
 
 		private Label connectionLabel;
 		private FlashingLabel respawnLabel;
@@ -87,7 +85,6 @@ namespace Anaglyph.LaserTag.Interface.HUD
 			countdownHUD = HUDElement.Require<VisualElement>(this, "countdown-hud");
 			musterHUD = HUDElement.Require<VisualElement>(this, "muster-hud");
 			teamlessHUD = HUDElement.Require<VisualElement>(this, "teamless-hud");
-			tagRegistrationHUD = HUDElement.Require<VisualElement>(this, "tag-registration-hud");
 
 			connectionLabel = HUDElement.Require<Label>(this, "connection-label");
 			respawnLabel = HUDElement.Require<FlashingLabel>(this, "respawn-label");
@@ -337,7 +334,6 @@ namespace Anaglyph.LaserTag.Interface.HUD
 				Overlay.Countdown => countdownHUD,
 				Overlay.Muster => musterHUD,
 				Overlay.Teamless => teamlessHUD,
-				Overlay.TagRegistration => tagRegistrationHUD,
 				_ => null
 			};
 

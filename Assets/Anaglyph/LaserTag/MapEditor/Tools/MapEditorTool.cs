@@ -4,13 +4,9 @@ using Anaglyph.Audio;
 using Anaglyph.LaserTag.Maps;
 using Anaglyph.LaserTag.Player.Teams;
 using Anaglyph.XR;
-using Anaglyph.XR.AprilTags;
 using Anaglyph.XR.Input;
-using Anaglyph.XR.SharedSpaces.AprilTags;
-using AprilTag;
 using UnityEngine;
 using UnityEngine.InputSystem;
-using UnityEngine.XR;
 
 namespace Anaglyph.LaserTag.MapEditor.Tools
 {
@@ -18,9 +14,9 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 	/// The map editor's hand tool. One of these per hand, activated with the editor.
 	///
 	/// It has one mode at a time and the buttons mean whatever that mode says: the trigger places
-	/// an object, carries the one it points at while held, or registers a tag; the back button
-	/// deletes an object or unregisters a tag. Objects are never placed on other objects. Mode is
-	/// static because both hands share the palette selection and the game menu's tag mode.
+	/// an object or carries the one it points at while held; the back button deletes an object.
+	/// Objects are never placed on other objects. Mode is static because both hands share the
+	/// palette selection.
 	///
 	/// On a phone the hand is the screen, aimed by its dot, and a finger is the trigger: a sideways
 	/// swipe turns what is carried or about to be placed, and placing waits for a tap to lift.
@@ -33,19 +29,12 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 			Move,
 
 			/// <summary>Place copies of the palette's selected object.</summary>
-			Place,
-
-			/// <summary>Register the map's AprilTags.</summary>
-			Tags,
-
-			/// <summary>Measure an AprilTag edge with two controller points.</summary>
-			MeasureTagSize
+			Place
 		}
 
 		public static Mode CurrentMode { get; private set; }
 		public static MapObject SelectedObject { get; private set; }
 		public static event Action<Mode> ModeChanged = delegate { };
-		public static event Action<float> TagSizeMeasured = delegate { };
 
 		private static readonly List<MapEditorTool> tools = new();
 
@@ -68,9 +57,7 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 			CurrentMode = Mode.Move;
 			SelectedObject = null;
 			ModeChanged = delegate { };
-			TagSizeMeasured = delegate { };
 			tools.Clear();
-			MeasurementHint = null;
 		}
 
 		/// <summary>
@@ -81,9 +68,7 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 		public static void SetMode(Mode mode, MapObject spawnObject = null)
 		{
 			CurrentMode = mode;
-			// Keep the object selection while the tags submenu temporarily owns the tools.
-			if (mode != Mode.Tags && mode != Mode.MeasureTagSize)
-				SelectedObject = mode == Mode.Place ? spawnObject : null;
+			SelectedObject = mode == Mode.Place ? spawnObject : null;
 
 			MapEditorTool[] tools = FindObjectsByType<MapEditorTool>(
 				FindObjectsInactive.Include, FindObjectsSortMode.None);
@@ -91,18 +76,7 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 			foreach (MapEditorTool tool in tools)
 				tool.ApplyMode(mode, spawnObject);
 
-			UpdateTagDetection();
 			ModeChanged.Invoke(mode);
-		}
-
-		/// <summary>
-		/// Registering needs tag detection even with no map loaded, which is otherwise exactly
-		/// when colocation would leave it off.
-		/// </summary>
-		private static void UpdateTagDetection()
-		{
-			ColocationManager.Instance?.SetTagDetectionOverride(
-				CurrentMode == Mode.Tags && MapEditor.IsActive);
 		}
 
 		[SerializeField] private Color placeColor = Color.green;
@@ -121,13 +95,6 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 
 		[SerializeField] private float rotationSpeed;
 		[SerializeField] private float distanceSpeed;
-
-		[Tooltip("Distance in meters from the controller's pointing pose to the ruler tip")]
-		[SerializeField] private float measurementTipDistance = 0.08f;
-		private TagSizeRuler ruler;
-		private string measurementSpaceContext;
-		private int measurementTrackingGeneration;
-		public static string MeasurementHint { get; private set; }
 
 		private MapObject currentSpawnObject;
 		private GameObject previewObject;
@@ -179,31 +146,21 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 		{
 			tools.Remove(this);
 			MapEditor.ActiveChanged -= gameObject.SetActive;
-			ruler?.Dispose();
 		}
 
 		private void OnEnable()
 		{
-			MainXRRig.Recentered += ResetMeasurement;
 			Dominance.Changed += OnDominanceChanged;
-			UpdateTagDetection();
 		}
 
 		private void OnDisable()
 		{
-			MainXRRig.Recentered -= ResetMeasurement;
 			Dominance.Changed -= OnDominanceChanged;
-			ResetMeasurement();
-			ReleaseTagHighlight();
 			triggerIsHeld = false;
 			carryingWithTrigger = false;
 
 			if (previewObject != null)
 				previewObject.SetActive(false);
-
-			// Leaving the map editor drops the override; colocation decides again whether tag
-			// detection stays on.
-			UpdateTagDetection();
 		}
 
 		private void OnDominanceChanged() => ApplyMode(CurrentMode, SelectedObject);
@@ -211,12 +168,8 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 		/// <summary>Whatever the outgoing mode was holding is not the incoming one's to keep.</summary>
 		private void ApplyMode(Mode mode, MapObject spawnObject)
 		{
-			ResetMeasurement();
-			measurementSpaceContext = SpaceManager.Instance?.Frame.frameId.ToString();
-			measurementTrackingGeneration = ColocationManager.Instance != null ? ColocationManager.Instance.TrackingGeneration : 0;
 			SetSpawnObject(mode == Mode.Place ? spawnObject : null);
 			TryLetGo();
-			ReleaseTagHighlight();
 		}
 
 		public void SetSpawnObject(MapObject spawnObject)
@@ -319,189 +272,19 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 				(SpaceManager.Instance == null || SpaceManager.Instance.Objects.CanEdit);
 		}
 
-		// ------- tags --------------------------------------------
-
-		private bool TryGetAimedTag(out TagPose tag)
-		{
-			tag = default;
-			AprilTagTracker tracker = AprilTagColocationConstraintProvider.Instance?.TagTracker;
-			SpaceManager manager = SpaceManager.Instance;
-			if (tracker == null || !tracker.isActiveAndEnabled || manager == null)
-				return false;
-
-			float halfTagSizeMeters = manager.Alignment.TagSizeCm * 0.005f;
-			Ray ray = new(transform.position, transform.forward);
-			bool found = false;
-			float nearestDistance = float.PositiveInfinity;
-			foreach (TagPose candidate in tracker.WorldPoses)
-			{
-				Plane tagPlane = new(candidate.Rotation * Vector3.forward, candidate.Position);
-				if (!tagPlane.Raycast(ray, out float distance) || distance >= nearestDistance)
-					continue;
-
-				Vector3 localHit = Quaternion.Inverse(candidate.Rotation) * (ray.GetPoint(distance) - candidate.Position);
-				if (Mathf.Abs(localHit.x) > halfTagSizeMeters || Mathf.Abs(localHit.y) > halfTagSizeMeters)
-					continue;
-
-				nearestDistance = distance;
-				tag = candidate;
-				found = true;
-			}
-
-			return found;
-		}
-
-		private bool CanActOnTag()
-		{
-			return CurrentMode == Mode.Tags &&
-				   this == DominantHand &&
-				   !handSubject.Current.InputBlocked &&
-				   SpaceManager.Instance != null;
-		}
-
-		public bool TryRegisterTag()
-		{
-			if (!CanActOnTag() || !TryGetAimedTag(out TagPose tag))
-				return false;
-
-			string blocker = SpaceManager.Instance.Alignment.TagRegistrationBlocker();
-			if (blocker != null)
-			{
-				Debug.LogWarning($"Couldn't register tag {tag.ID} — {blocker}.");
-				return false;
-			}
-
-			return SpaceManager.Instance.Alignment.RegisterTag(tag.ID, new Pose(tag.Position, tag.Rotation));
-		}
-
-		public bool TryUnregisterTag()
-		{
-			return CanActOnTag() && TryGetAimedTag(out TagPose tag) &&
-				   SpaceManager.Instance.Alignment.UnregisterTag(tag.ID);
-		}
-
-		private void ReleaseTagHighlight()
-		{
-			// Only the hand that set the highlight may clear it, or the off hand would wipe the
-			// dominant one's every frame.
-			if (this == DominantHand)
-				TagReferenceVisuals.HighlightedTagId = -1;
-		}
-
-		// ------- tag size ruler ----------------------------------
-
-		// Read the current input pose at the trigger callback, before HandMover's next Update.
-		private Vector3 MeasurementTip
-		{
-			get
-			{
-				Vector3 localTip = handSubject.PointPosition + handSubject.PointForward * measurementTipDistance;
-				return transform.parent != null ? transform.parent.TransformPoint(localTip) : localTip;
-			}
-		}
-
-		private bool CanSampleMeasurement => MainXRRig.Instance != null && MainXRRig.Camera != null &&
-			handSubject.Current != null &&
-			(handSubject.Current.TrackingState & (InputTrackingState.Position | InputTrackingState.Rotation)) ==
-			(InputTrackingState.Position | InputTrackingState.Rotation);
-
-		// a measurement belongs to the frame it was taken in: a rebase or a tracking reset discards it
-		private bool MeasurementAllowed => MapEditor.IsActive &&
-			SpaceManager.Instance != null &&
-			measurementSpaceContext != null && SpaceManager.Instance.Frame.frameId.ToString() == measurementSpaceContext &&
-			(ColocationManager.Instance == null || ColocationManager.Instance.TrackingGeneration == measurementTrackingGeneration) &&
-			SpaceManager.Instance.Alignment.TagSizeBlocker() == null;
-
-		private void ResetMeasurement()
-		{
-			ruler?.Reset();
-			if (this == DominantHand)
-				MeasurementHint = "ruler.first-point";
-		}
-
-		private void UpdateMeasurement()
-		{
-			if (this != DominantHand) return;
-			if (!MeasurementAllowed)
-			{
-				ResetMeasurement();
-				return;
-			}
-
-			// A lost/recentered tracking origin invalidates an unfinished physical measurement.
-			if (!CanSampleMeasurement)
-			{
-				ResetMeasurement();
-				return;
-			}
-
-			ruler ??= new TagSizeRuler(MainXRRig.TrackingSpace, gameObject.layer);
-			ruler.Update(MeasurementTip, MainXRRig.Camera, !handSubject.Current.InputBlocked);
-		}
-
-		private void SelectMeasurementPoint()
-		{
-			if (!MeasurementAllowed || !CanSampleMeasurement || handSubject.Current.InputBlocked)
-				return;
-			UpdateMeasurement();
-			if (ruler == null) return;
-			if (!ruler.HasStart)
-			{
-				ruler.SetStart(MeasurementTip);
-				MeasurementHint = "ruler.second-point";
-				return;
-			}
-
-			float centimeters = ruler.LengthCm(MeasurementTip);
-			// AprilTagTracker clamps its input to one centimeter.
-			if (!float.IsFinite(centimeters) || centimeters < 1f)
-			{
-				MeasurementHint = "ruler.too-short";
-				return;
-			}
-
-			if (SpaceManager.Instance.Alignment.SetTagSize(centimeters))
-			{
-				TagSizeMeasured.Invoke(centimeters);
-				ResetMeasurement();
-			}
-		}
-
 		// ------- per-frame ---------------------------------------
 
 		private void LateUpdate()
 		{
-			if (CurrentMode == Mode.MeasureTagSize)
-			{
-				lineRenderer.enabled = false;
-				UpdateMeasurement();
-				return;
-			}
-
 			if (triggerIsHeld && HandIsTheScreen) TurnWithFingerSwipe();
 
 			bool didHit = Raycast(out RaycastHit hit);
-			float lineDist = didHit ? hit.distance : 1f;
-
-			if (CurrentMode == Mode.Tags)
-				UpdateTagAim();
-			else
-				lineDist = UpdateObjectTools(didHit, hit, lineDist);
+			float lineDist = UpdateObjectTools(didHit, hit, didHit ? hit.distance : 1f);
 
 			// a ray from the screen's own camera is seen end-on: the screen's dot shows where it points
 			lineRenderer.enabled = HandInput.FollowedCamera == null && !handSubject.Current.InputBlocked;
 			lineRenderer.SetPosition(0, Vector3.zero);
 			lineRenderer.SetPosition(1, Vector3.forward * lineDist);
-		}
-
-		private void UpdateTagAim()
-		{
-			if (this != DominantHand)
-				return;
-
-			// The indicator drawn at every visible tag is the one visual; aiming just recolors it.
-			TagReferenceVisuals.HighlightedTagId =
-				TryGetAimedTag(out TagPose tag) ? tag.ID : -1;
 		}
 
 		private float UpdateObjectTools(bool didHit, RaycastHit hit, float lineDist)
@@ -577,47 +360,18 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 		private void OnFireInput(InputAction.CallbackContext context)
 		{
 			if (!isActiveAndEnabled || this != DominantHand) return;
-
-			if (CurrentMode is Mode.Move or Mode.Place)
-			{
-				OnObjectTriggerInput(context);
-				return;
-			}
-
-			if (!context.performed) return;
-
-			if (CurrentMode == Mode.MeasureTagSize)
-			{
-				SelectMeasurementPoint();
-				return;
-			}
-
-			if (CurrentMode == Mode.Tags) TryRegisterTag();
+			OnObjectTriggerInput(context);
 		}
 
 		private void OnBackInput(InputAction.CallbackContext context)
 		{
 			if (!isActiveAndEnabled || !context.performed) return;
-
-			if (CurrentMode == Mode.MeasureTagSize)
-			{
-				if (this == DominantHand)
-				{
-					if (ruler != null && ruler.HasStart) ResetMeasurement();
-					else SetMode(Mode.Tags);
-				}
-				return;
-			}
-
-			if (CurrentMode == Mode.Tags)
-				TryUnregisterTag();
-			else
-				TryDelete();
+			TryDelete();
 		}
 
 		private void OnGripInput(InputAction.CallbackContext context)
 		{
-			if (!isActiveAndEnabled || CurrentMode == Mode.Tags || CurrentMode == Mode.MeasureTagSize)
+			if (!isActiveAndEnabled)
 				return;
 
 			if (context.performed)

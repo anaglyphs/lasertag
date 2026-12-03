@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using UnityEngine;
 
 namespace Anaglyph.XR.SharedSpaces
@@ -62,7 +61,7 @@ namespace Anaglyph.XR.SharedSpaces
 	/// from the head it lies: tracking errs differently in different places, so a correction
 	/// measured across the room says less about the alignment here than one measured here,
 	/// σ² gaining <c>(spatialRate × meters away)²</c>. The rates are the headset's, not any one
-	/// source's, so the colocator holds them for every provider.
+	/// source's, so the colocator holds them.
 	/// </summary>
 	public readonly struct ColocationDrift
 	{
@@ -118,31 +117,5 @@ namespace Anaglyph.XR.SharedSpaces
 			c.hasReliableRotation && c.yawSigma > 0 ? 1f / Mathf.Max(c.yawSigma * c.yawSigma + yawRate * yawRate * Age(c) + SpatialYawVariance(c), 1e-10f) : 0f;
 
 		private static float Square(float x) => x * x;
-	}
-
-	/// <summary>
-	/// Supplies a colocator with constraints each frame, and owns the lifecycle of the
-	/// physical references behind them: the colocator only fits what it is given, without
-	/// caring how those references were established. Exactly one provider is activated by
-	/// <see cref="Colocator"/> at a time.
-	/// </summary>
-	public interface IColocationConstraintProvider
-	{
-		/// <summary>
-		/// Appends every constraint that is trustworthy right now (tracked/visible, with a
-		/// known canon pose). Called every frame; implementations should not allocate.
-		/// </summary>
-		void GetColocationConstraints(List<ColocationConstraint> results);
-
-		/// <summary>
-		/// Whether the runtime this provider observes its references through exists in this
-		/// process at all. False means no reference can ever be observed — not that none
-		/// happens to be visible right now.
-		/// </summary>
-		bool IsAvailable { get; }
-
-		bool IsRunning { get; }
-		void StartProviding();
-		void StopProviding();
 	}
 }

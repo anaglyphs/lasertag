@@ -2,39 +2,12 @@ using System;
 using Anaglyph.Netcode.SyncVariables;
 using Unity.Collections;
 using UnityEngine;
-using Method = Anaglyph.LaserTag.ColocationManager.ColocationMethod;
 
 namespace Anaglyph.LaserTag.Maps
 {
-	public enum SpaceRequestKind : byte
-	{
-		SetMethod, RegisterTag, RemoveTag, SetTagSize, SetPair, ForgetPair,
-		TagSetupBegin, TagSetupMeasure, TagSetupFinish, TagSetupCancel
-	}
-
-	/// <summary>A client's ask of the host, in the space and frame the client sees.</summary>
-	public struct SpaceRequest
-	{
-		public Guid spaceId;
-		public Guid frameId;
-		public SpaceRequestKind kind;
-		public Method method;
-		public int tag;
-		public int second;
-		public float size;
-		public Pose pose;
-		public int trackingGeneration;
-	}
-
-	public struct RequestRejected
-	{
-		public ulong recipient;
-		public SpaceRequestKind kind;
-	}
-
 	/// <summary>
-	/// Commits the lists that precede it on the bus: whoever sees a header sees the tags,
-	/// anchors and objects it describes. <see cref="revision"/> is new on every publish;
+	/// Commits the list that precedes it on the bus: whoever sees a header sees the objects
+	/// it describes. <see cref="revision"/> is new on every publish;
 	/// <see cref="mapRevision"/> is new each time a map is shown and scopes edit requests.
 	/// </summary>
 	public struct SpaceHeader
@@ -42,7 +15,6 @@ namespace Anaglyph.LaserTag.Maps
 		public Guid spaceId;
 		public FixedString64Bytes spaceName;
 		public Guid frameId;
-		public AlignmentSettings alignment;
 		public Guid mapId;
 		public FixedString64Bytes mapName;
 		public Guid mapRevision;
@@ -51,21 +23,12 @@ namespace Anaglyph.LaserTag.Maps
 	}
 
 	/// <summary>
-	/// The session's space on the wire. The host publishes the shown space and map: three
-	/// lists, then the header that commits them, all on the bus's ordered channel. Clients
-	/// render whatever the header describes and never save it. The guided tag setup's state
-	/// rides along as one more variable. Clients ask for changes with one request event; the
-	/// host answers refusals with one rejection event.
+	/// The session's space on the wire. The host publishes the shown space and map: the
+	/// objects, then the header that commits them, both on the bus's ordered channel. Clients
+	/// render whatever the header describes and never save it.
 	/// </summary>
 	public sealed class SpaceSync
 	{
-		private struct AnchorRecord
-		{
-			public Guid id;
-			public int tagId;
-			public Pose pose;
-		}
-
 		private struct ObjectRecord
 		{
 			public FixedString64Bytes prefabId;
@@ -73,63 +36,33 @@ namespace Anaglyph.LaserTag.Maps
 		}
 
 		private readonly SpaceManager manager;
-		private readonly SpaceAlignment alignment;
-		private readonly SyncList<TagRef> tags = new("space.tags");
-		private readonly SyncList<AnchorRecord> anchors = new("space.anchors");
 		private readonly SyncList<ObjectRecord> objects = new("space.objects");
 		private readonly SyncVariable<SpaceHeader> header = new("space.header");
-		private readonly SyncVariable<TagSetupState> setup = new("space.tag-setup");
-		private readonly SyncEvent<SpaceRequest> request = new("space.request", EventRoute.ToAuthority);
-		private readonly SyncEvent<RequestRejected> rejected = new("space.request.rejected", EventRoute.ViaAuthority);
 		private string published;
 
-		public SpaceSync(SpaceManager manager, SpaceAlignment alignment)
-		{
-			this.manager = manager;
-			this.alignment = alignment;
-		}
+		public SpaceSync(SpaceManager manager) => this.manager = manager;
 
 		public SpaceHeader Header => header.Value;
-		/// <summary>The guided tag setup the host is running, if any.</summary>
-		public TagSetupState Setup => setup.Value;
 
 		public void Register()
 		{
-			// only the host writes; a client's writes are its requests
-			tags.AcceptedRequests = SyncEndpoint.RequestSource.Nobody;
-			anchors.AcceptedRequests = SyncEndpoint.RequestSource.Nobody;
+			// only the host writes
 			objects.AcceptedRequests = SyncEndpoint.RequestSource.Nobody;
 			header.AcceptedRequests = SyncEndpoint.RequestSource.Nobody;
-			setup.AcceptedRequests = SyncEndpoint.RequestSource.Nobody;
-			rejected.AcceptedRequests = SyncEndpoint.RequestSource.AuthorityOnly;
-			tags.Register();
-			anchors.Register();
 			objects.Register();
 			header.Register();
-			setup.Register();
-			request.Register();
-			rejected.Register();
 			header.Changed += OnHeaderChanged;
 			header.Synced += OnHeaderSynced;
-			request.Received += OnRequest;
-			rejected.Received += OnRejected;
 			SyncBus.Deactivated += OnDeactivated;
 		}
 
 		public void Unregister()
 		{
 			SyncBus.Deactivated -= OnDeactivated;
-			rejected.Received -= OnRejected;
-			request.Received -= OnRequest;
 			header.Synced -= OnHeaderSynced;
 			header.Changed -= OnHeaderChanged;
-			rejected.Unregister();
-			request.Unregister();
-			setup.Unregister();
 			header.Unregister();
 			objects.Unregister();
-			anchors.Unregister();
-			tags.Unregister();
 		}
 
 		private void OnDeactivated() => published = null;
@@ -143,17 +76,12 @@ namespace Anaglyph.LaserTag.Maps
 			string wire = space == null ? "" : $"{JsonUtility.ToJson(space)}|{map?.id}|{mapRevision}|{changing}";
 			if (wire == published) return;
 			published = wire;
-			tags.Clear();
-			anchors.Clear();
 			objects.Clear();
 			if (space == null)
 			{
 				header.Value = default;
 				return;
 			}
-			foreach (TagRef tag in space.tags) tags.Add(tag);
-			foreach (AnchorRef anchor in space.anchors)
-				if (Guid.TryParseExact(anchor.guid, "N", out Guid guid)) anchors.Add(new AnchorRecord { id = guid, tagId = anchor.tagId, pose = anchor.pose });
 			if (map != null)
 				foreach (MapObjectRecord record in map.objects)
 				{
@@ -163,7 +91,7 @@ namespace Anaglyph.LaserTag.Maps
 				}
 			SpaceHeader value = new()
 			{
-				spaceId = space.Id, frameId = space.FrameId, alignment = space.alignment,
+				spaceId = space.Id, frameId = space.FrameId,
 				mapId = map?.Id ?? Guid.Empty, mapRevision = mapRevision, revision = Guid.NewGuid(), changing = changing
 			};
 			value.spaceName.CopyFromTruncated(space.name ?? "");
@@ -171,32 +99,7 @@ namespace Anaglyph.LaserTag.Maps
 			header.Value = value;
 		}
 
-		/// <summary>The host's tag setup state, for every device; nothing offline.</summary>
-		public void PublishSetup(TagSetupState value)
-		{
-			if (SyncBus.Active && SyncBus.IsAuthority) setup.Value = value;
-		}
-
-		private void OnRequest(ulong sender, SpaceRequest value)
-		{
-			if (!SyncBus.Active || !SyncBus.IsAuthority) return;
-			if (!alignment.HandleRequest(sender, value)) Reject(sender, value.kind);
-		}
-
-		private void Reject(ulong sender, SpaceRequestKind kind)
-		{
-			if (sender == SyncBus.LocalClientId) manager.ReportRejection();
-			else rejected.Raise(new RequestRejected { recipient = sender, kind = kind });
-		}
-
 		// ------- client -----------------------------------------------
-
-		public void Request(SpaceRequest value) => request.Raise(value);
-
-		private void OnRejected(ulong _, RequestRejected value)
-		{
-			if (SyncBus.Active && !SyncBus.IsAuthority && value.recipient == SyncBus.LocalClientId) manager.ReportRejection();
-		}
 
 		private void OnHeaderChanged(SpaceHeader _, SpaceHeader value) => Receive(value);
 		private void OnHeaderSynced() => Receive(header.Value);
@@ -213,10 +116,8 @@ namespace Anaglyph.LaserTag.Maps
 			Space space = new()
 			{
 				id = value.spaceId.ToString("N"), name = value.spaceName.ToString(), frameId = value.frameId.ToString("N"),
-				alignment = value.alignment, lastUsed = DateTime.UtcNow.Ticks
+				lastUsed = DateTime.UtcNow.Ticks
 			};
-			foreach (TagRef tag in tags) space.tags.Add(tag);
-			foreach (AnchorRecord anchor in anchors) space.anchors.Add(new AnchorRef { guid = anchor.id.ToString("N"), tagId = anchor.tagId, pose = anchor.pose });
 			if (value.mapId != Guid.Empty)
 			{
 				Map map = new() { id = value.mapId.ToString("N"), name = value.mapName.ToString(), lastUsed = DateTime.UtcNow.Ticks };

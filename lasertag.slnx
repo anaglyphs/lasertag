@@ -1,5 +1,6 @@
 ﻿<Solution>
   <Project Path="Anaglyph.Lasertag.csproj" />
+  <Project Path="Anaglyph.XR.PassthroughCamera.csproj" />
   <Project Path="EnvScanning.csproj" />
   <Project Path="Anaglyph.Menu.csproj" />
   <Project Path="Anaglyph.XR.DepthKit.csproj" />
@@ -8,9 +9,7 @@
   <Project Path="Anaglyph.XR.csproj" />
   <Project Path="Meshia.MeshSimplification.Runtime.csproj" />
   <Project Path="Anaglyph.csproj" />
-  <Project Path="AprilTag.Runtime.csproj" />
   <Project Path="Anaglyph.CustomProfileBuilds.Editor.csproj" />
-  <Project Path="Anaglyph.LaserTag.MapTests.csproj" />
   <Project Path="Assembly-CSharp-Editor.csproj" />
   <Project Path="Anaglyph.LaserTag.PhoneBuild.Editor.csproj" />
   <Project Path="Meshia.MeshSimplification.Ndmf.Runtime.csproj" />
@@ -20,11 +19,11 @@
   <Project Path="Unity.XR.Interaction.Toolkit.Samples.InteractionSimulator.csproj" />
   <Project Path="darktable.xrgizmos.csproj" />
   <Project Path="Anaglyph.Editor.csproj" />
-  <Project Path="Anaglyph.XR.AprilTags.csproj" />
   <Project Path="Anaglyph.XR.UILayers.csproj" />
   <Project Path="Anaglyph.Netcode.csproj" />
   <Project Path="Anaglyph.LaserTag.OpenXRVariantBuild.Editor.csproj" />
   <Project Path="Anaglyph.Audio.csproj" />
+  <Project Path="Anaglyph.LaserTag.MapTests.csproj" />
   <Project Path="Anaglyph.Permissions.csproj" />
   <Project Path="Anaglyph.XR.Input.csproj" />
   <Project Path="Anaglyph.GPU.csproj" />

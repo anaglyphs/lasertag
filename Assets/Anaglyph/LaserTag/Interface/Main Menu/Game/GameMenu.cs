@@ -84,8 +84,6 @@ namespace Anaglyph.LaserTag.Interface
 			matchObjects = new MatchObjectsBinder(matchObjectsPage, objectDatabase, ArmObjectForPlacing);
 			mapName = new MapNameBinder(Require<VisualElement>(editingMapPage, "map-name-section"));
 			spaceDetails = new SpaceDetailsBinder(spaceDetailsPage);
-			spaceDetails.Alignment.Changing += OnAlignmentChanging;
-			spaceDetails.Alignment.Changed += OnAlignmentChanged;
 			mapsNavigation.Changed += OnNavPageChanged;
 			matchNavigation.Changed += OnMatchPageChanged;
 
@@ -104,7 +102,6 @@ namespace Anaglyph.LaserTag.Interface
 			MatchReferee.StateChanged += OnMatchStateChanged;
 			NetcodeManagement.StateChanged += OnNetcodeStateChanged;
 			MapEditor.MapEditor.ActiveChanged += OnMapEditorStateChanged;
-			MapEditor.MapEditor.TagRegistrationRequested += ShowSpaceAlignment;
 			if (menu != null)
 			{
 				menu.MenuRequestedWhileGamePanelOnHand += LeaveMatchObjects;
@@ -113,9 +110,7 @@ namespace Anaglyph.LaserTag.Interface
 			}
 
 			OnNetcodeStateChanged(NetcodeManagement.State);
-			if (MapEditor.MapEditor.IsActive && MapEditorTool.CurrentMode is MapEditorTool.Mode.Tags or MapEditorTool.Mode.MeasureTagSize)
-				ShowSpaceAlignment();
-			else if (MapEditor.MapEditor.IsActive) OnMapEditorStateChanged(true);
+			if (MapEditor.MapEditor.IsActive) OnMapEditorStateChanged(true);
 			OnMatchStateChanged(MatchReferee.State);
 			ShowSection(shownSection);
 			alerts.Bind(navView);
@@ -137,7 +132,6 @@ namespace Anaglyph.LaserTag.Interface
 			MatchReferee.StateChanged -= OnMatchStateChanged;
 			NetcodeManagement.StateChanged -= OnNetcodeStateChanged;
 			MapEditor.MapEditor.ActiveChanged -= OnMapEditorStateChanged;
-			MapEditor.MapEditor.TagRegistrationRequested -= ShowSpaceAlignment;
 			if (menu != null)
 			{
 				menu.MenuRequestedWhileGamePanelOnHand -= LeaveMatchObjects;
@@ -149,12 +143,7 @@ namespace Anaglyph.LaserTag.Interface
 			SetEditorActive(false);
 			MapEditor.MapEditor.SetHandPaletteHidden(false);
 			menu?.SetGamePanelOnHand(false);
-			if (spaceDetails != null)
-			{
-				spaceDetails.Alignment.Changing -= OnAlignmentChanging;
-				spaceDetails.Alignment.Changed -= OnAlignmentChanged;
-				spaceDetails.Dispose();
-			}
+			spaceDetails?.Dispose();
 			spaceDetails = null;
 			mapName?.Dispose();
 			mapName = null;
@@ -260,34 +249,10 @@ namespace Anaglyph.LaserTag.Interface
 			MapEditorTool.SetMode(MapEditorTool.Mode.Move);
 		}
 
-		private void ShowSpaceAlignment()
-		{
-			if (matchInProgress) { SetEditorActive(false); return; }
-			mapsNavigation.DismissModal(editingMapPage);
-			LeaveMatchObjects();
-			mapsNavigation.GoToPage("maps-page");
-			mapsNavigation.GoToPage(manageMapsPage);
-			mapsNavigation.GoToPage(spaceDetailsPage);
-			ShowSection(Section.Maps);
-		}
-
-		private void OnAlignmentChanging()
-		{
-			if (shownSection == Section.Maps && mapsNavigation.CurrentPage == spaceDetailsPage &&
-				MapEditorTool.CurrentMode == MapEditorTool.Mode.MeasureTagSize)
-				MapEditorTool.SetMode(MapEditorTool.Mode.Tags);
-		}
-
-		private void OnAlignmentChanged()
-		{
-			if (mapsNavigation.CurrentPage == spaceDetailsPage) UpdateEditor();
-		}
-
 		private void UpdateEditor()
 		{
-			bool spaceTools = mapsNavigation.CurrentPage == spaceDetailsPage && spaceDetails.Alignment.UsesTags;
 			bool editingFromMaps = shownSection == Section.Maps && !matchInProgress &&
-				(mapsNavigation.CurrentPage == editingMapPage || spaceTools);
+				mapsNavigation.CurrentPage == editingMapPage;
 			bool placingForMatch = shownSection == Section.Match && placingMatchObjects &&
 				matchNavigation.CurrentPage == matchObjectsPage;
 			bool gamePanelIsThePalette = placingForMatch && menu != null && menu.IsVisible;
@@ -302,8 +267,6 @@ namespace Anaglyph.LaserTag.Interface
 			// setup always has an object armed
 			if (toolsReadyForMatch && MapEditorTool.CurrentMode != MapEditorTool.Mode.Place && matchObjects.DefaultObject != null)
 				MapEditorTool.SetMode(MapEditorTool.Mode.Place, matchObjects.DefaultObject);
-			if (editingFromMaps && spaceTools && MapEditorTool.CurrentMode is not (MapEditorTool.Mode.Tags or MapEditorTool.Mode.MeasureTagSize))
-				MapEditorTool.SetMode(MapEditorTool.Mode.Tags);
 		}
 
 		private void SetEditorActive(bool active)

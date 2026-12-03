@@ -68,10 +68,9 @@ namespace Anaglyph.XR.SharedSpaces
 	}
 
 	/// <summary>
-	/// Aligns the rig against the constraints supplied by the selected provider. Providers own
-	/// discovery, persistence, and synchronization; this class only fits their observed anchor
-	/// poses to their canon poses. Selecting a provider stops the previous one, so two anchor
-	/// strategies can never manipulate the same runtime concurrently.
+	/// Aligns the rig against the constraints the visual alignment supplies
+	/// (<see cref="VisualColocationConstraintProvider"/>): it owns finding and keeping them, this
+	/// class only fits their observed poses to their canon poses.
 	/// </summary>
 	[DefaultExecutionOrder(999)]
 	public class Colocator : MonoBehaviour
@@ -133,7 +132,7 @@ namespace Anaglyph.XR.SharedSpaces
 		/// </summary>
 		public FitAgreement Agreement { get; private set; }
 
-		public IColocationConstraintProvider Provider { get; private set; }
+		private static VisualColocationConstraintProvider Visual => VisualColocationConstraintProvider.Instance;
 
 		/// <summary>
 		/// Raised every frame the fit aligned the rig, right after it moved, with the world pose
@@ -148,25 +147,6 @@ namespace Anaglyph.XR.SharedSpaces
 		private void Awake()
 		{
 			Instance = this;
-		}
-
-		public void SetProvider(IColocationConstraintProvider next)
-		{
-			if (ReferenceEquals(Provider, next))
-				return;
-
-			if (AlignmentState != ColocationAlignmentState.Stopped)
-				StopColocation();
-
-			Provider = next;
-			Agreement = default;
-			loggedNoReferenceRuntime = false;
-		}
-
-		/// <summary>Appends the references currently used by the fit.</summary>
-		public void GetCurrentConstraints(List<ColocationConstraint> results)
-		{
-			Provider?.GetColocationConstraints(results);
 		}
 
 		private void SetState(ColocationAlignmentState next)
@@ -202,10 +182,10 @@ namespace Anaglyph.XR.SharedSpaces
 
 		public void StartColocation()
 		{
-			if (AlignmentState != ColocationAlignmentState.Stopped || Provider == null)
+			if (AlignmentState != ColocationAlignmentState.Stopped)
 				return;
 
-			Provider.StartProviding();
+			Visual.StartProviding();
 			SetState(ColocationAlignmentState.Searching);
 		}
 
@@ -214,7 +194,8 @@ namespace Anaglyph.XR.SharedSpaces
 			if (AlignmentState == ColocationAlignmentState.Stopped)
 				return;
 
-			Provider?.StopProviding();
+			// already destroyed when the scene is torn down
+			if (Visual) Visual.StopProviding();
 			Agreement = default;
 			SetState(ColocationAlignmentState.Stopped);
 		}
@@ -226,17 +207,16 @@ namespace Anaglyph.XR.SharedSpaces
 		{
 			if (AlignmentState == ColocationAlignmentState.Stopped) return;
 
-			// An unavailable reference runtime supplies no alignment evidence.
-			if (Provider != null && !Provider.IsAvailable)
+			// with no rig or scanner there is nothing to align
+			if (!Visual.IsAvailable)
 			{
-				WarnNoReferenceRuntimeOnce();
 				Agreement = default;
 				Delocalize();
 				return;
 			}
 
 			constraints.Clear();
-			Provider?.GetColocationConstraints(constraints);
+			Visual.GetColocationConstraints(constraints);
 			MeasureAgreement();
 
 			if (!TryFit(out Pose fittedSpace))
@@ -247,18 +227,6 @@ namespace Anaglyph.XR.SharedSpaces
 
 			SetState(ColocationAlignmentState.Localized);
 			Fitted.Invoke(fittedSpace);
-		}
-
-		private bool loggedNoReferenceRuntime;
-
-		private void WarnNoReferenceRuntimeOnce()
-		{
-			if (loggedNoReferenceRuntime)
-				return;
-
-			loggedNoReferenceRuntime = true;
-			Debug.LogWarning($"{Provider.GetType().Name} has no reference runtime available. " +
-				"Waiting for an available reference runtime.", this);
 		}
 
 		private void MeasureAgreement()
@@ -289,18 +257,6 @@ namespace Anaglyph.XR.SharedSpaces
 			float meanError = errorSum / constraints.Count;
 			Agreement = new FitAgreement(
 				constraints.Count, agreeing, meanError, meanError <= agreementMaxError);
-		}
-
-		/// <summary>Transfers one rig writer after external validation; it retains the current alignment state.</summary>
-		public void Handoff(IColocationConstraintProvider next)
-		{
-			if (ReferenceEquals(Provider, next)) return;
-			if (AlignmentState != ColocationAlignmentState.Localized) { SetProvider(next); StartColocation(); return; }
-			next.StartProviding();
-			var previous = Provider;
-			Provider = next;
-			Agreement = default;
-			previous?.StopProviding();
 		}
 
 		// the fit is always reported whole, so nothing downstream has to tell a goal from where

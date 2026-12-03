@@ -8,16 +8,15 @@ using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
-using Method = Anaglyph.LaserTag.ColocationManager.ColocationMethod;
 using Space = Anaglyph.LaserTag.Maps.Space;
 
 namespace Anaglyph.LaserTag.Tests.PlayMode
 {
 	/// <summary>
-	/// The offline path in the main scene, as the editor runs it: a space is created, each
-	/// alignment method activates its provider, a tag registers and unregisters, a placed
-	/// object survives a save and a reload, and everything the test made is deleted again.
-	/// Whether a method actually aligns depends on the simulated room, so that is not asserted.
+	/// The offline path in the main scene, as the editor runs it: a space is created, visual
+	/// alignment starts, a placed object survives a save and a reload, and everything the test
+	/// made is deleted again. Whether it actually aligns depends on the simulated room, so that
+	/// is not asserted.
 	/// </summary>
 	public class OfflineSpaceTests
 	{
@@ -26,7 +25,7 @@ namespace Anaglyph.LaserTag.Tests.PlayMode
 		private string shownBefore;
 
 		[UnityTest]
-		public IEnumerator SpacesLoadEditSaveAndAlignOfflineForEveryMethod()
+		public IEnumerator SpacesLoadEditSaveAndAlignOffline()
 		{
 			// the main scene's menus throw in a batch editor without a display; this test is about the map layer
 			LogAssert.ignoreFailingMessages = true;
@@ -45,18 +44,16 @@ namespace Anaglyph.LaserTag.Tests.PlayMode
 			manager.Store.KeepsEverySpace = false;
 			try
 			{
-				// a new space starts visual, with one empty map, and is neither listed nor on disk
+				// a new space has one empty map, and is neither listed nor on disk
 				Assert.That(manager.NewSpace(), Is.True);
 				Space space = manager.Space;
 				created.Add(space.id);
-				Assert.That(space.alignment.method, Is.EqualTo(Method.Visual));
 				Assert.That(manager.Map, Is.Not.Null);
 				Assert.That(manager.Map.HasObjects, Is.False);
 				Assert.That(space.maps.Count, Is.EqualTo(1));
 				Assert.That(Saved(manager, space.id), Is.Null);
 				Assert.That(manager.Spaces, Has.No.Member(space));
 				yield return null;
-				Assert.That(colocation.ActiveMethod, Is.EqualTo(Method.Visual));
 				Assert.That(colocation.VisualProvider.IsRunning, Is.True);
 
 				// the space's map is kept once an object is placed in it, and its space with it
@@ -69,45 +66,6 @@ namespace Anaglyph.LaserTag.Tests.PlayMode
 				Assert.That(manager.Save(), Is.True);
 				Assert.That(Reload(manager, space.id).maps[0].objects.Count, Is.EqualTo(1));
 				Assert.That(Reload(manager, space.id).maps[0].objects[0].prefabId, Is.EqualTo(prefab.PrefabId));
-
-				// two-tag mode: AprilTag without registered tags, the tag provider as the source
-				Assert.That(manager.Alignment.SetMethod(Method.AprilTag), Is.True);
-				yield return null;
-				Assert.That(colocation.ActiveMethod, Is.EqualTo(Method.AprilTag));
-				Assert.That(colocation.TagProvider.IsRunning, Is.True);
-				Assert.That(manager.Alignment.UsingTwoTagMode, Is.True);
-				Assert.That(Reload(manager, space.id).alignment.method, Is.EqualTo(Method.AprilTag));
-				Assert.That(manager.Alignment.TagSizeBlocker(), Is.Null);
-				Assert.That(manager.Alignment.SetTagSize(14f), Is.True);
-				Assert.That(Reload(manager, space.id).alignment.tagSizeCm, Is.EqualTo(14f).Within(.001f));
-
-				// registered tags: the first tag of a free frame defines it, and leaves two-tag mode
-				string frameBefore = space.frameId;
-				Assert.That(manager.Alignment.TagRegistrationBlocker(), Is.Null, "a space with no references lets its first tag define the frame");
-				Assert.That(manager.Alignment.RegisterTag(7, new Pose(new Vector3(1, 1.5f, 2), Quaternion.Euler(0, 90, 0))), Is.True);
-				yield return null;
-				Assert.That(space.tags.Count, Is.EqualTo(1));
-				Assert.That(space.frameId, Is.EqualTo(frameBefore), "registering into a free frame keeps it");
-				Assert.That(manager.Alignment.UsingTwoTagMode, Is.False);
-				Assert.That(colocation.TagProvider.RegisteredTags.ContainsKey(7), Is.True);
-				Assert.That(manager.Alignment.TagSizeBlocker(), Is.Not.Null, "registered tags fix the size they were solved at");
-				Assert.That(Reload(manager, space.id).tags.Count, Is.EqualTo(1));
-				Assert.That(manager.Alignment.UnregisterTag(7), Is.True);
-				yield return null;
-				Assert.That(space.tags.Count, Is.Zero);
-				Assert.That(space.frameId, Is.Not.EqualTo(frameBefore), "losing the last tag enters two-tag mode: a new frame");
-				Assert.That(manager.Alignment.UsingTwoTagMode, Is.True);
-
-				// shared anchors: the anchor provider runs; whether the simulated runtime mints is its own business
-				Assert.That(manager.Alignment.SetMethod(Method.MetaSharedAnchor), Is.True);
-				yield return null;
-				Assert.That(colocation.ActiveMethod, Is.EqualTo(Method.MetaSharedAnchor));
-				Assert.That(colocation.AnchorProvider.IsRunning, Is.True);
-				Assert.That(colocation.TagProvider.IsRunning, Is.False);
-				Assert.That(Reload(manager, space.id).alignment.method, Is.EqualTo(Method.MetaSharedAnchor));
-
-				Assert.That(manager.Alignment.SetMethod(Method.Visual), Is.True);
-				yield return null;
 
 				// teardown is not an edit: objects destroyed without one leave the map as it was
 				Object.Destroy(MapObject.All[0].gameObject);
@@ -124,7 +82,6 @@ namespace Anaglyph.LaserTag.Tests.PlayMode
 				yield return null;
 				Assert.That(manager.Space, Is.SameAs(space));
 				Assert.That(MapObject.All.Count, Is.EqualTo(1), "the saved object is instantiated again");
-				Assert.That(manager.Space.alignment.method, Is.EqualTo(Method.Visual));
 
 				// a rename lands in the file; a second map left empty is in neither the file nor the space
 				Map first = manager.Map;
@@ -142,7 +99,6 @@ namespace Anaglyph.LaserTag.Tests.PlayMode
 					string frame = space.frameId;
 					Assert.That(manager.ResetAlignment(), Is.True);
 					Assert.That(space.frameId, Is.Not.EqualTo(frame));
-					Assert.That(space.HasReferences, Is.False);
 				}
 			}
 			finally

@@ -37,7 +37,7 @@ namespace Anaglyph.XR.SharedSpaces
 	/// to give: the headset it names (<see cref="FrameStandIn"/>) gives both.
 	/// </summary>
 	[RequireComponent(typeof(VisualLocalizer))]
-	public class VisualColocationConstraintProvider : MonoBehaviour, IColocationConstraintProvider
+	public class VisualColocationConstraintProvider : MonoBehaviour
 	{
 		[SerializeField] private bool queriesEnabled = true;
 		[SerializeField] private float queryInterval = 1f;
@@ -138,10 +138,6 @@ namespace Anaglyph.XR.SharedSpaces
 		private int sitesGeneration = -1, sitesEpoch = -1;
 
 		public static VisualColocationConstraintProvider Instance { get; private set; }
-
-		/// <summary>The provider the colocator has active, if it is this one.</summary>
-		public static VisualColocationConstraintProvider Active =>
-			Colocator.Instance != null ? Colocator.Instance.Provider as VisualColocationConstraintProvider : null;
 
 		private CanonAlignment alignment;
 		private SessionAnchor sessionAnchor;
@@ -1044,7 +1040,7 @@ namespace Anaglyph.XR.SharedSpaces
 		/// </summary>
 		private void OnFitted(Pose space)
 		{
-			if (ShowRawTracking || !IsRunning || alignment.CurrentPhase != Phase.Aligned || (Sites.Count == 0 && !graph.HasConstraints) || !ReferenceEquals(Active, this)) return;
+			if (ShowRawTracking || !IsRunning || alignment.CurrentPhase != Phase.Aligned || (Sites.Count == 0 && !graph.HasConstraints)) return;
 			SetCorrectionFrom(space);
 		}
 

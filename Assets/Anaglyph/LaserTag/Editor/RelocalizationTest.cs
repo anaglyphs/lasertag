@@ -80,7 +80,7 @@ namespace Anaglyph.LaserTag.Editor
 		[MenuItem(Menu + "Cancel", true)]
 		private static bool CanCancel() => running;
 
-		private static VisualColocationConstraintProvider Provider => VisualColocationConstraintProvider.Active;
+		private static VisualColocationConstraintProvider Provider => VisualColocationConstraintProvider.Instance;
 
 		/// <summary>
 		/// Runs trials from edit mode or play mode. From edit mode it enters play mode, and

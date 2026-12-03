@@ -84,26 +84,7 @@ namespace Anaglyph.LaserTag.Tests
 		}
 
 		[Test]
-		public void ReadinessIsAvailableBeforeAlignmentAndRequiresNativeCapability()
-		{
-			var readiness = Ready(false);
-			Assert.That(readiness.CanMintSharedAnchors, Is.True);
-			Assert.That(readiness.IsAlignedTo(mapId, SpaceManager.Instance.Frame), Is.False);
-			readiness.isOperator = true;
-			Assert.That(readiness.CanMintSharedAnchors, Is.False);
-			readiness.isOperator = false;
-			readiness.supportsSharedAnchors = false;
-			Assert.That(readiness.CanMintSharedAnchors, Is.False);
-			readiness = Ready(false);
-			readiness.isHeadTracked = false;
-			Assert.That(readiness.CanMintSharedAnchors, Is.False);
-			readiness = Ready(false);
-			readiness.isFocused = false;
-			Assert.That(readiness.CanMintSharedAnchors, Is.False);
-		}
-
-		[Test]
-		public void PreviousMapAndPreviousMethodCannotMakeAnAvatarPresent()
+		public void PreviousMapAndPreviousFrameCannotMakeAnAvatarPresent()
 		{
 			PlayerAvatar player = Player(1);
 			Assert.That(player.HasSpatialPresence, Is.True);
@@ -320,9 +301,8 @@ namespace Anaglyph.LaserTag.Tests
 
 		private HeadsetReadiness Ready(bool aligned) => new()
 		{
-			hasAnchorRuntime = true, supportsSharedAnchors = true, isHeadTracked = true,
-			isFocused = true, aligned = aligned, mapId = mapId, spaceId = SpaceManager.Instance.Frame.spaceId, frameId = SpaceManager.Instance.Frame.frameId,
-			method = ColocationManager.ColocationMethod.Visual
+			isHeadTracked = true,
+			isFocused = true, aligned = aligned, mapId = mapId, spaceId = SpaceManager.Instance.Frame.spaceId, frameId = SpaceManager.Instance.Frame.frameId
 		};
 
 		private static bool Winner(out byte team)

@@ -21,28 +21,13 @@ namespace Anaglyph.LaserTag.MapEditor
 			HandPaletteHiddenChanged.Invoke();
 		}
 
-		/// <summary>Someone asked the editor to show space alignment and its tag tools.</summary>
-		public static event Action TagRegistrationRequested = delegate { };
-
 		[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
 		private static void Init()
 		{
 			ActiveChanged = delegate { };
-			TagRegistrationRequested = delegate { };
 			HandPaletteHiddenChanged = delegate { };
 			HandPaletteHidden = false;
 			SetActive(false);
-		}
-
-		/// <summary>
-		/// Opens space alignment with tag tools. The session asks for this when its host has no
-		/// registered tags and no way to register any itself.
-		/// </summary>
-		public static void RequestTagRegistration()
-		{
-			SetActive(true);
-			MapEditorTool.SetMode(MapEditorTool.Mode.Tags);
-			TagRegistrationRequested.Invoke();
 		}
 
 		public static void SetActive(bool active)

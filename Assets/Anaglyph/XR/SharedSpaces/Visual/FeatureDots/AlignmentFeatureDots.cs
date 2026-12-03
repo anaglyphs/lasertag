@@ -109,10 +109,10 @@ namespace Anaglyph.XR.SharedSpaces
 			return quadMesh;
 		}
 
-		// before any alignment method starts, frames are looked at to tell which saved space this is
+		// before alignment starts, frames are looked at to tell which saved space this is
 		private bool VisualAlignmentUnaligned =>
-			(Colocator.Instance != null && Colocator.Instance.Provider == null) ||
-			(VisualColocationConstraintProvider.Active == provider && provider.IsRunning &&
+			(Colocator.Instance != null && Colocator.Instance.AlignmentState == ColocationAlignmentState.Stopped) ||
+			(provider.IsRunning &&
 			 provider.Alignment.CurrentPhase is CanonAlignment.Phase.Searching or CanonAlignment.Phase.Relocalizing);
 
 		private int RecognizedDotSlots => maxDots - seenDotSlots;

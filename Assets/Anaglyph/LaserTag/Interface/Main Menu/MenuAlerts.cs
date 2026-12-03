@@ -6,7 +6,7 @@ namespace Anaglyph.LaserTag.Interface
 {
 	public enum MenuErrorArea { Connection, Game }
 
-	/// <summary>A menu's alerts, including the netcode and alignment errors that belong to its <see cref="MenuErrorArea"/>.</summary>
+	/// <summary>A menu's alerts, including the netcode errors that belong to its <see cref="MenuErrorArea"/>.</summary>
 	public sealed class MenuAlerts : AlertPresenter, IDisposable
 	{
 		private readonly MenuErrorArea area;
@@ -14,7 +14,6 @@ namespace Anaglyph.LaserTag.Interface
 		public MenuAlerts(MenuErrorArea area)
 		{
 			this.area = area;
-			Maps.SpaceManager.AlignmentErrorRaised += OnAlignmentError;
 			NetcodeManagement.ErrorRaised += OnNetcodeError;
 		}
 
@@ -46,24 +45,8 @@ namespace Anaglyph.LaserTag.Interface
 				error.hostVersion, error.clientVersion));
 		}
 
-		private void OnAlignmentError(Maps.SpaceManager.AlignmentError error)
-		{
-			MenuErrorArea errorArea = error == Maps.SpaceManager.AlignmentError.RequestRejected
-				? MenuErrorArea.Game : MenuErrorArea.Connection;
-			if (area != errorArea) return;
-			string key = error switch
-			{
-				Maps.SpaceManager.AlignmentError.SharingFailed => "share",
-				Maps.SpaceManager.AlignmentError.SharingUnsupported => "anchors",
-				_ => "alignment"
-			};
-			Show(LocalizedError("Map", $"error.{key}-title", $"error.{key}-details",
-				MenuCopy.Get("Map", "alignment.request-rejected")));
-		}
-
 		public void Dispose()
 		{
-			Maps.SpaceManager.AlignmentErrorRaised -= OnAlignmentError;
 			NetcodeManagement.ErrorRaised -= OnNetcodeError;
 			Unbind();
 		}

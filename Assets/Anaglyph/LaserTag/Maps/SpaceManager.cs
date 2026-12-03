@@ -7,7 +7,6 @@ using Anaglyph.LaserTag.Matches;
 using Anaglyph.Netcode;
 using Anaglyph.Netcode.SyncVariables;
 using Anaglyph.XR;
-using Anaglyph.XR.SharedSpaces.SharedAnchors;
 using Anaglyph.XR.VisualLocalization;
 using UnityEngine;
 using UnityEngine.XR;
@@ -22,11 +21,11 @@ namespace Anaglyph.LaserTag.Maps
 	/// the shown space and save it; a client renders the host's and cannot change it. Once a
 	/// client is aligned in a host's space that has objects, it keeps a copy, in place of the
 	/// space it had shown before joining.
-	/// A map is saved while it has objects, and a space while the store keeps it (objects or
-	/// registered tags; any space in simulation): until then the shown space is not among
+	/// A map is saved while it has objects, and a space while the store keeps it (objects;
+	/// any space in simulation): until then the shown space is not among
 	/// <see cref="Spaces"/>. A shown space always shows one map: its most recently used, or a new empty one.
 	/// <see cref="Space"/> and <see cref="Map"/> are the live documents, read-only to callers;
-	/// every change goes through a command here or on <see cref="Alignment"/>.
+	/// every change goes through a command here.
 	/// </summary>
 	/// <remarks>Awake builds only what this component owns; wiring to other components waits for Start.</remarks>
 	public sealed class SpaceManager : MonoBehaviour
@@ -34,13 +33,9 @@ namespace Anaglyph.LaserTag.Maps
 		public static SpaceManager Instance { get; private set; }
 		[SerializeField] private ColocationManager colocationManager;
 		[SerializeField] private MapObjectDatabase objectDatabase;
-		[SerializeField] private float probeTimeoutSeconds = 8f;
 		[SerializeField] private float saveDebounceSeconds = 2f;
 
-		public enum AlignmentError { RequestRejected, SharingFailed, SharingUnsupported }
-
-		public static event Action<AlignmentError> AlignmentErrorRaised = delegate { };
-		/// <summary>The shown space, or its name, alignment settings or references.</summary>
+		/// <summary>The shown space, or its name.</summary>
 		public static event Action SpaceChanged = delegate { };
 		/// <summary>The shown map, or its name.</summary>
 		public static event Action MapChanged = delegate { };
@@ -79,11 +74,9 @@ namespace Anaglyph.LaserTag.Maps
 		private string replaceableSpaceId;
 		private const int MaxKeyframesToReplace = 150;
 
-		public SpaceAlignment Alignment { get; private set; }
 		public MapObjects Objects { get; private set; }
 		public SpaceDiscovery Discovery { get; private set; }
 		public SpaceSync Sync { get; private set; }
-		public TagSetup TagSetup { get; private set; }
 		public SpaceStore Store => store;
 
 		/// <summary>The shown space; null until startup finds or makes one.</summary>
@@ -106,7 +99,6 @@ namespace Anaglyph.LaserTag.Maps
 		private static void ResetStatics()
 		{
 			Instance = null;
-			AlignmentErrorRaised = delegate { };
 			SpaceChanged = delegate { };
 			MapChanged = delegate { };
 			FrameChanged = delegate { };
@@ -128,26 +120,19 @@ namespace Anaglyph.LaserTag.Maps
 #endif
 			spaces.AddRange(store.LoadAll());
 			visualMaps = new VisualMapPersistence(store);
-			Alignment = new SpaceAlignment(this, colocationManager, store);
 			Objects = new MapObjects(this, objectDatabase);
-			Discovery = new SpaceDiscovery(colocationManager, visualMaps, probeTimeoutSeconds);
-			Sync = new SpaceSync(this, Alignment);
-			TagSetup = new TagSetup(this, Alignment, Sync);
+			Discovery = new SpaceDiscovery(colocationManager, visualMaps);
+			Sync = new SpaceSync(this);
 		}
 
 		private void Start()
 		{
 			Objects.Register();
-			Alignment.Register();
 			Sync.Register();
-			TagSetup.Register();
-			colocationManager.AnchorProvider.ErrorRaised += OnAnchorError;
-			colocationManager.SourceChanged += RaiseSpaceChanged;
 			if (colocationManager.VisualProvider) colocationManager.VisualProvider.PlaceUnfamiliar += OnPlaceUnfamiliar;
 			SyncBus.Activated += OnBusActivated;
 			SyncBus.Deactivated += OnBusDeactivated;
 			SyncBus.AuthorityChanged += OnAuthorityChanged;
-			HeadsetConfiguration.SessionOperatorManagedChanged += ReapplyAlignmentIfMethodChanged;
 			MainXRRig.Recentered += OnRecentered;
 			SaveVisualMapsPeriodically(lifetime.Token).RunUntilCancelled();
 			ReplaceWithRecognizedSpaces(lifetime.Token).RunUntilCancelled();
@@ -159,7 +144,6 @@ namespace Anaglyph.LaserTag.Maps
 		private void Update()
 		{
 			if (dirty && Time.unscaledTime >= saveDue) Save();
-			TagSetup.Tick();
 			if (changingMap && (Objects.IsReplacementComplete || Time.unscaledTime - changeStarted >= ChangeTimeout))
 			{
 				changingMap = false;
@@ -174,17 +158,12 @@ namespace Anaglyph.LaserTag.Maps
 			Save();
 			shown?.Cancel();
 			lifetime.Cancel();
-			colocationManager.AnchorProvider.ErrorRaised -= OnAnchorError;
-			colocationManager.SourceChanged -= RaiseSpaceChanged;
 			if (colocationManager.VisualProvider) colocationManager.VisualProvider.PlaceUnfamiliar -= OnPlaceUnfamiliar;
 			SyncBus.Activated -= OnBusActivated;
 			SyncBus.Deactivated -= OnBusDeactivated;
 			SyncBus.AuthorityChanged -= OnAuthorityChanged;
-			HeadsetConfiguration.SessionOperatorManagedChanged -= ReapplyAlignmentIfMethodChanged;
 			MainXRRig.Recentered -= OnRecentered;
-			TagSetup.Unregister();
 			Sync.Unregister();
-			Alignment.Unregister();
 			Objects.Unregister();
 			shown?.Dispose();
 			lifetime.Dispose();
@@ -204,15 +183,6 @@ namespace Anaglyph.LaserTag.Maps
 			forceVisualSave = true;
 			Save(synchronousVisual: true);
 		}
-
-		private static void RaiseSpaceChanged() => SpaceChanged.Invoke();
-		private static void ReportAlignmentRejection() => AlignmentErrorRaised.Invoke(AlignmentError.RequestRejected);
-		/// <summary>The host refused one of this device's requests: it was stale, or this headset was not ready for it.</summary>
-		internal void ReportRejection() => ReportAlignmentRejection();
-
-		private static void OnAnchorError(SpatialAnchorColocationConstraintProvider.Error error) =>
-			AlignmentErrorRaised.Invoke(error == SpatialAnchorColocationConstraintProvider.Error.SharingFailed
-				? AlignmentError.SharingFailed : AlignmentError.SharingUnsupported);
 
 		private void OnRecentered()
 		{
@@ -236,10 +206,7 @@ namespace Anaglyph.LaserTag.Maps
 			space = next;
 			if (space != null) space.lastUsed = DateTime.UtcNow.Ticks;
 			SetMap(nextMap);
-			colocationManager.InvalidateAlignment();
-			// before colocation starts again: what was built in the old frame must not be there to relocalize against
-			FrameChanged.Invoke();
-			Alignment.Apply(space, preserve: false);
+			RestartAlignment();
 			if (space != null && colocationManager.VisualProvider)
 				colocationManager.VisualProvider.Note($"Space: showing {space.name} ({space.id.Substring(0, 8)}){(store.HasVisualMap(space.id) ? ", has a saved map" : ", no saved map")}");
 			if (space != null) visualMaps.LoadAndRelocalize(space, shown.Token, OnRelocalizationFailed, loaded => loaded.id == provisionalSpaceId);
@@ -248,20 +215,23 @@ namespace Anaglyph.LaserTag.Maps
 			if (left != null && left != space && !spaces.Contains(left)) Forget(left);
 		}
 
+		private void RestartAlignment()
+		{
+			colocationManager.StopAlignment();
+			// before alignment starts again: what was built in the old frame must not be there to relocalize against
+			FrameChanged.Invoke();
+			if (space != null) colocationManager.StartAlignment();
+		}
+
 		// a map left with nothing placed in it is not kept
 		private void ForgetShownMapIfEmpty()
 		{
 			if (map != null && !map.HasObjects) space?.maps.Remove(map);
 		}
 
-		/// <summary>Erases the anchors only this space referenced and everything saved of it.</summary>
+		/// <summary>Erases everything saved of the space.</summary>
 		private void Forget(Space target)
 		{
-			List<string> guids = new();
-			foreach (AnchorRef anchor in target.anchors) guids.Add(anchor.guid);
-			PrivateReferences references = store.LoadPrivate(target.id);
-			if (references != null) foreach (TagAnchorRef anchor in references.tagAnchors) guids.Add(anchor.guid);
-			Alignment.EraseUnreferenced(guids);
 			Discovery.Forget(target.id);
 			store.Delete(target.id);
 		}
@@ -318,28 +288,9 @@ namespace Anaglyph.LaserTag.Maps
 			MapChanged.Invoke();
 		}
 
-		/// <summary>A command changed the shown space's alignment or references: saved, re-applied, and announced.</summary>
-		internal void SpaceAlignmentChanged(bool rebase)
-		{
-			if (space == null) return;
-			replaceableSpaceId = null;
-			if (rebase) Rebase();
-			else Alignment.Apply(space, preserve: true);
-			Save();
-			SpaceChanged.Invoke();
-		}
-
-		/// <summary>The providers changed the shown space's references (a minted anchor, a chosen pair).</summary>
-		internal void SpaceReferencesChanged()
-		{
-			MarkDirty();
-			Publish();
-			SpaceChanged.Invoke();
-		}
-
 		/// <summary>
 		/// A client renders the host's space as the header describes it. A new space or frame
-		/// starts colocation over; the same frame with new content is taken in place. The local
+		/// starts alignment over; the same frame with new content is taken in place. The local
 		/// space is saved once, before the first session space replaces it.
 		/// </summary>
 		internal void ShowSessionSpace(Space incoming, Guid mapRevision, bool changing)
@@ -365,17 +316,11 @@ namespace Anaglyph.LaserTag.Maps
 				ShowSession(incoming, next);
 				return;
 			}
-			bool realigns = !JsonUtility.ToJson(space.alignment).Equals(JsonUtility.ToJson(incoming.alignment)) ||
-				!SameEntries(space.tags, incoming.tags) || !SameEntries(space.anchors, incoming.anchors);
 			bool mapChanged = map?.id != next?.id;
 			space.name = incoming.name;
-			space.alignment = incoming.alignment;
-			space.tags = incoming.tags;
-			space.anchors = incoming.anchors;
 			space.maps = incoming.maps;
 			map = next;
 			MapRevision = mapRevision;
-			if (realigns) Alignment.Apply(space, preserve: true);
 			SpaceChanged.Invoke();
 			if (mapChanged) MapChanged.Invoke();
 			KeepSessionSpace(forceVisualSave: false);
@@ -409,13 +354,6 @@ namespace Anaglyph.LaserTag.Maps
 			visualMaps.Save(space, forceVisualSave, synchronousVisual);
 		}
 
-		private static bool SameEntries<T>(List<T> a, List<T> b) where T : struct
-		{
-			if (a.Count != b.Count) return false;
-			for (int i = 0; i < a.Count; i++) if (!a[i].Equals(b[i])) return false;
-			return true;
-		}
-
 		// the session's objects are the host's, spawned by it; only objects placed offline leave
 		private void ShowSession(Space next, Map nextMap)
 		{
@@ -425,10 +363,7 @@ namespace Anaglyph.LaserTag.Maps
 			space = next;
 			map = nextMap;
 			Objects.RemoveLocalObjects();
-			colocationManager.InvalidateAlignment();
-			// before colocation starts again: what was built in the old frame must not be there to relocalize against
-			FrameChanged.Invoke();
-			Alignment.Apply(space, preserve: false);
+			RestartAlignment();
 			SpaceChanged.Invoke();
 			MapChanged.Invoke();
 		}
@@ -438,16 +373,13 @@ namespace Anaglyph.LaserTag.Maps
 			if (Role == SpaceRole.Host) Sync.Publish(space, map, MapRevision, changingMap);
 		}
 
-		// stored poses stop meaning the same place: a new frame id, and colocation starts over
+		// stored poses stop meaning the same place: a new frame id, and alignment starts over
 		private void Rebase()
 		{
 			space.frameId = Space.NewId();
 			visualMaps.Invalidate();
 			store.DeleteVisualMap(space.id);
-			colocationManager.InvalidateAlignment();
-			// before colocation starts again: what was built in the old frame must not be there to relocalize against
-			FrameChanged.Invoke();
-			Alignment.Apply(space, preserve: false);
+			RestartAlignment();
 		}
 
 		// ------- saving ----------------------------------------------
@@ -638,11 +570,10 @@ namespace Anaglyph.LaserTag.Maps
 		public string ResetAlignmentBlocker() =>
 			space == null ? L("space.load-first") : Role != SpaceRole.Offline ? L("space.busy") : null;
 
-		/// <summary>Forgets every reference of the shown space and gives it a new frame; the maps keep their poses.</summary>
+		/// <summary>Forgets the shown space's visual map and gives it a new frame; the maps keep their poses.</summary>
 		public bool ResetAlignment()
 		{
 			if (ResetAlignmentBlocker() != null) return false;
-			Alignment.ForgetReferences();
 			Rebase();
 			SpaceChanged.Invoke();
 			return Save();
@@ -802,13 +733,6 @@ namespace Anaglyph.LaserTag.Maps
 			SpaceChanged.Invoke();
 		}
 
-		private void ReapplyAlignmentIfMethodChanged()
-		{
-			if (space == null || Alignment.PreferredMethod == Alignment.ActiveMethod) return;
-			Alignment.Apply(space, preserve: false);
-			SpaceChanged.Invoke();
-		}
-
 		private void OnAuthorityChanged(bool authority)
 		{
 			if (authority)
@@ -881,7 +805,6 @@ namespace Anaglyph.LaserTag.Maps
 			provisionalSpaceId = null;
 			replaceableSpaceId = null;
 			SetMap(MostRecentMap(space));
-			Alignment.Apply(space, preserve: true);
 			SpaceChanged.Invoke();
 			MapChanged.Invoke();
 			if (local != null && local != space && !spaces.Contains(local)) Forget(local);
@@ -922,7 +845,7 @@ namespace Anaglyph.LaserTag.Maps
 
 		private async Awaitable ProbeAndLoad(CancellationToken token)
 		{
-			if (Role == SpaceRole.Client || space != null || !SpaceAlignment.TrackingReady) return;
+			if (Role == SpaceRole.Client || space != null || !ColocationManager.TrackingReady) return;
 			ConnectedAccessPoint.RequestAccess();
 			ProbeResult result = await Discovery.ProbeAsync(spaces, token);
 			SpacesChanged.Invoke();
@@ -961,6 +884,5 @@ namespace Anaglyph.LaserTag.Maps
 		}
 
 		public MapPresence GetSpacePresence(string id) => Discovery.GetPresence(id);
-		public bool SupportsEnvironmentProbing => Discovery.SupportsEnvironmentProbing;
 	}
 }

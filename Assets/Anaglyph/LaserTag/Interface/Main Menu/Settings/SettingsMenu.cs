@@ -4,7 +4,7 @@ using Anaglyph.InGameConsole;
 using Anaglyph.Menu;
 using Anaglyph.Netcode;
 using Anaglyph.VariableObjects;
-using Anaglyph.XR.AprilTags;
+using Anaglyph.XR.PassthroughCamera;
 using Anaglyph.XR.DepthKit.EnvScanning;
 using Anaglyph.XR.Input;
 using Anaglyph.XR.SharedSpaces;

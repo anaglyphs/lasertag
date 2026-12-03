@@ -320,6 +320,7 @@ namespace Anaglyph.XR
 				lock (sync)
 				{
 					layers[layer] = new LayerState(layerCreateInfo.passthrough);
+					WarmUpColorLutAndEdges(layer);
 					styleIsOnAllLayers &= ApplyStyle(layer);
 				}
 			}
@@ -358,6 +359,22 @@ namespace Anaglyph.XR
 
 			styleIsOnAllLayers = appliedToAll;
 			return applied;
+		}
+
+		// Quest blacks passthrough out for about a second the first time a layer uses a color LUT or edges.
+		// Using both, invisibly faint, as the layer starts moves that blackout away from gameplay.
+		private static void WarmUpColorLutAndEdges(ulong layer)
+		{
+			const float invisiblyFaint = 1f / 255f;
+			float requestedTintAmount = passthroughTintAmount;
+			Color requestedEdgeTint = edgeTint;
+
+			passthroughTintAmount = Mathf.Max(requestedTintAmount, invisiblyFaint);
+			edgeTint.a = Mathf.Max(requestedEdgeTint.a, invisiblyFaint);
+			ApplyStyle(layer);
+
+			passthroughTintAmount = requestedTintAmount;
+			edgeTint = requestedEdgeTint;
 		}
 
 		private static bool ApplyStyle(ulong layer)

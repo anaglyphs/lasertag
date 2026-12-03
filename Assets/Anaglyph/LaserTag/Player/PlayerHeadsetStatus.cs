@@ -1,7 +1,6 @@
 using System;
 using Anaglyph.LaserTag.Maps;
 using Anaglyph.XR;
-using Anaglyph.XR.SharedSpaces.SharedAnchors;
 using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.XR;
@@ -12,20 +11,11 @@ namespace Anaglyph.LaserTag.Player
 	public struct HeadsetReadiness : INetworkSerializeByMemcpy
 	{
 		public bool isOperator;
-		public bool hasAnchorRuntime;
-		public bool supportsSharedAnchors;
 		public bool isHeadTracked;
 		public bool isFocused;
 		public bool aligned;
 		public Guid mapId;
 		public Guid spaceId, frameId;
-		public int trackingGeneration;
-		public ColocationManager.ColocationMethod activeMethod;
-		public ColocationManager.ColocationMethod method;
-
-		// Alignment is deliberately separate: a blank map needs its first anchor before aligning.
-		public readonly bool CanMintSharedAnchors => !isOperator && hasAnchorRuntime &&
-			supportsSharedAnchors && isHeadTracked && isFocused;
 
 		public readonly bool IsAlignedTo(Guid currentMap, SpaceFrame frame) =>
 			!isOperator && isFocused && isHeadTracked && aligned && frame.IsSet &&
@@ -81,7 +71,6 @@ namespace Anaglyph.LaserTag.Player
 		private void OnApplicationFocus(bool value) { focused = AppFocus.Resolve(value); Publish(); }
 		private void OnApplicationPause(bool value) { paused = value; Publish(); }
 
-		// Use the same tracking signal for local authoring and the operator's remote selection.
 		public static bool HeadTrackingReady
 		{
 			get
@@ -109,21 +98,15 @@ namespace Anaglyph.LaserTag.Player
 
 		private HeadsetReadiness SampleReadiness()
 		{
-			AnchorRegistry registry = AnchorRegistry.Instance;
 			return new HeadsetReadiness
 			{
 				isOperator = HeadsetConfiguration.IsOperatorDevice,
-				hasAnchorRuntime = registry != null && registry.IsAvailable,
-				supportsSharedAnchors = registry != null && registry.canShareAnchors,
 				isHeadTracked = HeadTrackingReady,
 				isFocused = focused && !paused,
 				aligned = SessionFrameReady && ColocationManager.IsLocalized,
-				trackingGeneration = ColocationManager.Instance != null ? ColocationManager.Instance.TrackingGeneration : 0,
 				mapId = currentMapId,
 				spaceId = SpaceManager.Instance != null ? SpaceManager.Instance.Frame.spaceId : Guid.Empty,
-				frameId = SpaceManager.Instance != null ? SpaceManager.Instance.Frame.frameId : Guid.Empty,
-				activeMethod = ColocationManager.Instance != null ? ColocationManager.Instance.ActiveMethod : default,
-				method = SpaceManager.Instance != null ? SpaceManager.Instance.Alignment.SelectedMethod : default
+				frameId = SpaceManager.Instance != null ? SpaceManager.Instance.Frame.frameId : Guid.Empty
 			};
 		}
 
