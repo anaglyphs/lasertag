@@ -5,6 +5,9 @@
 
 float voxSize; // voxel edge length (meters)
 float distanceTruncationBand; // greatest distance magnitude a voxel can hold
+// how far behind a surface its negative band reaches into space already seen as
+// empty: the far side of a thin wall keeps its free space
+float backTruncation;
 float chunkWorldSizeDim;
 
 // world-space offset applied to the whole chunk grid.
@@ -77,6 +80,90 @@ bool isMasked(const float2 uv, const float distFromEye)
 	return distFromEye > envMaskTex.SampleLevel(agPointClampSampler, uv, 0);
 }
 
+// ---- depth jumps -------------------------------------------------------------
+//
+// The sensor smears depth across silhouettes: pixels beside a near object read
+// depths between it and the background, which integrate as surfaces trailing back
+// from the edge. Samples within depthJumpRadius sensor pixels of a jump are trusted
+// only to carve free space in front of the jump's near side. Behind it they are not
+// integrated: one viewpoint can't tell open space from space beside a surface that
+// runs along the rays.
+//
+// A jump is a step of more than depthJumpRatio of the depth over two pixels. On a
+// 320-pixel, 90° sensor a floor stays under that until about 5° from grazing, which
+// is past maxDist at standing height, so slanted surfaces don't count as edges
+
+static const float depthJumpRatio = 0.1;
+#define NO_DEPTH_JUMP 3.402823e38
+
+uint depthJumpRadius;
+
+// linear depth of the nearest jump's near side within depthJumpRadius, or NO_DEPTH_JUMP
+Texture2D<float> depthJumpNear;
+
+// samples farther than this sit in a jump's smear
+bool isBehindDepthJump(const float2 uv, const float z, out float nearZ)
+{
+	nearZ = depthJumpNear.SampleLevel(agPointClampSampler, uv, 0);
+	return nearZ < z * (1 - depthJumpRatio);
+}
+
+#pragma kernel FindDepthJumps
+
+RWTexture2D<float> depthJumpSeeds;
+
+// thread per depth tex pixel: its own linear depth if a pixel two away is
+// farther by more than depthJumpRatio, else NO_DEPTH_JUMP
+[numthreads(8, 8, 1)]
+void FindDepthJumps(uint3 id : SV_DispatchThreadID)
+{
+	if (any(id.xy >= agDepthTexSize)) return;
+
+	float seed = NO_DEPTH_JUMP;
+	const float depthNDC = agDepthTex[uint3(id.xy, 0)];
+	if (agDepthIsKnown(depthNDC))
+	{
+		const float z = agDepthNDCToLinear(depthNDC);
+		static const int2 offsets[4] = { int2(2, 0), int2(-2, 0), int2(0, 2), int2(0, -2) };
+
+		[unroll] for (uint i = 0; i < 4; i++)
+		{
+			const int2 p = (int2)id.xy + offsets[i];
+			if (any(p < 0) || any(p >= (int2)agDepthTexSize)) continue;
+
+			const float neighborNDC = agDepthTex[uint3(p, 0)];
+			if (!agDepthIsKnown(neighborNDC)) continue;
+
+			if (agDepthNDCToLinear(neighborNDC) - z > z * depthJumpRatio) seed = z;
+		}
+	}
+
+	depthJumpSeeds[id.xy] = seed;
+}
+
+#pragma kernel SpreadDepthJumps
+
+// one axis of a square min filter; run along x, then y
+Texture2D<float> depthJumpSpreadSrc;
+RWTexture2D<float> depthJumpSpreadDst;
+int2 depthJumpSpreadAxis;
+
+[numthreads(8, 8, 1)]
+void SpreadDepthJumps(uint3 id : SV_DispatchThreadID)
+{
+	if (any(id.xy >= agDepthTexSize)) return;
+
+	float nearest = NO_DEPTH_JUMP;
+	for (int i = -(int)depthJumpRadius; i <= (int)depthJumpRadius; i++)
+	{
+		const int2 p = (int2)id.xy + depthJumpSpreadAxis * i;
+		if (any(p < 0) || any(p >= (int2)agDepthTexSize)) continue;
+		nearest = min(nearest, depthJumpSpreadSrc[p]);
+	}
+
+	depthJumpSpreadDst[id.xy] = nearest;
+}
+
 // ---- depth frames -----------------------------------------------------------
 //
 // A frame is one eye of the depth sensor, downsampled, filtered and quantized on
@@ -133,10 +220,11 @@ uint readFrameCode(const uint2 px)
 }
 
 // 16-bit containers have spare bits above a 12-bit code. The top one marks a MASK
-// pixel: the sensor saw a player there, and the depth is the mask surface rather
-// than the world. Receivers carve free space in front of it and write no surface,
-// as the sensor path does for masks. 8-bit frames have no spare bit; masked
-// pixels there are simply invalid. In frameDepth a mask pixel is stored negative
+// pixel: carve-only, its depth is where trustworthy free space ends rather than a
+// surface (a player's mask surface, or the near side of a depth jump). Receivers
+// carve free space in front of it and write no surface, as the sensor path does.
+// 8-bit frames have no spare bit; such pixels there are simply invalid. In
+// frameDepth a mask pixel is stored negative
 #define FRAME_CODE_MASK_BIT 0x8000
 #define FRAME_CODE_VALUE_MASK 0x7FFF
 
@@ -354,12 +442,11 @@ void Clear(uint3 id : SV_DispatchThreadID)
 
 // ---- frame capture ----------------------------------------------------------
 //
-// builds a frame from the live depth sensor (eye 0). every integration filter
-// that only depends on the sensor view — range, crop, surface angle, player mask —
-// is applied here so the frame carries only samples worth integrating and
-// receivers need none of the sender's inputs. masked samples become invalid
-// rather than carving in front of the mask; the space a player stood in is
-// carved once they move out of it.
+// builds a frame from the live depth sensor (eye 0). the filters that need the
+// sensor itself — range, crop, player mask, depth jumps — are applied here so
+// receivers need none of the sender's inputs. masked samples and samples in a depth
+// jump's smear travel as carve-only pixels (dropped from 8-bit frames). the surface
+// angle filter is left to receivers, which have the frame's normals.
 
 #pragma kernel CaptureFrame
 
@@ -400,9 +487,14 @@ void CaptureFrame(uint3 id : SV_DispatchThreadID)
 			continue;
 		}
 
-		const float3 norm = agDepthNormalSample(uv).xyz;
-		const float normDot = -dot(eyeToPos, norm) / dist;
-		if (normDot < minDot) continue;
+		float jumpNearZ;
+		if (isBehindDepthJump(uv, z, jumpNearZ))
+		{
+			if (frameCodeBits <= 8) continue;
+			const uint carveCode = encodeFrameDepth(jumpNearZ);
+			codes[i] = carveCode == 0 ? 0 : (carveCode | FRAME_CODE_MASK_BIT);
+			continue;
+		}
 
 		codes[i] = encodeFrameDepth(z);
 	}
@@ -688,10 +780,13 @@ void CullBlocks(uint3 groupID : SV_GroupID)
 	if (outsideEverySide == 0) integrateBlocksAppend.Append(block);
 }
 
-// fuses one depth sample into one voxel: range and grazing-angle filters, the
-// truncated signed distance, then the count-weighted running average
-// carveOnly: the sample is a mask surface, not the world. only voxels at least a
-// truncation band in front of it are written, as free space; nothing nearer than that
+// fuses one depth sample into one voxel: range filter, the truncated signed
+// distance, then the count-weighted running average
+// carveOnly: the sample only shows free space (a mask surface, a depth jump's near
+// side). only voxels at least a truncation band in front of it are written, as free
+// space; nothing nearer than that. grazing samples (under minDot) are carve-only too:
+// the distance is measured along the surface normal, so the band beside the
+// surface they graze is kept
 void integrateVoxel(const int chunkIdx, const uint3 voxDataCoord, const float3 voxCenterPos,
 	const float3 eyePos, const float3 depthPos, const float3 depthNorm, const uint weight, const bool carveOnly)
 {
@@ -702,9 +797,7 @@ void integrateVoxel(const int chunkIdx, const uint3 voxDataCoord, const float3 v
 	if (voxEyeDist < minDist || voxEyeDist > maxDist) return;
 
 	const float normDot = -dot(eyeToVox, depthNorm) / voxEyeDist;
-
-	// if surface normal is too extreme, don't integrate
-	if (normDot < minDot) return;
+	const bool onlyFreeSpace = carveOnly || normDot < minDot;
 
 	const float3 eyeToDepth = depthPos - eyePos;
 	const float depthEyeDist = length(eyeToDepth);
@@ -726,13 +819,16 @@ void integrateVoxel(const int chunkIdx, const uint3 voxDataCoord, const float3 v
 	if (isBehindTruncationBand) return;
 
 	// a player's silhouette is not a wall: write only the free space in front of it
-	if (carveOnly && sDistNorm < 1.0) return;
+	if (onlyFreeSpace && sDistNorm < 1.0) return;
 
 	const float2 prevDataVal = chunkData[voxDataCoord].xy;
 
 	// decode num times this voxel has previously been integrated (up to 255)
 	const float prevDistVal = prevDataVal.r;
 	const uint prevIntegCount = SNorm8toCount(prevDataVal.g);
+
+	const bool seenEmpty = prevIntegCount > 0 && prevDistVal > 0;
+	if (sDist < -backTruncation && seenEmpty) return;
 
 	// a frame standing for several sensor frames pulls as far as integrating that many
 	// near-identical frames one after another would have
@@ -793,6 +889,16 @@ void IntegrateSensor(uint3 threadID : SV_GroupThreadID, uint3 groupID : SV_Group
 	// voxels behind a mask surface aren't integrated.
 	// free space in front of masks (and the players inside them) still carves
 	if (isMasked(voxNDC.xy, distance(voxCenterPos, eyePos))) return;
+
+	const float depthZ = agDepthNDCToLinear(depthNDC);
+	float jumpNearZ;
+	if (isBehindDepthJump(voxNDC.xy, depthZ, jumpNearZ))
+	{
+		// the same ray, cut at the jump's near side
+		const float3 jumpNearPos = lerp(eyePos, depthPos, jumpNearZ / depthZ);
+		integrateVoxel(chunkIdx, voxDataCoord, voxCenterPos, eyePos, jumpNearPos, depthNorm, 1, true);
+		return;
+	}
 
 	integrateVoxel(chunkIdx, voxDataCoord, voxCenterPos, eyePos, depthPos, depthNorm, 1, false);
 }
