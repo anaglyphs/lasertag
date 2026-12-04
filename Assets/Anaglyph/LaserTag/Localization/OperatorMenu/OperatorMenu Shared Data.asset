@@ -366,6 +366,22 @@ MonoBehaviour:
     m_Key: save-host-settings-button.text
     m_Metadata:
       m_Items: []
+  - m_Id: 30590087703027712
+    m_Key: column.form-factor
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30590087707222016
+    m_Key: column.device
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30590087707222017
+    m_Key: form-factor.xr
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30590087707222018
+    m_Key: form-factor.mobile
+    m_Metadata:
+      m_Items: []
   m_Metadata:
     m_Items: []
   m_KeyGenerator:

@@ -32,6 +32,7 @@
                 <UnityEngine.Localization.LocalizedString property="text" table="ConnectionMenu" entry="ConnectionManualConnectPage.connect-button.text"/>
             </Bindings>
         </ui:Button>
+        <ui:VisualElement style="flex-grow: 1;"/>
         <ui:Button name="connect-operator-button">
             <Bindings>
                 <UnityEngine.Localization.LocalizedString property="text" table="ConnectionMenu" entry="ConnectionManualConnectPage.connect-operator-button.text"/>

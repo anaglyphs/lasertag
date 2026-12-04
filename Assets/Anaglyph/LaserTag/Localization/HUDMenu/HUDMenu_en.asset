@@ -44,9 +44,7 @@ MonoBehaviour:
     m_Metadata:
       m_Items: []
   - m_Id: 1039130628
-    m_Localized: 'Aligning...
-
-      Show your device familiar landmarks'
+    m_Localized: Aligning...
     m_Metadata:
       m_Items: []
   - m_Id: 1039130629
@@ -123,6 +121,34 @@ MonoBehaviour:
       m_Items: []
   - m_Id: 24725912669904898
     m_Localized: Look at an operator's QR code
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30578179985891328
+    m_Localized: Downloading map...
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30578179990085632
+    m_Localized: Look around slower
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30578179990085633
+    m_Localized: Look at something detailed
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30578179990085634
+    m_Localized: Look where other players already have
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30578179990085635
+    m_Localized: Look where you played before
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30578179990085636
+    m_Localized: Hold steady, almost there
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30587429126660096
+    m_Localized: NO CONTROLLERS
     m_Metadata:
       m_Items: []
   references:

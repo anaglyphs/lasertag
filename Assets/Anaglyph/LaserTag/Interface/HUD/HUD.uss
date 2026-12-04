@@ -15,44 +15,49 @@
     justify-content: center;
 }
 
-/* Death and respawn */
+/* Message: a headline and a detail line, sized and colored by one style class */
 
-.you-died-row {
+.message-headline-row {
     flex-direction: row;
     align-items: center;
     justify-content: center;
 }
 
-.you-died-label {
-    font-size: 60px;
-    color: rgb(255, 119, 119);
+.message-headline,
+.message-detail {
     -unity-text-align: middle-center;
+    white-space: normal;
+    max-width: 100%;
+}
+
+.message-headline {
+    font-size: 45px;
+}
+
+.message-detail {
+    font-size: 30px;
 }
 
 .death-bar {
+    display: none;
     width: 94px;
     height: 30px;
     background-color: rgb(255, 120, 120);
 }
 
-.respawn-label {
-    font-size: 30px;
-    -unity-text-align: middle-center;
+.message--death .message-headline {
+    font-size: 60px;
+    color: rgb(255, 119, 119);
 }
 
-/* Queue and countdown */
-
-.queue-label {
-    font-size: 30px;
-    white-space: normal;
-    -unity-text-align: middle-center;
+.message--death .death-bar {
+    display: flex;
 }
 
-.countdown-label {
-    position: absolute;
+.message--countdown .message-headline {
     font-size: 140px;
-    -unity-text-align: middle-center;
 }
+
 
 /* Round results */
 
@@ -66,6 +71,12 @@
     font-size: 30px;
     -unity-text-align: middle-center;
     margin-bottom: 20px;
+}
+
+.results-title,
+.results-round-label {
+    white-space: normal;
+    max-width: 100%;
 }
 
 .results-scores {
@@ -83,20 +94,4 @@
     font-size: 60px;
     width: 100px;
     -unity-text-align: middle-center;
-}
-
-/* Connection status */
-
-.connection-label {
-    font-size: 45px;
-    -unity-text-align: middle-center;
-}
-
-/* messages wrap inside the HUD instead of running off its edges */
-.connection-label,
-.respawn-label,
-.results-title,
-.results-round-label {
-    white-space: normal;
-    max-width: 100%;
 }

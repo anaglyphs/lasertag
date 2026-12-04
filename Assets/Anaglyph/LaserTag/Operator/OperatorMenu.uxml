@@ -119,6 +119,8 @@
                     <ui:MultiColumnListView name="client-list" fixed-item-height="32" selection-type="Single" sorting-mode="None" show-alternating-row-backgrounds="ContentOnly">
                         <ui:Columns stretch-mode="Grow">
                             <ui:Column name="client" width="110" min-width="90"/>
+                            <ui:Column name="form-factor" width="80" min-width="70"/>
+                            <ui:Column name="device" width="140" min-width="110"/>
                             <ui:Column name="battery" width="110" min-width="100"/>
                             <ui:Column name="alignment" width="160" min-width="140"/>
                             <ui:Column name="left-hand" width="110" min-width="100"/>

@@ -75,6 +75,13 @@ namespace Anaglyph.XR.Input
 
 		public bool IsTracking => TrackingState != InputTrackingState.None;
 
+		/// <summary>A bare tracked hand, not a held controller, is driving this hand's input.</summary>
+		public bool IsTrackedHand => !FollowsCamera && TrackedHandController.IsDrivingHand(
+			handedness == Handedness.Left ? UnityEngine.InputSystem.CommonUsages.LeftHand : UnityEngine.InputSystem.CommonUsages.RightHand);
+
+		/// <summary>A physical controller is tracked in either hand. Always true on a phone, whose hands are its camera.</summary>
+		public static bool AnyControllerTracked => FollowsCamera || TrackedHandController.IsRealControllerTracked();
+
 		// Polled rather than latched off interactor.uiHoverEntered/Exited: the exit event is only
 		// raised while the interactor keeps ticking, so a UIDocument that disappears out from under
 		// the ray (menu closing, interactor disabled the same frame) can leave the latch stuck on.

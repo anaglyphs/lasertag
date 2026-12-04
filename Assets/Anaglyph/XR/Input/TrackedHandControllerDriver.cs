@@ -411,7 +411,7 @@ namespace Anaglyph.XR.Input
 			// never competes with the controller for the same bindings.
 			private void Publish()
 			{
-				bool shouldOwnUsage = state.isTracked && !IsRealControllerTracked();
+				bool shouldOwnUsage = state.isTracked && !TrackedHandController.IsRealControllerTracked(handUsage);
 				bool ownsUsage = device.usages.Contains(handUsage);
 
 				if (shouldOwnUsage && !ownsUsage)
@@ -421,22 +421,6 @@ namespace Anaglyph.XR.Input
 
 				if (!shouldOwnUsage && ownsUsage)
 					InputSystem.RemoveDeviceUsage(device, handUsage);
-			}
-
-			private bool IsRealControllerTracked()
-			{
-				var devices = InputSystem.devices;
-				for (int i = 0; i < devices.Count; i++)
-				{
-					if (devices[i] is not XRController controller || controller is TrackedHandController)
-						continue;
-
-					if (controller.usages.Contains(handUsage) &&
-					    (controller.isTracked.isPressed || controller.trackingState.value != 0))
-						return true;
-				}
-
-				return false;
 			}
 		}
 	}

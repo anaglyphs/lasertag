@@ -16,17 +16,17 @@ MonoBehaviour:
   m_TableCollectionNameGuidString: 2cb10e2673f844566a9e0da797152e49
   m_Entries:
   - m_Id: 1034936320
-    m_Key: static-1.text
+    m_Key: death.headline
     m_Metadata:
       m_Items:
       - rid: 533178725424169083
   - m_Id: 1039130624
-    m_Key: muster-label.text
+    m_Key: muster.prompt
     m_Metadata:
       m_Items:
       - rid: 533178725424169084
   - m_Id: 1039130625
-    m_Key: teamless-label.text
+    m_Key: teamless.prompt
     m_Metadata:
       m_Items:
       - rid: 533178725424169085
@@ -124,6 +124,34 @@ MonoBehaviour:
       m_Items: []
   - m_Id: 24725912669904898
     m_Key: ScanningOperatorQRText
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30578179985891328
+    m_Key: aligning.downloading-map
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30578179990085632
+    m_Key: aligning.look-slower
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30578179990085633
+    m_Key: aligning.look-at-detail
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30578179990085634
+    m_Key: aligning.look-where-others-have
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30578179990085635
+    m_Key: aligning.look-where-played-before
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30578179990085636
+    m_Key: aligning.hold-steady
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30587429126660096
+    m_Key: no-controllers.headline
     m_Metadata:
       m_Items: []
   m_Metadata:

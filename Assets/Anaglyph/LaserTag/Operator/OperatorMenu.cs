@@ -771,6 +771,8 @@ namespace Anaglyph.LaserTag.Operator
 						TrackingChipClass(telemetry.leftHandTracking)),
 					"right-hand" => (DescribeTracking(telemetry.rightHandTracking),
 						TrackingChipClass(telemetry.rightHandTracking)),
+					"form-factor" => (DescribeFormFactor(telemetry.formFactor), null),
+					"device" => (telemetry.deviceModel.ToString(), null),
 					"team" => ($"{avatar.Team}", null),
 					"score" => (MenuCopy.Format("OperatorMenu", "client.score", avatar.Score), null),
 					_ => ("", null),
@@ -823,6 +825,13 @@ namespace Anaglyph.LaserTag.Operator
 
 			return state == InputTrackingState.None ? "chip--critical" : "chip--fair";
 		}
+
+		private static string DescribeFormFactor(DeviceFormFactor formFactor) => formFactor switch
+		{
+			DeviceFormFactor.XR => MenuCopy.Get("OperatorMenu", "form-factor.xr"),
+			DeviceFormFactor.Mobile => MenuCopy.Get("OperatorMenu", "form-factor.mobile"),
+			_ => "",
+		};
 
 		private static string DescribeBattery(HeadsetTelemetry telemetry)
 		{

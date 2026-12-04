@@ -68,6 +68,11 @@ namespace Anaglyph.LaserTag.EnvSyncing
 		// two headsets dry-running the same wall rarely both send
 		[SerializeField] private float minSecondsBetweenSends = 0.2f;
 
+		// a frame goes out at least this often, changed or not. change is measured against this
+		// headset's own volume, which peers may lack: frames lost on the wire, held while the
+		// alignment was unconfirmed, or a peer whose scan was cleared
+		[SerializeField] private float maxSecondsBetweenSends = 1f;
+
 		[SerializeField] private DepthFrameCompression compression = DepthFrameCompression.PredictedDeflate;
 
 		[Header("Frame receiving")]
@@ -87,6 +92,7 @@ namespace Anaglyph.LaserTag.EnvSyncing
 		// local frames integrated since the last send, folded into the next sent frame's weight
 		private int unsentFrames;
 		private long lastSentSlot = long.MinValue;
+		private double lastSentTime = double.NegativeInfinity;
 		private uint sentFrameIndex;
 		private readonly MemoryStream sendEncoding = new();
 
@@ -184,6 +190,7 @@ namespace Anaglyph.LaserTag.EnvSyncing
 			unsentChange = 0;
 			unsentFrames = 0;
 			lastSentSlot = long.MinValue;
+			lastSentTime = double.NegativeInfinity;
 			requestedScan = default;
 			ClearReceivedFrames();
 			snapshotQueue.Clear();
@@ -325,7 +332,8 @@ namespace Anaglyph.LaserTag.EnvSyncing
 			long slot = (long)Math.Floor((Time.unscaledTimeAsDouble - phase) / period);
 			if (slot == lastSentSlot) return;
 
-			if (captured.change < frameChangeThreshold && unsentChange < unsentChangeThreshold) { statHeld++; return; }
+			bool refreshDue = Time.unscaledTimeAsDouble - lastSentTime >= maxSecondsBetweenSends;
+			if (captured.change < frameChangeThreshold && unsentChange < unsentChangeThreshold && !refreshDue) { statHeld++; return; }
 
 			// peers integrate this frame once, with the weight of every local frame it stands
 			// for, so their voxels move and settle as far as ours did. capped at the settle
@@ -354,6 +362,7 @@ namespace Anaglyph.LaserTag.EnvSyncing
 			statSent++; statSentBytes += payloadSize;
 
 			lastSentSlot = slot;
+			lastSentTime = Time.unscaledTimeAsDouble;
 			unsentChange = 0;
 			unsentFrames = 0;
 		}

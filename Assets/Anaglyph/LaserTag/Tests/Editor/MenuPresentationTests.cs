@@ -73,8 +73,8 @@ namespace Anaglyph.LaserTag.Tests
 			window.rootVisualElement.Add(hand);
 			window.rootVisualElement.Add(op);
 			for (int i = 0; i < 10; i++) yield return null;
-			Assert.That(hud.Q<Label>("muster-label").text, Is.EqualTo("Everyone must stand in a base\nfor the game to start!"));
-			Assert.That(hud.Q<Label>("countdown-label"), Is.Not.InstanceOf<FlashingLabel>());
+			Assert.That(hud.Q<Label>("vs-label").text, Is.EqualTo("vs"));
+			Assert.That(MenuCopy.Get("HUDMenu", "muster.prompt"), Is.EqualTo("Everyone must stand in a base\nfor the game to start!"));
 			Assert.That(op.Q<Button>("host-button").text, Is.EqualTo("Start hosting"));
 			Assert.That(op.Q<Tab>("maps-tab").label, Is.EqualTo("Maps"));
 			Assert.That(hand.Q<Anaglyph.LaserTag.Interface.HUD.ScoreDisplay>(), Is.Not.Null);
@@ -89,7 +89,7 @@ namespace Anaglyph.LaserTag.Tests
 			{
 				LocalizationSettings.SelectedLocale = pseudo;
 				for (int i = 0; i < 10; i++) yield return null;
-				Assert.That(hud.Q<Label>("muster-label").text, Is.Not.EqualTo("Everyone must stand in a base\nfor the game to start!"));
+				Assert.That(hud.Q<Label>("vs-label").text, Is.Not.EqualTo("vs"));
 				Assert.That(op.Q<Button>("host-button").text, Is.Not.EqualTo("Start hosting"));
 				Assert.That(op.Q<Tab>("maps-tab").label, Is.Not.EqualTo("Maps"));
 				Assert.That(error.GetLocalizedString(), Is.Not.EqualTo(original));

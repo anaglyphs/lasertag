@@ -73,22 +73,17 @@ namespace Anaglyph.LaserTag.Editor
 		}
 
 		/// <summary>
-		/// With Dual Render Fusion on, Spaces sets the Gradle project up for its phone controller screen: Kotlin 1.6.10
-		/// and old support libraries, which Unity 6's Android Gradle plugin rejects. This app never opens that screen,
-		/// so the setup is taken back out. Runs after Spaces' own step.
+		/// With Dual Render Fusion on, Spaces sets the Gradle project up for its phone controller screen. Its Kotlin
+		/// 1.6.10 plugin and pre-AndroidX support library are rejected by Unity 6's Android Gradle plugin, so they are
+		/// taken back out. The AndroidX libraries stay: SpacesActivities, which Fusion needs, links against their
+		/// resources. Runs after Spaces' own step.
 		/// </summary>
 		private class RemovePhoneControllerGradleSetup : UnityEditor.Android.IPostGenerateGradleAndroidProject
 		{
-			private static readonly string[] PhoneControllerLines =
+			private static readonly string[] RejectedGradleLines =
 			{
 				"android.enableJetifier=true",
 				"com.android.support.constraint:constraint-layout",
-				"com.google.android.material:material",
-				"androidx.navigation:navigation-fragment-ktx",
-				"androidx.navigation:navigation-ui-ktx",
-				"androidx.lifecycle:lifecycle-livedata-ktx",
-				"androidx.lifecycle:lifecycle-viewmodel-ktx",
-				"androidx.databinding:viewbinding",
 				"apply plugin: 'kotlin-android'",
 				"buildFeatures { viewBinding true }",
 				"org.jetbrains.kotlin.jvm",
@@ -104,7 +99,7 @@ namespace Anaglyph.LaserTag.Editor
 				{
 					string path = System.IO.Path.Combine(project, file);
 					string[] lines = System.IO.File.ReadAllLines(path);
-					string[] kept = System.Array.FindAll(lines, line => !System.Array.Exists(PhoneControllerLines, line.Contains));
+					string[] kept = System.Array.FindAll(lines, line => !System.Array.Exists(RejectedGradleLines, line.Contains));
 					if (kept.Length != lines.Length) System.IO.File.WriteAllLines(path, kept);
 				}
 			}

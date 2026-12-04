@@ -322,6 +322,22 @@ MonoBehaviour:
     m_Localized: Save and apply
     m_Metadata:
       m_Items: []
+  - m_Id: 30590087703027712
+    m_Localized: Type
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30590087707222016
+    m_Localized: Device
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30590087707222017
+    m_Localized: XR
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30590087707222018
+    m_Localized: Mobile
+    m_Metadata:
+      m_Items: []
   references:
     version: 2
     RefIds:

@@ -93,7 +93,7 @@ namespace Anaglyph.LaserTag.Player
 				Show(database.IndexOf(prefab));
 			}
 
-			weaponsActive = switcher.WeaponsActive;
+			weaponsActive = switcher.WeaponsActive && !IsHeldByTrackedHand;
 			presentationRoot.SetActive(avatar.CanInteract && weaponsActive);
 
 			weaponIdSync.Value = id;
@@ -101,6 +101,16 @@ namespace Anaglyph.LaserTag.Player
 			// and it also goes away on its own when a peripheral replaces it
 			shownSync.Value = visual != null && visual.gameObject.activeInHierarchy;
 			firingSync.Value = visual != null && visual.IsFiring;
+		}
+
+		// bare hands only point at UI and edit maps; weapons need a controller
+		private bool IsHeldByTrackedHand
+		{
+			get
+			{
+				HandInput hand = HandInput.Get(handedness);
+				return hand != null && hand.IsTrackedHand;
+			}
 		}
 
 		private void LateUpdate()

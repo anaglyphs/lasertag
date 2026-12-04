@@ -62,6 +62,10 @@ namespace Anaglyph.LaserTag
 		public static bool AlignmentUnconfirmed =>
 			Instance != null && Instance.visualProvider.AlignmentUnconfirmed;
 
+		/// <summary>What the player can do to help this headset find where it is, while it looks.</summary>
+		public static AlignmentHint AlignmentHint =>
+			Instance != null ? Instance.visualProvider.Hint : AlignmentHint.None;
+
 		[SerializeField] private Colocator colocator;
 		[SerializeField] private VisualColocationConstraintProvider visualProvider;
 		private const float InternetCheckSeconds = 2f;

@@ -1,122 +1,162 @@
+using System;
 using Anaglyph.LaserTag.Matches;
 using Anaglyph.LaserTag.Operator;
 using Anaglyph.LaserTag.Player;
 using Anaglyph.LaserTag.Player.Teams;
 using Anaglyph.Menu;
 using Anaglyph.Netcode;
+using Anaglyph.XR.Input;
+using Anaglyph.XR.SharedSpaces;
 using UnityEngine;
 using UnityEngine.UIElements;
+using UnityEngine.XR;
 
 namespace Anaglyph.LaserTag.Interface.HUD
 {
 	/// <summary>
-	/// Head-locked HUD. At most one overlay is on screen at a time; which one is
-	/// decided in <see cref="ResolveOverlay"/>. Everything is polled from match,
+	/// Head-locked HUD. At most one message is on screen at a time; which one is
+	/// decided in <see cref="ResolveMessage"/>. Everything is polled from match,
 	/// player and netcode state, so there is no subscription or activation
 	/// bookkeeping to keep in sync.
 	/// </summary>
 	[DefaultExecutionOrder(9999)]
 	public class HUD : MonoBehaviour
 	{
+		private const string Table = "HUDMenu";
+
 		private const float ResultsSeconds = 5;
 		private const float ReadyFlashSeconds = 1;
 		private const float GoSeconds = 1.5f;
 
-		private const string ConnectingText = "ConnectingText";
-		private const string AligningText = "AligningText";
-		private const string ReadyText = "ReadyText";
-		private const string ScanningOperatorQRText = "ScanningOperatorQRText";
-
-		private const string RespawnNextRoundKey = "respawn.next-round";
-		private const string RespawnBaseKey = "respawn.base";
-		private const string RespawnCountdownKey = "respawn.countdown";
-
 		private const int NoCountdown = -1;
 		private const int GoCountdown = 0;
 
-		private enum Overlay
+		private enum Style
 		{
 			None,
-			Connection,
-			Results,
+			Status,
 			Death,
 			Countdown,
-			Muster,
-			Teamless
+			Results
 		}
 
-		private VisualElement connectionHUD;
-		private VisualElement resultsHUD;
-		private VisualElement deathHUD;
-		private VisualElement countdownHUD;
-		private VisualElement musterHUD;
-		private VisualElement teamlessHUD;
+		private static readonly string[] StyleClasses =
+		{
+			null,
+			null,
+			"message--death",
+			"message--countdown",
+			null
+		};
 
-		private Label connectionLabel;
-		private FlashingLabel respawnLabel;
-		private Label countdownLabel;
-		private FlashingLabel musterLabel;
-		private FlashingLabel teamlessLabel;
+		/// <summary>
+		/// Text described by a localization key, a number, or both (the key
+		/// formatted with the number), so it can be compared every frame and
+		/// only resolved to a string when it changes. The default is no text.
+		/// </summary>
+		private readonly struct Text : IEquatable<Text>
+		{
+			private readonly string key;
+			private readonly bool hasNumber;
+			private readonly float number;
+
+			private Text(string key, bool hasNumber, float number)
+			{
+				this.key = key;
+				this.hasNumber = hasNumber;
+				this.number = number;
+			}
+
+			public static Text Key(string key) => new(key, false, 0);
+			public static Text Formatted(string key, float number) => new(key, true, number);
+			public static Text Number(int number) => new(null, true, number);
+
+			public bool IsNone => key == null && !hasNumber;
+
+			public string Resolve()
+			{
+				if (key == null)
+					return hasNumber ? Mathf.RoundToInt(number).ToString() : "";
+
+				return hasNumber
+					? MenuCopy.Format(Table, key, number)
+					: MenuCopy.Get(Table, key);
+			}
+
+			public bool Equals(Text other) =>
+				key == other.key && hasNumber == other.hasNumber && number.Equals(other.number);
+		}
+
+		private readonly struct Message
+		{
+			public readonly Style Style;
+			public readonly Text Headline;
+			public readonly Text Detail;
+			public readonly bool HeadlineFlashing;
+			public readonly bool DetailFlashing;
+
+			public Message(Style style, Text headline = default, Text detail = default,
+				bool headlineFlashing = false, bool detailFlashing = false)
+			{
+				HeadlineFlashing = headlineFlashing;
+				Style = style;
+				Headline = headline;
+				Detail = detail;
+				DetailFlashing = detailFlashing;
+			}
+
+			public static readonly Message None = new(Style.None);
+		}
+
+		private VisualElement messageHUD;
+		private FlashingLabel headline;
+		private FlashingLabel detail;
+
+		private VisualElement resultsHUD;
 		private Label resultsTitle;
 		private Label resultsRoundLabel;
 		private Label[] resultsScores;
 
-		private Overlay shownOverlay = Overlay.None;
+		private Style shownStyle;
+		private Text? shownHeadline;
+		private Text? shownDetail;
+		private string shownResultsTitleKey;
+		private int shownRound;
+		private readonly int[] shownScores = new int[Teams.NumTeams];
 
 		private MatchState lastMatchState;
 		private bool wasReady;
 		private float resultsHideTime;
 		private float readyHideTime;
 
-		// last values pushed into labels, so per-frame refreshes only allocate
-		// strings when the text actually changes
-		private string shownConnectionText;
-		private string shownRespawnKey;
-		private int shownRespawnTenths;
-		private string shownResultsTitleKey;
-		private int shownCountdown;
-		private int shownRound;
-		private readonly int[] shownScores = new int[Teams.NumTeams];
-
 		private void OnEnable()
 		{
 			MenuCopy.Changed += InvalidateShownText;
-			connectionHUD = HUDElement.Require<VisualElement>(this, "connection-hud");
-			resultsHUD = HUDElement.Require<VisualElement>(this, "results-hud");
-			deathHUD = HUDElement.Require<VisualElement>(this, "death-hud");
-			countdownHUD = HUDElement.Require<VisualElement>(this, "countdown-hud");
-			musterHUD = HUDElement.Require<VisualElement>(this, "muster-hud");
-			teamlessHUD = HUDElement.Require<VisualElement>(this, "teamless-hud");
 
-			connectionLabel = HUDElement.Require<Label>(this, "connection-label");
-			respawnLabel = HUDElement.Require<FlashingLabel>(this, "respawn-label");
-			countdownLabel = HUDElement.Require<Label>(this, "countdown-label");
-			musterLabel = HUDElement.Require<FlashingLabel>(this, "muster-label");
-			teamlessLabel = HUDElement.Require<FlashingLabel>(this, "teamless-label");
+			messageHUD = HUDElement.Require<VisualElement>(this, "message-hud");
+			headline = HUDElement.Require<FlashingLabel>(this, "message-headline");
+			detail = HUDElement.Require<FlashingLabel>(this, "message-detail");
+
+			resultsHUD = HUDElement.Require<VisualElement>(this, "results-hud");
 			resultsTitle = HUDElement.Require<Label>(this, "results-title");
 			resultsRoundLabel = HUDElement.Require<Label>(this, "results-round-label");
-
 			resultsScores = new Label[Teams.NumTeams];
 			resultsScores[1] = HUDElement.Require<Label>(this, "results-red-score");
 			resultsScores[2] = HUDElement.Require<Label>(this, "results-blue-score");
 
-			shownOverlay = Overlay.None;
 			lastMatchState = MatchReferee.State;
 			wasReady = IsReady();
 			resultsHideTime = 0;
 			readyHideTime = 0;
 
-			foreach (Overlay overlay in System.Enum.GetValues(typeof(Overlay)))
-				Display(overlay, false);
+			ShowStyle(Style.None);
+			InvalidateShownText();
 		}
 
 		private void OnDisable()
 		{
 			MenuCopy.Changed -= InvalidateShownText;
-			foreach (Overlay overlay in System.Enum.GetValues(typeof(Overlay)))
-				Display(overlay, false);
-
-			shownOverlay = Overlay.None;
+			ShowStyle(Style.None);
 		}
 
 		private void Update()
@@ -124,17 +164,21 @@ namespace Anaglyph.LaserTag.Interface.HUD
 			TrackResults();
 			TrackReadyFlash();
 
-			Overlay overlay = ResolveOverlay();
+			Message message = ResolveMessage();
 
-			if (overlay != shownOverlay)
+			if (message.Style != shownStyle)
+				ShowStyle(message.Style);
+
+			if (message.Style == Style.Results)
 			{
-				Display(shownOverlay, false);
-				Display(overlay, true);
-				shownOverlay = overlay;
-				InvalidateShownText();
+				RefreshResults();
+				return;
 			}
 
-			RefreshContent(overlay);
+			SetText(headline, ref shownHeadline, message.Headline);
+			SetText(detail, ref shownDetail, message.Detail);
+			headline.Flashing = message.HeadlineFlashing;
+			detail.Flashing = message.DetailFlashing;
 		}
 
 		// A round or match ends the moment play stops. Results then hold the
@@ -164,55 +208,59 @@ namespace Anaglyph.LaserTag.Interface.HUD
 			wasReady = ready;
 		}
 
-		private Overlay ResolveOverlay()
+		private Message ResolveMessage()
 		{
 			// connecting and aligning block play, so they outrank everything
-			if (GetBlockingConnectionText() != null) return Overlay.Connection;
-			if (Time.time < resultsHideTime) return Overlay.Results;
+			string connectionKey = GetBlockingConnectionKey();
+			if (connectionKey != null)
+				return new Message(Style.Status, Text.Key(connectionKey),
+					connectionKey == AligningKey ? AlignmentHintText(ColocationManager.AlignmentHint) : default);
+			if (Time.time < resultsHideTime) return new Message(Style.Results);
+
+			// bare hands cannot hold weapons, so without a controller the player cannot play
+			if (AreControllersMissing())
+				return new Message(Style.Status, Text.Key("no-controllers.headline"), headlineFlashing: true);
 
 			// a teamless player cannot play or respawn, so this outranks death
 			if (MainPlayer.Instance != null)
 			{
-				if (MainPlayer.Instance.IsTeamlessDuringMatch) return Overlay.Teamless;
-				if (!MainPlayer.Instance.IsAlive) return Overlay.Death;
+				if (MainPlayer.Instance.IsTeamlessDuringMatch)
+					return new Message(Style.Status, Text.Key("teamless.prompt"), headlineFlashing: true);
+				if (!MainPlayer.Instance.IsAlive)
+					return GetDeathMessage();
 			}
 
-			if (GetCountdown() != NoCountdown) return Overlay.Countdown;
-			if (MatchReferee.State == MatchState.Mustering) return Overlay.Muster;
-			if (Time.time < readyHideTime) return Overlay.Connection;
+			int countdown = GetCountdown();
+			if (countdown != NoCountdown)
+				return new Message(Style.Countdown,
+					countdown == GoCountdown ? Text.Key("countdown.go") : Text.Number(countdown));
 
-			return Overlay.None;
+			if (MatchReferee.State == MatchState.Mustering)
+				return new Message(Style.Status, Text.Key("muster.prompt"), headlineFlashing: true);
+
+			if (Time.time < readyHideTime) return new Message(Style.Status, Text.Key("ReadyText"));
+
+			return Message.None;
 		}
 
-		private void RefreshContent(Overlay overlay)
+		private static Message GetDeathMessage()
 		{
-			switch (overlay)
-			{
-				case Overlay.Connection:
-					SetText(connectionLabel, ref shownConnectionText,
-						GetBlockingConnectionText() ?? ReadyText);
-					break;
+			Text youDied = Text.Key("death.headline");
+			MatchSettings settings = MatchReferee.Settings;
 
-				case Overlay.Results:
-					RefreshResults();
-					break;
+			if (settings.respawnCondition == RespawnCondition.NextRound
+			    && MatchReferee.State == MatchState.Playing)
+				return new Message(Style.Death, youDied, Text.Key("respawn.next-round"));
 
-				case Overlay.Death:
-					RefreshRespawnLabel();
-					break;
+			float timeToRespawn = settings.respawnSeconds - (Time.time - MainPlayer.Instance.LastDeathTime);
 
-				case Overlay.Countdown:
-					int countdown = GetCountdown();
-					if (countdown != shownCountdown)
-					{
-						shownCountdown = countdown;
-						countdownLabel.text = countdown == GoCountdown
-							? MenuCopy.Get("HUDMenu", "countdown.go")
-							: countdown.ToString();
-					}
+			if (settings.respawnCondition == RespawnCondition.InBases
+			    && timeToRespawn <= 0
+			    && !MainPlayer.Instance.IsInFriendlyBase)
+				return new Message(Style.Death, youDied, Text.Key("respawn.base"), detailFlashing: true);
 
-					break;
-			}
+			int tenths = Mathf.Max(0, Mathf.RoundToInt(timeToRespawn * 10));
+			return new Message(Style.Death, youDied, Text.Formatted("respawn.countdown", tenths / 10f));
 		}
 
 		private void RefreshResults()
@@ -221,8 +269,12 @@ namespace Anaglyph.LaserTag.Interface.HUD
 			int numRounds = settings.GetNumRounds();
 			bool multiRound = numRounds > 1;
 
-			SetText(resultsTitle, ref shownResultsTitleKey,
-				MatchReferee.State == MatchState.NotPlaying ? "results.match" : "results.round");
+			string titleKey = MatchReferee.State == MatchState.NotPlaying ? "results.match" : "results.round";
+			if (titleKey != shownResultsTitleKey)
+			{
+				shownResultsTitleKey = titleKey;
+				resultsTitle.text = MenuCopy.Get(Table, titleKey);
+			}
 
 			HUDElement.SetDisplayed(resultsRoundLabel, multiRound);
 
@@ -233,7 +285,7 @@ namespace Anaglyph.LaserTag.Interface.HUD
 				if (round != shownRound)
 				{
 					shownRound = round;
-					resultsRoundLabel.text = MenuCopy.Format("HUDMenu", "match.round", round, numRounds);
+					resultsRoundLabel.text = MenuCopy.Format(Table, "match.round", round, numRounds);
 				}
 			}
 
@@ -245,41 +297,14 @@ namespace Anaglyph.LaserTag.Interface.HUD
 					? MatchReferee.GetTeamRoundWins(team)
 					: MatchReferee.GetTeamScore(team);
 
-				SetInt(resultsScores[team], ref shownScores[team], value);
+				if (value == shownScores[team]) continue;
+
+				shownScores[team] = value;
+				resultsScores[team].text = value.ToString();
 			}
 		}
 
-		private void RefreshRespawnLabel()
-		{
-			MatchSettings settings = MatchReferee.Settings;
-			string key = RespawnCountdownKey;
-			float timeSinceDeath = Time.time - MainPlayer.Instance.LastDeathTime;
-			float timeToRespawn = settings.respawnSeconds - timeSinceDeath;
-			int tenths = Mathf.Max(0, Mathf.RoundToInt(timeToRespawn * 10));
-
-			if (settings.respawnCondition == RespawnCondition.NextRound
-			    && MatchReferee.State == MatchState.Playing)
-			{
-				key = RespawnNextRoundKey;
-				tenths = 0;
-			}
-			else if (settings.respawnCondition == RespawnCondition.InBases
-			         && timeToRespawn <= 0
-			         && !MainPlayer.Instance.IsInFriendlyBase)
-			{
-				key = RespawnBaseKey;
-				tenths = 0;
-			}
-
-			respawnLabel.Flashing = key == RespawnBaseKey;
-			if (key == shownRespawnKey && tenths == shownRespawnTenths) return;
-
-			shownRespawnKey = key;
-			shownRespawnTenths = tenths;
-			respawnLabel.text = key == RespawnCountdownKey
-				? MenuCopy.Format("HUDMenu", key, tenths / 10f)
-				: MenuCopy.Get("HUDMenu", key);
-		}
+		private static bool AreControllersMissing() => XRSettings.isDeviceActive && !HandInput.AnyControllerTracked;
 
 		private static bool IsReady()
 		{
@@ -287,23 +312,36 @@ namespace Anaglyph.LaserTag.Interface.HUD
 			       && ColocationManager.IsLocalized;
 		}
 
-		private static string GetBlockingConnectionText()
+		private const string AligningKey = "AligningText";
+
+		private static Text AlignmentHintText(AlignmentHint hint) => hint switch
+		{
+			AlignmentHint.DownloadingMap => Text.Key("aligning.downloading-map"),
+			AlignmentHint.LookSlower => Text.Key("aligning.look-slower"),
+			AlignmentHint.LookAtDetail => Text.Key("aligning.look-at-detail"),
+			AlignmentHint.LookWhereOthersHave => Text.Key("aligning.look-where-others-have"),
+			AlignmentHint.LookWherePlayedBefore => Text.Key("aligning.look-where-played-before"),
+			AlignmentHint.HoldSteady => Text.Key("aligning.hold-steady"),
+			_ => default,
+		};
+
+		private static string GetBlockingConnectionKey()
 		{
 			if (OperatorQRScanner.IsScanning)
-				return ScanningOperatorQRText;
+				return "ScanningOperatorQRText";
 
 			NetcodeState state = NetcodeManagement.State;
 
 			if (state == NetcodeState.Connecting)
-				return ConnectingText;
+				return "ConnectingText";
 
 			if (state == NetcodeState.Connected && !ColocationManager.IsLocalized)
-				return AligningText;
+				return AligningKey;
 
 			// alone with no space shown, nothing is being aligned to
 			if (state == NetcodeState.Disconnected && !ColocationManager.IsLocalized && ColocationManager.Instance != null &&
-			    ColocationManager.Instance.AlignmentState != XR.SharedSpaces.ColocationAlignmentState.Stopped)
-				return AligningText;
+			    ColocationManager.Instance.AlignmentState != ColocationAlignmentState.Stopped)
+				return AligningKey;
 
 			return null;
 		}
@@ -329,60 +367,39 @@ namespace Anaglyph.LaserTag.Interface.HUD
 			return NoCountdown;
 		}
 
-		private void Display(Overlay overlay, bool displayed)
+		private void ShowStyle(Style style)
 		{
-			VisualElement element = overlay switch
-			{
-				Overlay.Connection => connectionHUD,
-				Overlay.Results => resultsHUD,
-				Overlay.Death => deathHUD,
-				Overlay.Countdown => countdownHUD,
-				Overlay.Muster => musterHUD,
-				Overlay.Teamless => teamlessHUD,
-				_ => null
-			};
+			for (int i = 0; i < StyleClasses.Length; i++)
+				if (StyleClasses[i] != null)
+					messageHUD.EnableInClassList(StyleClasses[i], i == (int)style);
 
-			if (element != null)
-				HUDElement.SetDisplayed(element, displayed);
+			HUDElement.SetDisplayed(messageHUD, style != Style.None && style != Style.Results);
+			HUDElement.SetDisplayed(resultsHUD, style == Style.Results);
+			headline.Flashing = false;
+			detail.Flashing = false;
 
-			FlashingLabel prompt = overlay switch
-			{
-				Overlay.Death => respawnLabel,
-				Overlay.Muster => musterLabel,
-				Overlay.Teamless => teamlessLabel,
-				_ => null
-			};
-			if (prompt != null)
-				prompt.Flashing = displayed &&
-					(overlay == Overlay.Muster || overlay == Overlay.Teamless);
+			shownStyle = style;
+			InvalidateShownText();
 		}
 
 		private void InvalidateShownText()
 		{
-			shownConnectionText = null;
-			shownRespawnKey = null;
+			shownHeadline = null;
+			shownDetail = null;
 			shownResultsTitleKey = null;
-			shownCountdown = NoCountdown;
 			shownRound = 0;
 
 			for (int i = 0; i < shownScores.Length; i++)
 				shownScores[i] = int.MinValue;
 		}
 
-		private static void SetText(Label label, ref string shown, string text)
+		private static void SetText(Label label, ref Text? shown, Text text)
 		{
-			if (shown == text) return;
+			if (shown.HasValue && shown.Value.Equals(text)) return;
 
 			shown = text;
-			label.text = MenuCopy.Get("HUDMenu", text);
-		}
-
-		private static void SetInt(Label label, ref int shown, int value)
-		{
-			if (shown == value) return;
-
-			shown = value;
-			label.text = value.ToString();
+			HUDElement.SetDisplayed(label, !text.IsNone);
+			label.text = text.Resolve();
 		}
 	}
 }

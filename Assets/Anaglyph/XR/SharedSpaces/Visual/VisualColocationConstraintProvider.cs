@@ -130,6 +130,7 @@ namespace Anaglyph.XR.SharedSpaces
 		private MeasurementGate gate;
 		private AlignmentWatch watch;
 		private UnfamiliarPlaceVerdict unfamiliarPlace;
+		private readonly AlignmentHints hints = new();
 		private bool relocalizingAgainstAGuess;
 		private float nextCheck;
 		private DriftSites driftSites;
@@ -176,6 +177,23 @@ namespace Anaglyph.XR.SharedSpaces
 
 		// a joiner with no camera stands on the session anchor as the runtime tracks it now: nothing it holds goes stale
 		private bool FollowsSessionAnchor => !SeesByCamera && alignment.CurrentPhase == Phase.Aligned && anchorFollowedIn == alignment.Generation;
+
+		/// <summary>What the player can do to help while this headset looks for where it is: none once aligned, or with no camera to look with.</summary>
+		public AlignmentHint Hint
+		{
+			get
+			{
+				if (!IsRunning || !SeesByCamera) return AlignmentHint.None;
+				return alignment.CurrentPhase switch
+				{
+					Phase.Searching => HasMapToMatch ? hints.Current : AlignmentHint.DownloadingMap,
+					Phase.Relocalizing => hints.Current,
+					_ => AlignmentHint.None,
+				};
+			}
+		}
+
+		private bool HasMapToMatch => mapSync != null && mapSync.HasHostMap && localizer.Map.Count > 0;
 
 		/// <summary>This joiner's alignment hasn't been confirmed yet: what it would share with the others should wait.</summary>
 		public bool AlignmentUnconfirmed => alignmentIsRough || watch.HoldsContributions(Time.unscaledTime);
@@ -405,6 +423,7 @@ namespace Anaglyph.XR.SharedSpaces
 			// frames from the search go on being solved with those after a rough alignment
 			if (phase != Phase.Aligned) joinPool.Clear();
 			alignmentIsRough = false;
+			hints.Clear();
 		}
 
 		// ---- asking ------------------------------------------------------------
@@ -448,7 +467,7 @@ namespace Anaglyph.XR.SharedSpaces
 				case Phase.Searching:
 					// the authority's map, matched here once it has come
 					purpose = Purpose.Colocate;
-					if (mapSync != null && mapSync.HasHostMap && localizer.Map.Count > 0) return true;
+					if (HasMapToMatch) return true;
 					NoteWaiting($"Colocate: waiting for the authority's map ({localizer.Map.Count} views here)");
 					return false;
 
@@ -548,7 +567,11 @@ namespace Anaglyph.XR.SharedSpaces
 					nextQuery = Time.unscaledTime + blurredRetry;
 					if (purpose == Purpose.Loop) nextLoop = Time.unscaledTime + blurredRetry;
 					if (purpose == Purpose.Check) nextCheck = Time.unscaledTime + blurredRetry;
-					if (purpose is Purpose.Colocate or Purpose.Relocalize) NoteWaiting($"{purpose}: no sharp frame to match");
+					if (purpose is Purpose.Colocate or Purpose.Relocalize)
+					{
+						NoteWaiting($"{purpose}: no sharp frame to match");
+						hints.Observe(AlignmentHint.LookSlower, Time.unscaledTime);
+					}
 					return;
 				}
 
@@ -597,8 +620,19 @@ namespace Anaglyph.XR.SharedSpaces
 
 				return;
 			}
+
+			if (p.purpose is Purpose.Colocate or Purpose.Relocalize && p.epoch == alignment.FrameEpoch && p.generation == alignment.Generation)
+				hints.Observe(HintFor(p, result), Time.unscaledTime);
 			Consider(p, result.pose, result.anchorNode, result.ToString());
 			if (p.purpose == Purpose.Relocalize) ConsiderPlaceUnfamiliar(p, result);
+		}
+
+		// read as the unfamiliar-place verdict reads a view: too plain to say anything, found the map, or found nothing
+		private AlignmentHint HintFor(Pending p, in VisualLocalizationResult result)
+		{
+			if (result.Success && result.pose.inliers >= unfamiliarPlaceSettings.inliersThatFoundTheMap) return AlignmentHint.HoldSteady;
+			if (p.query.features.Count < unfamiliarPlaceSettings.minFeatures) return AlignmentHint.LookAtDetail;
+			return p.purpose == Purpose.Colocate ? AlignmentHint.LookWhereOthersHave : AlignmentHint.LookWherePlayedBefore;
 		}
 
 		private void ConsiderPlaceUnfamiliar(Pending p, in VisualLocalizationResult result)

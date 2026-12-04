@@ -34,7 +34,7 @@
       "dependencies": {
         "com.unity.ide.visualstudio": "2.0.20"
       },
-      "hash": "6c532993039b7a7a7284feceff1a7818032050a2"
+      "hash": "d0d823c6ea8a6d0d86b6d821ad763375fb2cd4c5"
     },
     "com.meta.xr.sdk.core": {
       "version": "209.0.0",

@@ -244,8 +244,8 @@ namespace Anaglyph.Menu
 
 				bool pageMeasurable = measurable && pageTop <= pageBottom;
 				float spareHeight = pageMeasurable ? viewportHeight - (pageBottom - pageTop) : 0;
-				// Equal gaps above, between and below the children
-				float gap = spareHeight / (shownCount + 1);
+				// Several pages: equal gaps above, between and below the children. One page: packed at the top
+				float gap = PageCount > 1 ? spareHeight / (shownCount + 1) : 0;
 				float slotOffset = pageMeasurable ? page * viewportHeight - pageTop : 0;
 				int shownIndex = 0;
 				for (int i = firstChild; i < endChild; i++)

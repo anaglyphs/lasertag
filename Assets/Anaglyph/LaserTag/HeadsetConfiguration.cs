@@ -73,11 +73,7 @@ namespace Anaglyph.LaserTag
 			"HeadsetConfiguration.Headset.PinnedHost";
 		private const string HeadsetDeclinedHostPref =
 			"HeadsetConfiguration.Headset.DeclinedHost";
-		private const string ProvisioningHostPref = "HeadsetConfiguration.Headset.ProvisioningHost";
-		private const string DeclinedProvisioningHostPref = "HeadsetConfiguration.Headset.DeclinedProvisioningHost";
 		private const string OperatorRevisionPref = "HeadsetConfiguration.Operator.Revision";
-		private const string HeadsetRevisionPref = "HeadsetConfiguration.Headset.Revision";
-		private const string DeclinedRevisionPref = "HeadsetConfiguration.Headset.DeclinedRevision";
 
 		private readonly SyncVariable<SyncedPolicy> policySync =
 			new("lasertag.headset-configuration");
@@ -87,10 +83,8 @@ namespace Anaglyph.LaserTag
 		private bool pinHeadsetsToHost;
 		private string pinnedHostAddress = "";
 		private string declinedHostAddress = "";
-		private string provisioningHostAddress = "";
-		private string declinedProvisioningHostAddress = "";
 		private Guid provisioningRevision;
-		private Guid declinedRevision;
+		private Guid? revisionDeclinedThisSession;
 
 		public static HeadsetConfiguration Instance { get; private set; }
 
@@ -138,6 +132,7 @@ namespace Anaglyph.LaserTag
 			policySync.Synced += OnPolicySynced;
 			policySync.Register();
 			SyncBus.Activated += OnSyncBusActivated;
+			SyncBus.Deactivated += OnSyncBusDeactivated;
 			if (SyncBus.Active)
 				OnSyncBusActivated();
 		}
@@ -148,6 +143,7 @@ namespace Anaglyph.LaserTag
 				return;
 
 			SyncBus.Activated -= OnSyncBusActivated;
+			SyncBus.Deactivated -= OnSyncBusDeactivated;
 			policySync.Synced -= OnPolicySynced;
 			policySync.Changed -= OnSyncedPolicyChanged;
 			policySync.Unregister();
@@ -230,24 +226,20 @@ namespace Anaglyph.LaserTag
 		}
 
 		/// <summary>
-		/// Removes this headset's password and automatic connection settings. Ignore
-		/// that policy revision until the operator explicitly applies settings again.
+		/// Removes this headset's password and automatic connection settings. The operator's
+		/// current settings are ignored for the rest of this session; rejoining applies them again.
 		/// </summary>
 		public void Unprovision()
 		{
 			if (IsOperator || !IsProvisioned)
 				return;
 
-			declinedProvisioningHostAddress = provisioningHostAddress;
-			declinedRevision = provisioningRevision;
-			if (string.IsNullOrEmpty(declinedProvisioningHostAddress))
-				declinedProvisioningHostAddress = pinnedHostAddress;
+			revisionDeclinedThisSession = provisioningRevision;
 			bool passwordChanged = MenuPasswordRequired;
 			requireMenuPassword = false;
 			menuPasswordHash = "";
 			pinHeadsetsToHost = false;
 			pinnedHostAddress = "";
-			provisioningHostAddress = "";
 			declinedHostAddress = "";
 
 			SaveHeadsetSettings();
@@ -271,10 +263,6 @@ namespace Anaglyph.LaserTag
 			menuPasswordHash = PlayerPrefs.GetString(HeadsetPasswordHashPref, "");
 			pinnedHostAddress = PlayerPrefs.GetString(HeadsetPinnedHostPref, "");
 			declinedHostAddress = PlayerPrefs.GetString(HeadsetDeclinedHostPref, "");
-			provisioningHostAddress = PlayerPrefs.GetString(ProvisioningHostPref, pinnedHostAddress);
-			declinedProvisioningHostAddress = PlayerPrefs.GetString(DeclinedProvisioningHostPref, "");
-			Guid.TryParse(PlayerPrefs.GetString(HeadsetRevisionPref, ""), out provisioningRevision);
-			Guid.TryParse(PlayerPrefs.GetString(DeclinedRevisionPref, ""), out declinedRevision);
 			pinHeadsetsToHost = !string.IsNullOrEmpty(pinnedHostAddress);
 		}
 
@@ -282,6 +270,11 @@ namespace Anaglyph.LaserTag
 		{
 			if (IsOperator && SyncBus.IsAuthority)
 				PublishOperatorPolicy();
+		}
+
+		private void OnSyncBusDeactivated()
+		{
+			revisionDeclinedThisSession = null;
 		}
 
 		private void OnPolicySynced()
@@ -327,23 +320,17 @@ namespace Anaglyph.LaserTag
 			string previousPasswordHash = menuPasswordHash;
 			string previousPinnedAddress = pinnedHostAddress;
 			string previousDeclinedAddress = declinedHostAddress;
-			string previousProvisioningAddress = provisioningHostAddress;
-			string previousDeclinedProvisioningAddress = declinedProvisioningHostAddress;
-			Guid previousRevision = provisioningRevision;
 			string incomingAddress = policy.hostAddress.ToString();
 			bool operatorPinsToHost = policy.pinHeadsetsToHost != 0 &&
 			                           !string.IsNullOrEmpty(incomingAddress);
 			bool operatorRequiresPassword = policy.requireMenuPassword != 0 &&
 			                                !string.IsNullOrEmpty(policy.menuPasswordHash.ToString());
 			bool operatorProvisions = operatorPinsToHost || operatorRequiresPassword;
-			if (operatorProvisions && !string.IsNullOrEmpty(declinedProvisioningHostAddress) &&
-			    incomingAddress == declinedProvisioningHostAddress && policy.revision == declinedRevision)
+			if (operatorProvisions && policy.revision == revisionDeclinedThisSession)
 				return;
 
 			provisioningRevision = policy.revision;
-			declinedRevision = Guid.Empty;
-			declinedProvisioningHostAddress = "";
-			provisioningHostAddress = operatorProvisions ? incomingAddress : "";
+			revisionDeclinedThisSession = null;
 
 			requireMenuPassword = policy.requireMenuPassword != 0;
 			menuPasswordHash = policy.menuPasswordHash.ToString();
@@ -370,10 +357,7 @@ namespace Anaglyph.LaserTag
 			bool passwordChanged = previousPasswordRequired != requireMenuPassword ||
 			                       previousPasswordHash != menuPasswordHash;
 			if (!passwordChanged && previousPinnedAddress == pinnedHostAddress &&
-			    previousDeclinedAddress == declinedHostAddress &&
-			    previousProvisioningAddress == provisioningHostAddress &&
-			    previousDeclinedProvisioningAddress == declinedProvisioningHostAddress &&
-			    previousRevision == provisioningRevision)
+			    previousDeclinedAddress == declinedHostAddress)
 				return;
 
 			SaveHeadsetSettings();
@@ -389,10 +373,6 @@ namespace Anaglyph.LaserTag
 			PlayerPrefs.SetString(HeadsetPasswordHashPref, menuPasswordHash);
 			PlayerPrefs.SetString(HeadsetPinnedHostPref, pinnedHostAddress);
 			PlayerPrefs.SetString(HeadsetDeclinedHostPref, declinedHostAddress);
-			PlayerPrefs.SetString(ProvisioningHostPref, provisioningHostAddress);
-			PlayerPrefs.SetString(DeclinedProvisioningHostPref, declinedProvisioningHostAddress);
-			PlayerPrefs.SetString(HeadsetRevisionPref, provisioningRevision.ToString("N"));
-			PlayerPrefs.SetString(DeclinedRevisionPref, declinedRevision.ToString("N"));
 			PlayerPrefs.Save();
 		}
 

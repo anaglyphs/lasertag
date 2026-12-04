@@ -1,4 +1,6 @@
+using Anaglyph.XR;
 using Anaglyph.XR.Input;
+using Unity.Collections;
 using Anaglyph.XR.SharedSpaces;
 using Unity.Netcode;
 using UnityEngine;
@@ -6,6 +8,8 @@ using UnityEngine.XR;
 
 namespace Anaglyph.LaserTag.Player
 {
+	public enum DeviceFormFactor : byte { Unknown, XR, Mobile }
+
 	/// <summary>
 	/// What an operator needs to know about a connected headset that the game itself
 	/// doesn't care about. Sampled by <see cref="PlayerHeadsetStatus"/> on the player's
@@ -40,6 +44,9 @@ namespace Anaglyph.LaserTag.Player
 
 		public const byte TrackingUnavailable = 255;
 
+		public DeviceFormFactor formFactor;
+		public FixedString64Bytes deviceModel;
+
 		public static HeadsetTelemetry Unknown => new()
 		{
 			batteryPercent = UnknownBatteryPercent,
@@ -65,7 +72,16 @@ namespace Anaglyph.LaserTag.Player
 				agreeingConstraintCount = ClampToByte(agreement.agreeingCount),
 				leftHandTracking = ReadHandTracking(Handedness.Left),
 				rightHandTracking = ReadHandTracking(Handedness.Right),
+				formFactor = HandheldAR.IsActive ? DeviceFormFactor.Mobile : DeviceFormFactor.XR,
+				deviceModel = ToFixedString(DeviceModelName.Current),
 			};
+		}
+
+		private static FixedString64Bytes ToFixedString(string text)
+		{
+			FixedString64Bytes fixedText = default;
+			fixedText.CopyFromTruncated(text);
+			return fixedText;
 		}
 
 		private static byte ReadHandTracking(Handedness handedness)
@@ -74,7 +90,12 @@ namespace Anaglyph.LaserTag.Player
 
 			// A controller that is off or asleep stays bound and reports None, so an absent
 			// HandInput means the rig itself isn't there rather than a missing controller.
-			return hand != null ? (byte)hand.TrackingState : TrackingUnavailable;
+			// A phone's hands are its camera: it has no controller to report.
+			if (hand == null || HandheldAR.IsActive)
+				return TrackingUnavailable;
+
+			// A bare tracked hand drives the same input, but no controller is connected.
+			return hand.IsTrackedHand ? (byte)InputTrackingState.None : (byte)hand.TrackingState;
 		}
 
 		private static byte ReadBatteryPercent()
@@ -97,6 +118,8 @@ namespace Anaglyph.LaserTag.Player
 			serializer.SerializeValue(ref agreeingConstraintCount);
 			serializer.SerializeValue(ref leftHandTracking);
 			serializer.SerializeValue(ref rightHandTracking);
+			serializer.SerializeValue(ref formFactor);
+			serializer.SerializeValue(ref deviceModel);
 		}
 	}
 }

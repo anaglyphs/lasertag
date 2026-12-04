@@ -71,6 +71,37 @@ namespace Anaglyph.XR.Input
 			pointerRotation = GetChildControl<QuaternionControl>("pointerRotation");
 		}
 
+		/// <summary>Whether a tracked hand, rather than a held controller, is driving the given hand usage.</summary>
+		public static bool IsDrivingHand(InternedString handUsage)
+		{
+			var devices = InputSystem.devices;
+			for (int i = 0; i < devices.Count; i++)
+				if (devices[i] is TrackedHandController && devices[i].usages.Contains(handUsage))
+					return true;
+
+			return false;
+		}
+
+		/// <summary>Whether a physical controller (not a tracked hand) reports tracking, for one hand usage or, with none given, either hand.</summary>
+		public static bool IsRealControllerTracked(InternedString? handUsage = null)
+		{
+			var devices = InputSystem.devices;
+			for (int i = 0; i < devices.Count; i++)
+			{
+				if (devices[i] is not XRController controller || controller is TrackedHandController)
+					continue;
+
+				bool isForHand = handUsage is InternedString usage
+					? controller.usages.Contains(usage)
+					: controller.usages.Contains(CommonUsages.LeftHand) || controller.usages.Contains(CommonUsages.RightHand);
+
+				if (isForHand && (controller.isTracked.isPressed || controller.trackingState.value != 0))
+					return true;
+			}
+
+			return false;
+		}
+
 		static TrackedHandController() => RegisterLayout();
 
 		[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
