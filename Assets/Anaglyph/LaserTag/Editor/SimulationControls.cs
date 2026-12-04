@@ -36,10 +36,14 @@ namespace Anaglyph.LaserTag.Editor
 			// applied when play starts
 			using (new EditorGUI.DisabledScope(Application.isPlaying))
 			{
-				var device = (SimulatedDevice)EditorGUILayout.Popup(
-					"Device", (int)PlayModeDevice.Current, PlayModeDevice.Labels);
-				if (device != PlayModeDevice.Current)
-					PlayModeDevice.Current = device;
+				for (int player = 1; player <= PlayModeDevice.Players; player++)
+				{
+					SimulatedDevice saved = PlayModeDevice.Get(player);
+					var device = (SimulatedDevice)EditorGUILayout.Popup(
+						PlayModeDevice.PlayerLabel(player), (int)saved, PlayModeDevice.Labels);
+					if (device != saved)
+						PlayModeDevice.Set(player, device);
+				}
 			}
 
 			DrawToggle("Simulate tracking drift", PlayModeTrackingDrift.Setting);
@@ -52,7 +56,7 @@ namespace Anaglyph.LaserTag.Editor
 			DrawToggle("Autoconnect", PlayModeAutoConnect.Setting);
 
 			EditorGUILayout.HelpBox(
-				"On play, the main editor hosts over LAN and ParrelSync clones and " +
+				"On play, the main editor hosts over LAN and " +
 				$"Multiplayer Play Mode virtual players connect to {PlayModeAutoConnect.LoopbackIP}.",
 				MessageType.None);
 
@@ -295,8 +299,8 @@ namespace Anaglyph.LaserTag.Editor
 		HeadsetWithCompanionScreen
 	}
 
-	/// The device the editor plays as. An EditorPrefs int, so Multiplayer Play Mode
-	/// virtual players and ParrelSync clones read the main editor's choice.
+	/// The device each player plays as. EditorPrefs, so every editor process reads the
+	/// same choices, including Multiplayer Play Mode virtual players.
 	public static class PlayModeDevice
 	{
 		public static readonly string[] Labels =
@@ -309,28 +313,63 @@ namespace Anaglyph.LaserTag.Editor
 			"Headset with companion touchscreen"
 		};
 
+		/// Multiplayer Play Mode's most: the main editor and three virtual players.
+		public const int Players = 4;
+
 		private const string Key = "Anaglyph.PlayMode.Device";
 
+		public static string PlayerLabel(int player) => player switch
+		{
+			1 => "Main Editor",
+			_ => $"Player {player}"
+		};
+
+		public static SimulatedDevice Get(int player) =>
+			(SimulatedDevice)EditorPrefs.GetInt(PlayerKey(player), (int)SimulatedDevice.HeadsetWithDepth);
+
+		public static void Set(int player, SimulatedDevice device) =>
+			EditorPrefs.SetInt(PlayerKey(player), (int)device);
+
+		/// This editor's player, by <see cref="SimPlayer.Number"/>.
 		public static SimulatedDevice Current
 		{
-			get => (SimulatedDevice)EditorPrefs.GetInt(Key, (int)SimulatedDevice.HeadsetWithDepth);
-			set => EditorPrefs.SetInt(Key, (int)value);
+			get => Get(SimPlayer.Number);
+			set => Set(SimPlayer.Number, value);
 		}
 
-		/// Clones and virtual players have no desktop of their own to operate from.
-		public static SimulatedDevice ThisEditor =>
-			Current == SimulatedDevice.Operator && !SimPlayer.IsMainEditor ? SimulatedDevice.HeadsetWithDepth : Current;
+		/// Every player's device, for <see cref="RestoreAll"/>.
+		public static string SaveAll()
+		{
+			string[] devices = new string[Players];
+			for (int i = 0; i < Players; i++) devices[i] = Get(i + 1).ToString();
+			return string.Join("|", devices);
+		}
 
-		public static bool SimulatesXR => ThisEditor != SimulatedDevice.Operator;
+		public static void RestoreAll(string saved)
+		{
+			string[] devices = saved.Split('|');
+			for (int i = 0; i < Players && i < devices.Length; i++)
+				if (Enum.TryParse(devices[i], out SimulatedDevice device))
+					Set(i + 1, device);
+		}
 
-		public static bool IsPhone => ThisEditor is SimulatedDevice.PhoneWithDepth or SimulatedDevice.PhoneWithoutDepth;
+		public static void SetAll(SimulatedDevice device)
+		{
+			for (int player = 1; player <= Players; player++) Set(player, device);
+		}
 
-		public static bool HasDepth => ThisEditor is SimulatedDevice.PhoneWithDepth or SimulatedDevice.HeadsetWithDepth
+		private static string PlayerKey(int player) => player == 1 ? Key : $"{Key}.Player{player}";
+
+		public static bool SimulatesXR => Current != SimulatedDevice.Operator;
+
+		public static bool IsPhone => Current is SimulatedDevice.PhoneWithDepth or SimulatedDevice.PhoneWithoutDepth;
+
+		public static bool HasDepth => Current is SimulatedDevice.PhoneWithDepth or SimulatedDevice.HeadsetWithDepth
 			or SimulatedDevice.HeadsetWithCompanionScreen;
 
-		public static bool HasCompanionScreen => ThisEditor == SimulatedDevice.HeadsetWithCompanionScreen;
+		public static bool HasCompanionScreen => Current == SimulatedDevice.HeadsetWithCompanionScreen;
 
-		public static bool IsCameraLessHeadset => ThisEditor == SimulatedDevice.HeadsetWithoutCameraOrDepth;
+		public static bool IsCameraLessHeadset => Current == SimulatedDevice.HeadsetWithoutCameraOrDepth;
 	}
 
 	/// Shows a phone device in the Device Simulator view, and returns the previous

@@ -35,9 +35,12 @@ namespace Anaglyph.LaserTag.Editor
 			_ => BuildTarget.StandaloneOSX,
 		};
 
+		private static bool IsScenarioIdle => PlayModeScenarioManager.State == PlayModeScenarioState.Idle;
+
 		/// <returns>Why the virtual players can't run, or null with the editor on this computer's platform.</returns>
 		private static string PrepareVirtualPlayers(RunSettings settings)
 		{
+			if (settings.virtualPlayers < 1) return "at least one virtual player is needed";
 			if (settings.virtualPlayers > 2) return "two virtual players at most";
 			if (AssetDatabase.LoadAssetAtPath<PlayModeScenario>(ScenarioPath(settings.virtualPlayers)) == null) return $"no play mode scenario at {ScenarioPath(settings.virtualPlayers)}";
 			if (PlayModeScenarioManager.State != PlayModeScenarioState.Idle) return "a play mode scenario is running: stop it first";

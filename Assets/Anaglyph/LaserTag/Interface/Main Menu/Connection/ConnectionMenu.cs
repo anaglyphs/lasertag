@@ -1,4 +1,5 @@
 using System;
+using Anaglyph.LaserTag.Operator;
 using Anaglyph.Menu;
 using Anaglyph.Netcode;
 using Anaglyph.VariableObjects;
@@ -34,6 +35,7 @@ namespace Anaglyph.LaserTag.Interface
 		private Alert wifiOffAlert;
 		private Alert bluetoothOffAlert;
 		private UIToolkitPanelXRSetup panel;
+		private MainMenuController mainMenu;
 		private SessionDiscoveryController sessionDiscoveryController;
 
 		private HostModePicker hostModePicker;
@@ -102,6 +104,7 @@ namespace Anaglyph.LaserTag.Interface
 			UpdateManualConnectionFields(useRelay);
 
 			bindings.Click(Require<Button>(root, "connect-button"), Connect);
+			bindings.Click(Require<Button>(root, "connect-operator-button"), ConnectToOperator);
 
 			sessionStateText = Require<Label>(root, "session-state");
 			sessionIpText = Require<Label>(root, "session-address");
@@ -126,6 +129,7 @@ namespace Anaglyph.LaserTag.Interface
 			ColocationManager.AuthorityAnchorSharingChanged += OnHostAnchorSharingChanged;
 			sessionDiscoveryController =
 				GetComponentInParent<SessionDiscoveryController>();
+			mainMenu = GetComponentInParent<MainMenuController>();
 			if (sessionDiscoveryController == null)
 				throw new InvalidOperationException(
 					"ConnectionMenu requires SessionConnectionController in its parent hierarchy.");
@@ -151,6 +155,7 @@ namespace Anaglyph.LaserTag.Interface
 			panel.VisibleChanged += OnPanelVisibilityChanged;
 
 			NetcodeManagement.StateChanged += OnNetcodeStateChanged;
+			OperatorQRScanner.ScanningChanged += OnOperatorQRScanningChanged;
 			ColocationManager.LocalizedChanged += OnLocalizedChanged;
 			hostModeSetting.Changed += OnHostModeSettingChanged;
 			RefreshSessionConnectionState();
@@ -181,6 +186,7 @@ namespace Anaglyph.LaserTag.Interface
 			bindings.Dispose();
 
 			NetcodeManagement.StateChanged -= OnNetcodeStateChanged;
+			OperatorQRScanner.ScanningChanged -= OnOperatorQRScanningChanged;
 			ColocationManager.LocalizedChanged -= OnLocalizedChanged;
 			hostModeSetting.Changed -= OnHostModeSettingChanged;
 			if (panel != null)
@@ -253,6 +259,17 @@ namespace Anaglyph.LaserTag.Interface
 				NetcodeManagement.ConnectLAN(ipField.value);
 		}
 
+		private void ConnectToOperator()
+		{
+			if (mainMenu == null)
+				mainMenu = FindAnyObjectByType<MainMenuController>();
+
+			OperatorQRScanner.StartScanning();
+			mainMenu?.SetVisible(false);
+		}
+
+		private void OnOperatorQRScanningChanged(bool _) => RefreshSessionConnectionState();
+
 		private void OnNavPageChange(NavPage page)
 		{
 			RefreshSessionConnectionState();
@@ -260,11 +277,17 @@ namespace Anaglyph.LaserTag.Interface
 
 		private void OnPanelVisibilityChanged(bool visible)
 		{
+			if (visible && OperatorQRScanner.IsScanning)
+				OperatorQRScanner.StopScanning();
+
 			RefreshSessionConnectionState();
 		}
 
 		private bool AutomaticDiscoveryAllowed()
 		{
+			if (OperatorQRScanner.IsScanning)
+				return false;
+
 			// A disabled/hidden panel is equivalent to the menu being closed. While it is
 			// visible, automatic joining is only allowed from the multiplayer home page.
 			return !isActiveAndEnabled || panel == null || !panel.IsVisible ||

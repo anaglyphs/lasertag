@@ -178,6 +178,7 @@ namespace Anaglyph.LaserTag.Editor
 			frameworkProject.AddFrameworkToProject(frameworkProject.GetUnityFrameworkTargetGuid(), "CoreHaptics.framework", false);
 			frameworkProject.AddFrameworkToProject(frameworkProject.GetUnityFrameworkTargetGuid(), "CoreBluetooth.framework", false);
 			frameworkProject.AddFrameworkToProject(frameworkProject.GetUnityFrameworkTargetGuid(), "NetworkExtension.framework", false);
+			frameworkProject.AddFrameworkToProject(frameworkProject.GetUnityFrameworkTargetGuid(), "Vision.framework", false);
 			frameworkProject.WriteToFile(frameworkProjectPath);
 
 			string entitlementsFile = Path.Combine(output, EntitlementsPath);

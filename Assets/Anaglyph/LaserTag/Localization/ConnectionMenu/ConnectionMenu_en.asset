@@ -309,6 +309,10 @@ MonoBehaviour:
     m_Localized: Nearby game found, but this headset can't join it.
     m_Metadata:
       m_Items: []
+  - m_Id: 26032498545778697
+    m_Localized: Connect to operator
+    m_Metadata:
+      m_Items: []
   references:
     version: 2
     RefIds:

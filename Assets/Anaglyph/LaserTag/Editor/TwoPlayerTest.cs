@@ -8,21 +8,19 @@ using Anaglyph.Netcode.SyncVariables;
 using Anaglyph.XR;
 using Anaglyph.XR.SharedSpaces;
 using Anaglyph.XR.VisualLocalization;
-using ParrelSync;
 using UnityEditor;
 using UnityEngine;
 
 namespace Anaglyph.LaserTag.Editor
 {
 	/// <summary>
-	/// Two players in XR Simulation: the main editor hosts, a ParrelSync clone of the project joins as
-	/// Player 2, and both walk tours of the room (<see cref="SimLoopTest"/>) with their tracking
-	/// drifting, for as long as asked. Player 2 starts beside the host and stays near it until
-	/// it has found the host's frame, as players who know to look around the same places would.
-	/// <see cref="Launch"/> does all of it from edit mode, in and
-	/// out of play mode, and closes Player 2 again unless a queued run follows (<see cref="Queue(IEnumerable{RunSettings})"/>). Being a full editor Player 2 has Burst, which
-	/// Multiplayer Play Mode's virtual players never get. The joiners can be virtual players all the same
-	/// (<see cref="RunSettings.virtualPlayers"/>), which is the only way to a third player or an operator host.
+	/// Two (or three) players in XR Simulation: the main editor hosts, Multiplayer Play Mode virtual
+	/// players join (<see cref="RunSettings.virtualPlayers"/>), and the headsets walk tours of the room
+	/// (<see cref="SimLoopTest"/>) with their tracking drifting, for as long as asked. Player 2 starts
+	/// beside the host and stays near it until it has found the host's frame, as players who know to
+	/// look around the same places would. <see cref="Launch"/> does all of it from edit mode, starting
+	/// and stopping the Play Mode Scenario and restoring the editor's build profile when done unless a
+	/// queued run follows (<see cref="Queue(IEnumerable{RunSettings})"/>).
 	///
 	/// Ground truth: each player's simulated room stands where its tracking really is in its world.
 	/// So one player's head, taken into its own room and back out through the other player's, is
@@ -32,10 +30,6 @@ namespace Anaglyph.LaserTag.Editor
 	///
 	/// <see cref="SimEnvironmentRigFollower"/> must be enabled on the simulator prefab, or the room
 	/// stands still and every offset reads 0.
-	///
-	/// unity-mcp can attach to the clone while it is open, and from there <see cref="Launch"/>
-	/// refuses. Closing Player 2 at the end of a run gives it back. <see cref="LastSummary"/> reads
-	/// from either editor.
 	/// </summary>
 	[InitializeOnLoad]
 	public static partial class TwoPlayerTest
@@ -45,8 +39,6 @@ namespace Anaglyph.LaserTag.Editor
 		private const string SettingsKey = "Anaglyph.TwoPlayerTest.Settings";
 		// a run left behind by a crash stops counting this long after it should have ended
 		private const double RunGrace = 600;
-		// opening the clone can take most of that, and the clone must still see the run when it's up
-		private const float LaunchTimeout = 480f;
 		private const double MaxSampleGap = 1.2;
 		public const int MapNone = 0, MapBuild = 1, MapUse = 2, MapGrow = 3;
 		private const string SavedMapProduct = "Lasertag";
@@ -98,13 +90,12 @@ namespace Anaglyph.LaserTag.Editor
 			/// <summary>Player 2 sees through a phone's camera: a 4:3 frame <see cref="PhoneHorizontalFov"/> degrees wide, held below the eyes.</summary>
 			public bool joinerPhone;
 			/// <summary>
-			/// Above 0: the joiners are this many of Multiplayer Play Mode's virtual players (2 at most), and no
-			/// ParrelSync clone is opened. They run without Burst, so their head offsets read worse than a clone's.
+			/// How many of Multiplayer Play Mode's virtual players join (1 or 2).
 			/// </summary>
-			public int virtualPlayers;
+			public int virtualPlayers = 1;
 			/// <summary>
-			/// The main editor plays the operator, which has no headset: it only hosts. Needs <see cref="virtualPlayers"/>.
-			/// The headset it names to stand in for it leads, and with two the other follows that one.
+			/// The main editor plays the operator, which has no headset: it only hosts. Needs 2 <see cref="virtualPlayers"/>.
+			/// The headset it names to stand in for it leads, and the other follows it.
 			/// </summary>
 			public bool operatorHost;
 
@@ -158,25 +149,20 @@ namespace Anaglyph.LaserTag.Editor
 		private static double nextSample, nextWalk, nextGraphDump;
 		private static float endsAt;
 		private static ViewRecorder recorder;
-		// kept through script reloads, which can come while Player 2 opens
-		private const string WaitingKey = "Anaglyph.TwoPlayerTest.WaitingForPlayer", LaunchedAtKey = "Anaglyph.TwoPlayerTest.LaunchedAt", CloneOpenedKey = "Anaglyph.TwoPlayerTest.CloneOpened";
+		// kept through script reloads, which can come during the platform switch before starting virtual players
+		private const string WaitingKey = "Anaglyph.TwoPlayerTest.WaitingForPlayer";
 		private static bool WaitingForPlayer
 		{
 			get => SessionState.GetBool(WaitingKey, false);
 			set => SessionState.SetBool(WaitingKey, value);
 		}
 
-		private static double nextCloneCheck;
 		private static float recenterDue;
-		private const string ClonePlayedKey = "Anaglyph.TwoPlayerTest.ClonePlayed";
-		private static string refreshedFor;
 		private static SimWalker followWalker;
 		private static Vector3 followedPlace;
 
 		static TwoPlayerTest()
 		{
-			// CloneSaveBlock does this job without ParrelSync's dialog, which hangs a clone nobody is watching
-			if (ClonesManager.IsClone()) EditorPrefs.SetBool("ParrelSync_DisableClonesAssetSaving", false);
 			EditorApplication.playModeStateChanged += OnPlayModeChanged;
 			EditorApplication.update += Tick;
 			// a script reload can come between a run ending and the editor being put back
@@ -190,9 +176,6 @@ namespace Anaglyph.LaserTag.Editor
 
 		[MenuItem(Menu + "Run for 5 Minutes Without the Graph")]
 		private static void RunWithoutGraphMenu() => Report(Launch(5f, false));
-
-		[MenuItem(Menu + "Run for 5 Minutes With a Virtual Player")]
-		private static void RunWithVirtualPlayerMenu() => Report(Launch(new RunSettings { minutes = 5, virtualPlayers = 1 }));
 
 		[MenuItem(Menu + "Run for 5 Minutes With an Operator Host")]
 		private static void RunWithOperatorHostMenu() => Report(Launch(new RunSettings { minutes = 5, virtualPlayers = 2, operatorHost = true }));
@@ -216,8 +199,8 @@ namespace Anaglyph.LaserTag.Editor
 		private static bool IsRunning => SessionState.GetBool(RunningKey, false);
 
 		/// <summary>
-		/// Runs two players for <paramref name="minutes"/>, from edit mode in the main editor: the clone
-		/// opened, play mode in and out, the clone closed. Read <see cref="LastSummary"/> afterwards.
+		/// Runs two players for <paramref name="minutes"/>, from edit mode in the main editor: virtual
+		/// players started, play mode in and out, virtual players stopped. Read <see cref="LastSummary"/> afterwards.
 		/// Returns why not, or null when it started.
 		/// </summary>
 		/// <param name="graph">Off for a baseline: no pairs matched, nothing solved.</param>
@@ -236,18 +219,12 @@ namespace Anaglyph.LaserTag.Editor
 
 		private static string Start(RunSettings settings)
 		{
-			if (!SimPlayer.IsMainEditor) return "run this from the main editor, not a clone or a virtual player";
+			if (!SimPlayer.IsMainEditor) return "run this from the main editor, not a virtual player";
 			if (Application.isPlaying) return "leave play mode first";
 			if (EditorApplication.isCompiling) return "compiling";
 			if (IsRunning) return "a run is already under way";
-			if (settings.operatorHost && settings.virtualPlayers == 0) return "an operator host needs virtual players for its headsets";
-			if (settings.virtualPlayers == 0 && ClonesManager.GetCloneProjectsPath().FirstOrDefault() == null)
-				return "no ParrelSync clone of this project: make one in ParrelSync > Clones Manager, or run with virtual players";
-			if (settings.virtualPlayers > 0)
-			{
-				string noVirtualPlayers = PrepareVirtualPlayers(settings);
-				if (noVirtualPlayers != null) return noVirtualPlayers;
-			}
+			string noVirtualPlayers = PrepareVirtualPlayers(settings);
+			if (noVirtualPlayers != null) return noVirtualPlayers;
 
 			if (!string.IsNullOrEmpty(settings.environment))
 			{
@@ -266,47 +243,18 @@ namespace Anaglyph.LaserTag.Editor
 			File.Delete(LatestPath);
 
 			// what the settings were goes back when the run ends
-			SessionState.SetString(SettingsKey, $"{PlayModeAutoConnect.Setting.Value},{PlayModeDevice.Current},{PlayModeTrackingDrift.Setting.Value}");
+			SessionState.SetString(SettingsKey, $"{PlayModeAutoConnect.Setting.Value},{PlayModeDevice.SaveAll()},{PlayModeTrackingDrift.Setting.Value}");
 			PlayModeAutoConnect.Setting.Value = true;
-			PlayModeDevice.Current = settings.operatorHost ? SimulatedDevice.Operator : SimulatedDevice.HeadsetWithDepth;
+			PlayModeDevice.SetAll(SimulatedDevice.HeadsetWithDepth);
+			if (settings.operatorHost) PlayModeDevice.Current = SimulatedDevice.Operator;
 			PlayModeTrackingDrift.Setting.Value = true;
 			SessionState.SetBool(RunningKey, true);
 
-			SessionState.EraseBool(CloneOpenedKey);
-			string notOpened = settings.virtualPlayers > 0 ? null : OpenCloneIfClosed();
-			if (notOpened != null)
-			{
-				Finish();
-				return notOpened;
-			}
-
 			WaitingForPlayer = true;
-			SessionState.SetFloat(LaunchedAtKey, (float)EditorApplication.timeSinceStartup);
 			return null;
 		}
 
-		// once per run: a starting clone reads as closed until it writes its lockfile, and a clone still
-		// closing from the last run reads as open, so this is asked again while waiting until it opens one
-		private static string OpenCloneIfClosed()
-		{
-			if (SessionState.GetBool(CloneOpenedKey, false)) return null;
-			string clone = ClonesManager.GetCloneProjectsPath().FirstOrDefault();
-			try
-			{
-				if (clone != null && !ClonesManager.IsCloneProjectRunning(clone))
-				{
-					SessionState.SetBool(CloneOpenedKey, true);
-					ClonesManager.OpenProject(clone);
-				}
-				return null;
-			}
-			catch (Exception e)
-			{
-				return $"can't open the clone: {e.Message}";
-			}
-		}
-
-		/// <summary>The summary of the last run to finish, from either editor; empty while one is under way.</summary>
+		/// <summary>The summary of the last run to finish, from any editor; empty while one is under way.</summary>
 		public static string LastSummary => File.Exists(LatestPath) ? File.ReadAllText(LatestPath) : "";
 
 		// ---- paths and clocks ------------------------------------------------------
@@ -316,8 +264,6 @@ namespace Anaglyph.LaserTag.Editor
 		private static string SavedMapDirectory => Path.Combine(Path.GetDirectoryName(Application.persistentDataPath), SavedMapProduct, Maps.SpaceStore.CatalogFolder);
 		private static string RunPath => Path.Combine(LogRoot, "run.json");
 		private static string LatestPath => Path.Combine(LogRoot, "latest.txt");
-		// the clone leaves this in the run's folder as it enters play
-		private static string CloneReadyPath(Run forRun) => Path.Combine(forRun.folder, "clone-ready");
 		// the host's head in room coordinates, which mean the same place to both players
 		private static string HostPlacePath(Run forRun) => Path.Combine(forRun.folder, "host-place.json");
 		private static string HostRoomPath(Run forRun) => Path.Combine(forRun.folder, "host-room.json");
@@ -342,6 +288,7 @@ namespace Anaglyph.LaserTag.Editor
 					// before anything wakes: the two players must not walk or drift alike
 					Run coming = ReadRun();
 					ApplyMapMode(coming);
+					PlayModeAutoConnect.JoinByDiscovery = !SimPlayer.IsMainEditor && coming != null && coming.joinerDiscovers;
 					if (coming != null && coming.seed != 0) SimLoopTest.SeedNextPlay(coming.seed + SimPlayer.Number - 1);
 					break;
 
@@ -368,6 +315,7 @@ namespace Anaglyph.LaserTag.Editor
 
 				case PlayModeStateChange.EnteredEditMode:
 					ApplyMapMode(null);
+					PlayModeAutoConnect.JoinByDiscovery = false;
 					if (SimPlayer.IsMainEditor && IsRunning) Finish();
 					break;
 			}
@@ -399,7 +347,7 @@ namespace Anaglyph.LaserTag.Editor
 			SimEnvironmentRigFollower.JoinerStartOffset = coming != null ? Vector3.right * (MetersBesideHostAtStart * Mathf.Max(SimPlayer.Number - 1, 1)) : null;
 		}
 
-		// the host's summary, the settings as they were. The run gone is what closes Player 2
+		// the host's summary, the settings as they were, and the virtual players stopped
 		private static void Finish()
 		{
 			WaitingForPlayer = false;
@@ -415,58 +363,33 @@ namespace Anaglyph.LaserTag.Editor
 			}
 
 			if (File.Exists(RunPath)) File.Delete(RunPath);
-			if (ended != null && ended.virtualPlayers > 0) LeaveVirtualPlayers();
+			LeaveVirtualPlayers();
 			run = null;
 
 			string[] settings = SessionState.GetString(SettingsKey, "").Split(',');
 			if (settings.Length != 3) return;
 			PlayModeAutoConnect.Setting.Value = bool.Parse(settings[0]);
-			PlayModeDevice.Current = Enum.TryParse(settings[1], out SimulatedDevice device) ? device : SimulatedDevice.HeadsetWithDepth;
+			PlayModeDevice.RestoreAll(settings[1]);
 			PlayModeTrackingDrift.Setting.Value = bool.Parse(settings[2]);
 		}
 
 		private static void Tick()
 		{
-			if (ClonesManager.IsClone()) TickClone();
-			else if (SimPlayer.IsMainEditor) TickQueue();
+			if (SimPlayer.IsMainEditor) TickQueue();
 
 			if (WaitingForPlayer)
 			{
 				run ??= ReadRun();
-				if (run != null && run.virtualPlayers > 0)
+				if (run == null)
 				{
-					// the platform switch before this may still be importing
-					if (EditorApplication.isCompiling || EditorApplication.isUpdating) return;
-					WaitingForPlayer = false;
-					StartVirtualPlayers(run);
+					Finish();
 					return;
 				}
 
-				if (EditorApplication.timeSinceStartup >= nextCloneCheck)
-				{
-					nextCloneCheck = EditorApplication.timeSinceStartup + 5;
-					Report(OpenCloneIfClosed());
-				}
-
-				if (run != null && File.Exists(CloneReadyPath(run)))
-				{
-					WaitingForPlayer = false;
-					string cloneEnvironment = File.ReadAllText(CloneReadyPath(run));
-					if (cloneEnvironment != run.environment)
-					{
-						Report($"Player 2 opened {cloneEnvironment}, not {run.environment}: run abandoned");
-						Finish();
-						return;
-					}
-
-					EditorApplication.isPlaying = true;
-				}
-				else if (run == null || EditorApplication.timeSinceStartup - SessionState.GetFloat(LaunchedAtKey, 0) > LaunchTimeout)
-				{
-					Report("Player 2 never launched: is the clone stuck on a dialog, or is a stale Temp/UnityLockfile left in it?");
-					Finish();
-				}
-
+				// the platform switch before this may still be importing
+				if (EditorApplication.isCompiling || EditorApplication.isUpdating) return;
+				WaitingForPlayer = false;
+				StartVirtualPlayers(run);
 				return;
 			}
 
@@ -696,40 +619,6 @@ namespace Anaglyph.LaserTag.Editor
 			SimWalker walker = SimLoopTest.AddWalker(new GameObject(name));
 			if (run.joinerPhone) walker.eyeHeight -= PhoneBelowEyes;
 			return walker;
-		}
-
-		// Player 2 plays each run once, and closes when no run follows
-		private static void TickClone()
-		{
-			if (EditorApplication.isCompiling || EditorApplication.isUpdating) return;
-			Run current = ReadRun();
-			string played = SessionState.GetString(ClonePlayedKey, "");
-			if (Application.isPlaying)
-			{
-				if (played.Length > 0 && current?.folder != played) EditorApplication.isPlaying = false;
-				return;
-			}
-
-			if (current != null && current.folder != played)
-			{
-				// the clone shares Assets, which may have changed since it last looked, its environment with them. A reload here starts this over
-				if (refreshedFor != current.folder)
-				{
-					refreshedFor = current.folder;
-					ReimportSettings();
-					AssetDatabase.Refresh();
-					return;
-				}
-
-				SessionState.SetString(ClonePlayedKey, current.folder);
-				PlayModeAutoConnect.Setting.Value = true;
-				PlayModeAutoConnect.JoinByDiscovery = current.joinerDiscovers;
-				PlayModeDevice.Current = SimulatedDevice.HeadsetWithDepth;
-				PlayModeTrackingDrift.Setting.Value = true;
-				File.WriteAllText(CloneReadyPath(current), SimEnvironmentSetting.Current);
-				EditorApplication.isPlaying = true;
-			}
-			else if (current == null && played.Length > 0 && !QueueExpectsAnotherRun) EditorApplication.Exit(0);
 		}
 
 		private static bool Configure()
@@ -1140,12 +1029,6 @@ namespace Anaglyph.LaserTag.Editor
 			text.Append($"; Player 2 walked {lastPlayer.walked:F0} m, {lastPlayer.ownViews} own views + {lastPlayer.otherViews} others, {lastPlayer.sites} sites ({lastPlayer.crossLinks} cross-links), {lastPlayer.pairs} pairs tried, heard {lastPlayer.solves} solves");
 			return text.ToString();
 		}
-	}
-
-	/// <summary>A clone shares the main project's Assets and ProjectSettings, so it saves nothing into them.</summary>
-	public class CloneSaveBlock : AssetModificationProcessor
-	{
-		public static string[] OnWillSaveAssets(string[] paths) => ClonesManager.IsClone() ? Array.Empty<string>() : paths;
 	}
 }
 #endif

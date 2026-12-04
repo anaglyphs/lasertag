@@ -30,6 +30,50 @@
                                     <UnityEngine.Localization.LocalizedString property="text" table="OperatorMenu" entry="disconnect-button.text"/>
                                 </Bindings>
                             </ui:Button>
+                            <ui:Button name="show-qr-button">
+                                <Bindings>
+                                    <UnityEngine.Localization.LocalizedString property="text" table="OperatorMenu" entry="show-qr-button.text"/>
+                                </Bindings>
+                            </ui:Button>
+                            <Anaglyph.Menu.NavButton name="host-settings-button" target="host-settings-page">
+                                <Bindings>
+                                    <UnityEngine.Localization.LocalizedString property="text" table="OperatorMenu" entry="host-settings-button.text"/>
+                                </Bindings>
+                            </Anaglyph.Menu.NavButton>
+                        </ui:VisualElement>
+                    </Anaglyph.Menu.NavPage>
+                    <Anaglyph.Menu.NavPage name="host-settings-page">
+                        <Anaglyph.Menu.NavHeader>
+                            <Bindings>
+                                <UnityEngine.Localization.LocalizedString property="Title" table="OperatorMenu" entry="host-settings-page.title"/>
+                            </Bindings>
+                        </Anaglyph.Menu.NavHeader>
+                        <ui:VisualElement class="panel-content">
+                            <ui:ScrollView mode="Vertical" horizontal-scroller-visibility="Hidden">
+                                <ui:Label class="body-copy">
+                                    <Bindings>
+                                        <UnityEngine.Localization.LocalizedString property="text" table="OperatorMenu" entry="static-16.text"/>
+                                    </Bindings>
+                                </ui:Label>
+                                <ui:TextField name="menu-password-field" keyboard-type="Default" class="stacked-field">
+                                    <Bindings>
+                                        <UnityEngine.Localization.LocalizedString property="label" table="OperatorMenu" entry="menu-password-field.label"/>
+                                    </Bindings>
+                                </ui:TextField>
+                                <ui:Toggle name="require-menu-password-toggle">
+                                    <Bindings>
+                                        <UnityEngine.Localization.LocalizedString property="label" table="OperatorMenu" entry="require-menu-password-toggle.label"/>
+                                    </Bindings>
+                                </ui:Toggle>
+                                <ui:VisualElement style="flex-grow: 0; height: 20px; flex-shrink: 1;"/>
+                                <ui:Toggle name="pin-headsets-to-host-toggle">
+                                    <Bindings>
+                                        <UnityEngine.Localization.LocalizedString property="label" table="OperatorMenu" entry="pin-headsets-to-host-toggle.label"/>
+                                    </Bindings>
+                                </ui:Toggle>
+                                <ui:Label name="pin-host-address" class="body-copy"/>
+                                <ui:Label name="headset-configuration-status" class="body-copy"/>
+                            </ui:ScrollView>
                         </ui:VisualElement>
                     </Anaglyph.Menu.NavPage>
                 </Anaglyph.Menu.NavView>
@@ -68,58 +112,21 @@
             </ui:TwoPaneSplitView>
             <ui:TwoPaneSplitView name="main-split" orientation="Vertical" fixed-pane-index="0" fixed-pane-initial-dimension="600">
                 <ui:VisualElement name="viewport" style="height: auto; min-width: 400px; min-height: 400px;"/>
-                <ui:TwoPaneSplitView name="client-list-panel" orientation="Horizontal" fixed-pane-index="0" fixed-pane-initial-dimension="1000" style="flex-grow: 1; min-height: 100px; min-width: 400px;">
-                    <ui:VisualElement name="client-list-content" class="client-list-content menu-root panel-content" style="width: auto; min-width: auto; flex-grow: 1; flex-basis: auto;">
-                        <ui:Label name="client-count" class="body-copy title"/>
-                        <ui:MultiColumnListView name="client-list" fixed-item-height="32" selection-type="None" sorting-mode="None" show-alternating-row-backgrounds="ContentOnly">
-                            <ui:Columns stretch-mode="Grow">
-                                <ui:Column name="client" width="110" min-width="90"/>
-                                <ui:Column name="battery" width="110" min-width="100"/>
-                                <ui:Column name="alignment" width="160" min-width="140"/>
-                                <ui:Column name="left-hand" width="110" min-width="100"/>
-                                <ui:Column name="right-hand" width="110" min-width="100"/>
-                                <ui:Column name="team" width="80" min-width="70"/>
-                                <ui:Column name="score" width="80" min-width="70"/>
-                                <ui:Column name="status" width="130" min-width="120" stretchable="true"/>
-                            </ui:Columns>
-                        </ui:MultiColumnListView>
-                    </ui:VisualElement>
-                    <ui:VisualElement name="headset-configuration-panel" class="headset-configuration-panel menu-root panel-content" style="min-width: auto; flex-grow: 0; width: auto;">
-                        <ui:Label class="headset-configuration-title title">
-                            <Bindings>
-                                <UnityEngine.Localization.LocalizedString property="text" table="OperatorMenu" entry="static-14.text"/>
-                            </Bindings>
-                        </ui:Label>
-                        <ui:Label class="body-copy">
-                            <Bindings>
-                                <UnityEngine.Localization.LocalizedString property="text" table="OperatorMenu" entry="static-16.text"/>
-                            </Bindings>
-                        </ui:Label>
-                        <ui:TextField name="menu-password-field" keyboard-type="Default" class="stacked-field">
-                            <Bindings>
-                                <UnityEngine.Localization.LocalizedString property="label" table="OperatorMenu" entry="menu-password-field.label"/>
-                            </Bindings>
-                        </ui:TextField>
-                        <ui:Toggle name="require-menu-password-toggle">
-                            <Bindings>
-                                <UnityEngine.Localization.LocalizedString property="label" table="OperatorMenu" entry="require-menu-password-toggle.label"/>
-                            </Bindings>
-                        </ui:Toggle>
-                        <ui:VisualElement style="flex-grow: 0; height: 20px; flex-shrink: 1;"/>
-                        <ui:Toggle name="pin-headsets-to-host-toggle">
-                            <Bindings>
-                                <UnityEngine.Localization.LocalizedString property="label" table="OperatorMenu" entry="pin-headsets-to-host-toggle.label"/>
-                            </Bindings>
-                        </ui:Toggle>
-                        <ui:Label name="pin-host-address" class="body-copy"/>
-                        <ui:Button name="apply-headset-configuration-button">
-                            <Bindings>
-                                <UnityEngine.Localization.LocalizedString property="text" table="OperatorMenu" entry="apply-headset-configuration-button.text"/>
-                            </Bindings>
-                        </ui:Button>
-                        <ui:Label name="headset-configuration-status" class="body-copy"/>
-                    </ui:VisualElement>
-                </ui:TwoPaneSplitView>
+                <ui:VisualElement name="client-list-panel" class="client-list-content menu-root panel-content" style="flex-grow: 1; min-height: 100px; min-width: 400px;">
+                    <ui:Label name="client-count" class="body-copy title"/>
+                    <ui:MultiColumnListView name="client-list" fixed-item-height="32" selection-type="Single" sorting-mode="None" show-alternating-row-backgrounds="ContentOnly">
+                        <ui:Columns stretch-mode="Grow">
+                            <ui:Column name="client" width="110" min-width="90"/>
+                            <ui:Column name="battery" width="110" min-width="100"/>
+                            <ui:Column name="alignment" width="160" min-width="140"/>
+                            <ui:Column name="left-hand" width="110" min-width="100"/>
+                            <ui:Column name="right-hand" width="110" min-width="100"/>
+                            <ui:Column name="team" width="80" min-width="70"/>
+                            <ui:Column name="score" width="80" min-width="70"/>
+                            <ui:Column name="status" width="130" min-width="120" stretchable="true"/>
+                        </ui:Columns>
+                    </ui:MultiColumnListView>
+                </ui:VisualElement>
             </ui:TwoPaneSplitView>
         </ui:TwoPaneSplitView>
         <ui:VisualElement name="update-popup-backdrop" class="popup-backdrop">
@@ -136,6 +143,12 @@
                     </ui:VisualElement>
                 </Anaglyph.Menu.NavPage>
             </Anaglyph.Menu.NavView>
+        </ui:VisualElement>
+        <ui:VisualElement name="qr-popup-backdrop" focusable="true" class="qr-popup-backdrop" style="display: none;">
+            <ui:VisualElement name="qr-popup-card" picking-mode="Ignore" class="qr-popup-card">
+                <ui:Image name="qr-popup-image" picking-mode="Ignore" class="qr-popup-image"/>
+                <ui:Label name="qr-popup-address" picking-mode="Ignore" class="qr-popup-address"/>
+            </ui:VisualElement>
         </ui:VisualElement>
     </ui:VisualElement>
 </ui:UXML>

@@ -149,6 +149,29 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		public bool ChunksVisible { get; private set; }
 		public event Action<bool> ChunksVisibleChanged = delegate { };
 
+		private Material chunkMaterialOverride;
+
+		/// <summary>
+		/// Overrides the material used to render all existing and future chunk meshes.
+		/// Pass null to restore the chunk prefab's default material.
+		/// </summary>
+		public void SetChunkMaterial(Material material)
+		{
+			chunkMaterialOverride = material;
+			Material target = material != null
+				? material
+				: chunkPrefab != null
+					? chunkPrefab.GetComponent<MeshRenderer>()?.sharedMaterial
+					: null;
+
+			if (target == null)
+				return;
+
+			foreach (Chunk chunk in chunksList)
+				if (chunk && chunk.meshRenderer)
+					chunk.meshRenderer.sharedMaterial = target;
+		}
+
 		public void SetChunksVisible(bool visible)
 		{
 			bool changed = ChunksVisible != visible;
@@ -423,6 +446,8 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			GameObject g = Instantiate(chunkPrefab, newChunkPos, Quaternion.identity, transform);
 			g.name = "Chunk " + chunkIndex;
 			chunk = g.GetComponent<Chunk>();
+			if (chunkMaterialOverride != null && chunk.meshRenderer != null)
+				chunk.meshRenderer.sharedMaterial = chunkMaterialOverride;
 			chunk.meshCollider.enabled = false;
 			chunk.chunkIndex = chunkIndex;
 			chunks.Add(chunkIndex, chunk);

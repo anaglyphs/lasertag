@@ -10,16 +10,16 @@ using UnityEngine;
 namespace Anaglyph.LaserTag.Editor
 {
 	/// <summary>
-	/// Runs one after another, each in its own environment and with its own seed, Player 2 kept
-	/// open between them. Each result is appended to <see cref="QueueLogPath"/> as its run ends, and
-	/// the environment goes back to what it was when the queue ends. A queue belongs to the editor
-	/// session that started it: one left by a closed editor is dropped, not resumed.
+	/// Runs one after another, each in its own environment and with its own seed. Each result is
+	/// appended to <see cref="QueueLogPath"/> as its run ends, and the environment goes back to
+	/// what it was when the queue ends. A queue belongs to the editor session that started it: one
+	/// left by a closed editor is dropped, not resumed.
 	/// </summary>
 	public static partial class TwoPlayerTest
 	{
 		private const string QueueSessionKey = "Anaglyph.TwoPlayerTest.Queue";
 		private const string QuitWhenQueueEndsKey = "Anaglyph.TwoPlayerTest.QuitWhenQueueEnds";
-		// Player 2 waits this long after a queued run for the next, then closes: the host may be gone
+		// how long a queue file stays fresh between runs before RestoreEditorOnceIdle stops waiting for it
 		private const double QueueGapSeconds = 600;
 
 		[Serializable]
@@ -151,7 +151,7 @@ namespace Anaglyph.LaserTag.Editor
 		{
 			if (EditorApplication.timeSinceStartup < nextQueueCheck) return;
 			nextQueueCheck = EditorApplication.timeSinceStartup + 1;
-			if (IsRunning || WaitingForPlayer || EditorApplication.isPlayingOrWillChangePlaymode || EditorApplication.isCompiling || EditorApplication.isUpdating) return;
+			if (IsRunning || WaitingForPlayer || !IsScenarioIdle || EditorApplication.isPlayingOrWillChangePlaymode || EditorApplication.isCompiling || EditorApplication.isUpdating) return;
 
 			QueuedRuns queue = ReadQueueFile();
 			if (queue == null) return;

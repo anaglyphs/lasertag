@@ -122,6 +122,10 @@ MonoBehaviour:
     m_Key: camera.mic.denied
     m_Metadata:
       m_Items: []
+  - m_Id: 24725912669904898
+    m_Key: ScanningOperatorQRText
+    m_Metadata:
+      m_Items: []
   m_Metadata:
     m_Items: []
   m_KeyGenerator:

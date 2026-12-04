@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "unity-mcp": {
+      "command": "/Users/jt/.unity/relay/relay_mac_arm64.app/Contents/MacOS/relay_mac_arm64",
+      "args": ["--mcp", "--project-path", "/Users/jt/source/lasertag"]
+    },
+    "unity-mcp-player2": {
+      "command": "/Users/jt/.unity/relay/relay_mac_arm64.app/Contents/MacOS/relay_mac_arm64",
+      "args": ["--mcp", "--project-path", "/Users/jt/source/lasertag/Library/VP/mppm48239993"]
+    }
+  }
+}

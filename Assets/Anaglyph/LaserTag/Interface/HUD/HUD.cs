@@ -1,4 +1,5 @@
 using Anaglyph.LaserTag.Matches;
+using Anaglyph.LaserTag.Operator;
 using Anaglyph.LaserTag.Player;
 using Anaglyph.LaserTag.Player.Teams;
 using Anaglyph.Menu;
@@ -24,6 +25,7 @@ namespace Anaglyph.LaserTag.Interface.HUD
 		private const string ConnectingText = "ConnectingText";
 		private const string AligningText = "AligningText";
 		private const string ReadyText = "ReadyText";
+		private const string ScanningOperatorQRText = "ScanningOperatorQRText";
 
 		private const string RespawnNextRoundKey = "respawn.next-round";
 		private const string RespawnBaseKey = "respawn.base";
@@ -287,6 +289,9 @@ namespace Anaglyph.LaserTag.Interface.HUD
 
 		private static string GetBlockingConnectionText()
 		{
+			if (OperatorQRScanner.IsScanning)
+				return ScanningOperatorQRText;
+
 			NetcodeState state = NetcodeManagement.State;
 
 			if (state == NetcodeState.Connecting)

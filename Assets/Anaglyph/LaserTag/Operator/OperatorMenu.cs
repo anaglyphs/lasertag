@@ -3,11 +3,14 @@ using System.Threading;
 using System.Collections.Generic;
 using Anaglyph.LaserTag.Interface;
 using Anaglyph.LaserTag.Matches;
+using Anaglyph.LaserTag.Operator.Freecam;
 using Anaglyph.LaserTag.Player;
 using Anaglyph.Menu;
 using Anaglyph.Netcode;
+using Anaglyph.XR.DepthKit.EnvScanning;
 using Anaglyph.XR.SharedSpaces;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.Localization;
 using UnityEngine.UIElements;
 using UnityEngine.XR;
@@ -26,6 +29,11 @@ namespace Anaglyph.LaserTag.Operator
 	public class OperatorMenu : MonoBehaviour
 	{
 		private const float refreshIntervalSeconds = 1f;
+		private static readonly int focusPointPropertyId = Shader.PropertyToID("_FocusPoint");
+
+		[SerializeField] private Material envScanMaterial;
+		private Material envScanMaterialInstance;
+		private EnvMesher styledEnvMesher;
 
 		private LocalizedString hostError;
 		private LocalizedString configurationMessage;
@@ -33,6 +41,16 @@ namespace Anaglyph.LaserTag.Operator
 		private Label sessionAddressLabel;
 		private Button hostButton;
 		private Button disconnectButton;
+		private Button showQrButton;
+		private NavPage hostSettingsPage;
+
+		private VisualElement qrPopupBackdrop;
+		private Image qrPopupImage;
+		private Label qrPopupAddress;
+		private Texture2D qrPopupTexture;
+		private string qrPopupPayload;
+		private bool qrPopupVisible;
+		private int qrPopupShownFrame;
 
 		private NavView matchNav;
 		private NavPage playingPage;
@@ -46,6 +64,7 @@ namespace Anaglyph.LaserTag.Operator
 		private Label clientCountLabel;
 		private MultiColumnListView clientList;
 		private readonly List<OperatorHost.ConnectedClient> clients = new();
+		private ulong? followedClientId;
 		private HeadsetConfiguration headsetConfiguration;
 		private Toggle requireMenuPasswordToggle;
 		private TextField menuPasswordField;
@@ -63,16 +82,15 @@ namespace Anaglyph.LaserTag.Operator
 
 		private VisualElement viewport;
 		private Camera viewportCamera;
+		private FreeCameraDriver viewportCameraDriver;
 
 		private const string sidebarWidthPref = "OperatorMenu.SidebarWidth";
 		private const string networkHeightPref = "OperatorMenu.NetworkHeight";
 		private const string viewportHeightPref = "OperatorMenu.ViewportHeight";
-		private const string clientListWidthPref = "OperatorMenu.ClientListWidth";
 
 		private TwoPaneSplitView rootSplit;
 		private TwoPaneSplitView sidebarSplit;
 		private TwoPaneSplitView mainSplit;
-		private TwoPaneSplitView clientConfigSplit;
 
 		private void Awake() => mapAlerts = new MenuAlerts(MenuErrorArea.Game);
 		private void OnDestroy() => mapAlerts?.Dispose();
@@ -90,7 +108,7 @@ namespace Anaglyph.LaserTag.Operator
 
 			// The panel shows several navigation views at once, so every element is
 			// looked up under the one it belongs to rather than across the document.
-			VisualElement networkNav = Require<NavView>(root, "network-nav");
+			NavView networkNav = Require<NavView>(root, "network-nav");
 			matchNav = Require<NavView>(root, "match-nav");
 
 			playingPage = matchNav.GetPage("playing-page");
@@ -99,7 +117,17 @@ namespace Anaglyph.LaserTag.Operator
 			sessionAddressLabel = Require<Label>(networkNav, "session-address");
 			hostButton = Require<Button>(networkNav, "host-button");
 			disconnectButton = Require<Button>(networkNav, "disconnect-button");
+			showQrButton = Require<Button>(networkNav, "show-qr-button");
 			updatePrompt = new OperatorUpdatePrompt(root);
+
+			qrPopupBackdrop = Require<VisualElement>(root, "qr-popup-backdrop");
+			qrPopupImage = Require<Image>(qrPopupBackdrop, "qr-popup-image");
+			qrPopupAddress = Require<Label>(qrPopupBackdrop, "qr-popup-address");
+			qrPopupImage.scaleMode = ScaleMode.ScaleToFit;
+			qrPopupBackdrop.RegisterCallback<PointerDownEvent>(OnQrPopupPointerDown, TrickleDown.TrickleDown);
+			qrPopupBackdrop.RegisterCallback<KeyDownEvent>(OnQrPopupKeyDown, TrickleDown.TrickleDown);
+			SetDisplayed(qrPopupBackdrop, false);
+			qrPopupVisible = false;
 
 			VisualElement clientPanel = Require<VisualElement>(root, "client-list-panel");
 			clientList = Require<MultiColumnListView>(clientPanel, "client-list");
@@ -107,17 +135,21 @@ namespace Anaglyph.LaserTag.Operator
 			clientCountLabel = Require<Label>(clientPanel, "client-count");
 
 			headsetConfiguration = GetComponent<HeadsetConfiguration>();
+			hostSettingsPage = networkNav.GetPage("host-settings-page");
 			requireMenuPasswordToggle =
-				Require<Toggle>(clientPanel, "require-menu-password-toggle");
-			menuPasswordField = Require<TextField>(clientPanel, "menu-password-field");
+				Require<Toggle>(hostSettingsPage, "require-menu-password-toggle");
+			menuPasswordField = Require<TextField>(hostSettingsPage, "menu-password-field");
 			menuPasswordField.isPasswordField = true;
+			menuPasswordField.isDelayed = true;
 			pinHeadsetsToHostToggle =
-				Require<Toggle>(clientPanel, "pin-headsets-to-host-toggle");
-			pinHostAddressLabel = Require<Label>(clientPanel, "pin-host-address");
+				Require<Toggle>(hostSettingsPage, "pin-headsets-to-host-toggle");
+			pinHostAddressLabel = Require<Label>(hostSettingsPage, "pin-host-address");
 			headsetConfigurationStatus =
-				Require<Label>(clientPanel, "headset-configuration-status");
-			bindings.Click(Require<Button>(clientPanel, "apply-headset-configuration-button"),
-				ApplyHeadsetConfiguration);
+				Require<Label>(hostSettingsPage, "headset-configuration-status");
+			bindings.Value(requireMenuPasswordToggle, _ => ApplyHeadsetConfiguration());
+			bindings.Value(pinHeadsetsToHostToggle, _ => ApplyHeadsetConfiguration());
+			bindings.Value(menuPasswordField, OnMenuPasswordChanged);
+			hostSettingsPage.NavigatingAway += CommitPendingPassword;
 			RefreshHeadsetConfigurationControls();
 
 			matchSettings = new MatchSettingsBinder(matchNav);
@@ -131,6 +163,7 @@ namespace Anaglyph.LaserTag.Operator
 
 			bindings.Click(hostButton, StartHosting);
 			bindings.Click(disconnectButton, NetcodeManagement.Disconnect);
+			bindings.Click(showQrButton, ShowQrPopup);
 			bindings.Click(matchSettings.StartButton, StartMatchUnlessWarned);
 			bindings.Click(Require<Button>(matchNav, "stop-button"),
 				() => MatchReferee.Instance?.EndMatch());
@@ -151,6 +184,22 @@ namespace Anaglyph.LaserTag.Operator
 			refreshCancellation?.Dispose();
 			refreshCancellation = null;
 			bindings.Dispose();
+			if (qrPopupBackdrop != null)
+			{
+				qrPopupBackdrop.UnregisterCallback<PointerDownEvent>(OnQrPopupPointerDown, TrickleDown.TrickleDown);
+				qrPopupBackdrop.UnregisterCallback<KeyDownEvent>(OnQrPopupKeyDown, TrickleDown.TrickleDown);
+				SetDisplayed(qrPopupBackdrop, false);
+				qrPopupBackdrop = null;
+			}
+			qrPopupImage = null;
+			qrPopupAddress = null;
+			qrPopupVisible = false;
+			qrPopupPayload = null;
+			if (qrPopupTexture != null)
+			{
+				Destroy(qrPopupTexture);
+				qrPopupTexture = null;
+			}
 			updatePrompt?.Dispose();
 			updatePrompt = null;
 			mapManager?.Unbind();
@@ -161,8 +210,16 @@ namespace Anaglyph.LaserTag.Operator
 			MenuCopy.Changed -= RefreshLocalizedCopy;
 			NetcodeManagement.StateChanged -= OnNetcodeStateChanged;
 			MatchReferee.StateChanged -= OnMatchStateChanged;
+			if (hostSettingsPage != null)
+			{
+				CommitPendingPassword();
+				hostSettingsPage.NavigatingAway -= CommitPendingPassword;
+				hostSettingsPage = null;
+			}
 			HeadsetConfiguration.Changed -= RefreshHeadsetConfigurationControls;
 			if (mapsNav != null) mapsNav.Changed -= OnMapsPageChanged;
+			if (clientList != null) clientList.selectionChanged -= OnClientSelectionChanged;
+			followedClientId = null;
 			mapAlerts?.Unbind();
 			mapName?.Dispose();
 			mapName = null;
@@ -170,10 +227,46 @@ namespace Anaglyph.LaserTag.Operator
 			mapsNav = null;
 			SaveSplitSizes();
 			UnbindViewportFromCamera();
+			if (styledEnvMesher != null)
+			{
+				styledEnvMesher.SetChunkMaterial(null);
+				styledEnvMesher = null;
+			}
+			if (envScanMaterialInstance != null)
+			{
+				Destroy(envScanMaterialInstance);
+				envScanMaterialInstance = null;
+			}
 			matchNav = null;
 		}
 
-		private void Update() => RefreshMapSettings();
+		private void Update()
+		{
+			if (qrPopupVisible && Time.frameCount != qrPopupShownFrame &&
+			    Keyboard.current != null && Keyboard.current.anyKey.wasPressedThisFrame)
+				HideQrPopup();
+
+			RefreshMapSettings();
+		}
+
+		private void LateUpdate()
+		{
+			if (envScanMaterial == null)
+				return;
+
+			if (envScanMaterialInstance == null)
+				envScanMaterialInstance = new Material(envScanMaterial);
+
+			EnvMesher mesher = EnvMesher.Instance;
+			if (mesher != null && mesher != styledEnvMesher)
+			{
+				mesher.SetChunkMaterial(envScanMaterialInstance);
+				styledEnvMesher = mesher;
+			}
+
+			if (viewportCameraDriver != null)
+				envScanMaterialInstance.SetVector(focusPointPropertyId, viewportCameraDriver.FocusPoint);
+		}
 
 		/// <summary>
 		/// The operator edits map names and space alignment without an editing mode:
@@ -235,13 +328,29 @@ namespace Anaglyph.LaserTag.Operator
 			Debug.LogError($"[{nameof(OperatorMenu)}] {error.GetLocalizedString()}");
 		}
 
+		private void OnMenuPasswordChanged(ChangeEvent<string> evt)
+		{
+			if (string.IsNullOrEmpty(evt.newValue))
+				return;
+
+			ApplyHeadsetConfiguration();
+		}
+
+		private void CommitPendingPassword()
+		{
+			if (menuPasswordField == null || string.IsNullOrEmpty(menuPasswordField.value))
+				return;
+
+			ApplyHeadsetConfiguration();
+		}
+
 		private void ApplyHeadsetConfiguration()
 		{
 			if (headsetConfiguration.TrySetOperatorSettings(
-				    requireMenuPasswordToggle.value,
-				    menuPasswordField.value,
-				    pinHeadsetsToHostToggle.value,
-				    out LocalizedString error))
+					requireMenuPasswordToggle.value,
+					menuPasswordField.value,
+					pinHeadsetsToHostToggle.value,
+					out LocalizedString error))
 			{
 				menuPasswordField.SetValueWithoutNotify("");
 				configurationMessage = MenuCopy.String("OperatorMenu", OperatorHost.IsHosting ? "configuration.sent" : "configuration.saved");
@@ -250,9 +359,16 @@ namespace Anaglyph.LaserTag.Operator
 				return;
 			}
 
+			HeadsetConfiguration.OperatorSettings settings =
+				headsetConfiguration.GetOperatorSettings();
+			requireMenuPasswordToggle.SetValueWithoutNotify(settings.requireMenuPassword);
+			pinHeadsetsToHostToggle.SetValueWithoutNotify(settings.pinHeadsetsToHost);
 			configurationMessage = error;
 			RefreshConfigurationMessage();
 			headsetConfigurationStatus.AddToClassList("warning");
+
+			if (!settings.hasMenuPassword && string.IsNullOrEmpty(menuPasswordField.value))
+				menuPasswordField.Focus();
 		}
 
 		private void RefreshHeadsetConfigurationControls()
@@ -293,6 +409,13 @@ namespace Anaglyph.LaserTag.Operator
 		{
 			viewport = Require<VisualElement>(root, "viewport");
 			viewportCamera = Camera.main;
+			viewportCameraDriver = viewportCamera != null
+				? viewportCamera.GetComponent<FreeCameraDriver>()
+				: null;
+			if (viewportCameraDriver == null)
+				viewportCameraDriver = FindFirstObjectByType<FreeCameraDriver>();
+			if (viewportCameraDriver != null)
+				viewportCameraDriver.FollowCleared += OnCameraFollowCleared;
 
 			// The viewport is sized by flex, so it lays out again whenever the window
 			// or the panel scale changes.
@@ -303,6 +426,13 @@ namespace Anaglyph.LaserTag.Operator
 		private void UnbindViewportFromCamera()
 		{
 			viewport?.UnregisterCallback<GeometryChangedEvent>(OnViewportGeometryChanged);
+
+			if (viewportCameraDriver != null)
+			{
+				viewportCameraDriver.FollowCleared -= OnCameraFollowCleared;
+				viewportCameraDriver.ClearFollow();
+				viewportCameraDriver = null;
+			}
 
 			if (viewportCamera != null)
 				viewportCamera.rect = new Rect(0, 0, 1, 1);
@@ -347,7 +477,6 @@ namespace Anaglyph.LaserTag.Operator
 			rootSplit = Require<TwoPaneSplitView>(root, "root-split");
 			sidebarSplit = Require<TwoPaneSplitView>(root, "sidebar-split");
 			mainSplit = Require<TwoPaneSplitView>(root, "main-split");
-			clientConfigSplit = Require<TwoPaneSplitView>(root, "client-list-panel");
 
 			if (PlayerPrefs.HasKey(sidebarWidthPref))
 				rootSplit.fixedPaneInitialDimension = PlayerPrefs.GetFloat(sidebarWidthPref);
@@ -357,10 +486,6 @@ namespace Anaglyph.LaserTag.Operator
 
 			if (PlayerPrefs.HasKey(viewportHeightPref))
 				mainSplit.fixedPaneInitialDimension = PlayerPrefs.GetFloat(viewportHeightPref);
-
-			if (PlayerPrefs.HasKey(clientListWidthPref))
-				clientConfigSplit.fixedPaneInitialDimension =
-					PlayerPrefs.GetFloat(clientListWidthPref);
 		}
 
 		private void SaveSplitSizes()
@@ -368,14 +493,11 @@ namespace Anaglyph.LaserTag.Operator
 			StoreDimension(sidebarWidthPref, rootSplit?.fixedPane?.resolvedStyle.width ?? 0);
 			StoreDimension(networkHeightPref, sidebarSplit?.fixedPane?.resolvedStyle.height ?? 0);
 			StoreDimension(viewportHeightPref, mainSplit?.fixedPane?.resolvedStyle.height ?? 0);
-			StoreDimension(clientListWidthPref,
-				clientConfigSplit?.fixedPane?.resolvedStyle.width ?? 0);
 			PlayerPrefs.Save();
 
 			rootSplit = null;
 			sidebarSplit = null;
 			mainSplit = null;
-			clientConfigSplit = null;
 		}
 
 		private static void StoreDimension(string key, float dimension)
@@ -442,8 +564,85 @@ namespace Anaglyph.LaserTag.Operator
 			}
 
 			sessionAddressLabel.text = hostError?.GetLocalizedString() ?? OperatorHost.SessionAddress;
+			RefreshQrPopupState();
 
 			RefreshClientList();
+		}
+
+		private void ShowQrPopup()
+		{
+			string payload = OperatorQRCode.GetCurrentOperatorPayload();
+			if (string.IsNullOrEmpty(payload))
+				return;
+
+			UpdateQrTexture(payload);
+			qrPopupAddress.text = string.IsNullOrEmpty(OperatorHost.SessionAddress)
+				? OperatorHost.LocalAddress ?? ""
+				: OperatorHost.SessionAddress;
+			qrPopupVisible = true;
+			qrPopupShownFrame = Time.frameCount;
+			SetDisplayed(qrPopupBackdrop, true);
+			qrPopupBackdrop.Focus();
+		}
+
+		private void HideQrPopup()
+		{
+			if (!qrPopupVisible)
+				return;
+
+			qrPopupVisible = false;
+			if (qrPopupBackdrop != null)
+				SetDisplayed(qrPopupBackdrop, false);
+		}
+
+		private void RefreshQrPopupState()
+		{
+			string payload = OperatorQRCode.GetCurrentOperatorPayload();
+			bool hasPayload = !string.IsNullOrEmpty(payload);
+			showQrButton?.SetEnabled(hasPayload);
+
+			if (!qrPopupVisible)
+				return;
+
+			if (!hasPayload)
+			{
+				HideQrPopup();
+				return;
+			}
+
+			UpdateQrTexture(payload);
+			if (qrPopupAddress != null)
+			{
+				qrPopupAddress.text = string.IsNullOrEmpty(OperatorHost.SessionAddress)
+					? OperatorHost.LocalAddress ?? ""
+					: OperatorHost.SessionAddress;
+			}
+		}
+
+		private void UpdateQrTexture(string payload)
+		{
+			if (payload == qrPopupPayload && qrPopupTexture != null)
+				return;
+
+			if (qrPopupTexture != null)
+				Destroy(qrPopupTexture);
+
+			qrPopupTexture = OperatorQRCode.CreateTexture(payload);
+			qrPopupPayload = payload;
+			if (qrPopupImage != null)
+				qrPopupImage.image = qrPopupTexture;
+		}
+
+		private void OnQrPopupPointerDown(PointerDownEvent evt)
+		{
+			HideQrPopup();
+			evt.StopPropagation();
+		}
+
+		private void OnQrPopupKeyDown(KeyDownEvent evt)
+		{
+			HideQrPopup();
+			evt.StopPropagation();
 		}
 
 		private void ConfigureClientList()
@@ -464,27 +663,77 @@ namespace Anaglyph.LaserTag.Operator
 			}
 
 			clientList.itemsSource = clients;
+			clientList.selectionChanged += OnClientSelectionChanged;
+		}
+
+		private void OnClientSelectionChanged(IEnumerable<object> selectedItems)
+		{
+			foreach (object item in selectedItems)
+			{
+				if (item is not OperatorHost.ConnectedClient client)
+					continue;
+
+				Transform head = client.avatar != null
+					? client.avatar.HeadTransform != null ? client.avatar.HeadTransform : client.avatar.transform
+					: null;
+
+				if (head == null || viewportCameraDriver == null)
+				{
+					followedClientId = null;
+					clientList.SetSelectionWithoutNotify(Array.Empty<int>());
+					return;
+				}
+
+				followedClientId = client.clientId;
+				viewportCameraDriver.FocusOn(head);
+				return;
+			}
+		}
+
+		private void OnCameraFollowCleared()
+		{
+			followedClientId = null;
+			clientList?.SetSelectionWithoutNotify(Array.Empty<int>());
 		}
 
 		private void RefreshClientList()
 		{
 			clients.Clear();
-			int playerCount = 0;
 
 			if (OperatorHost.IsHosting)
 			{
 				foreach (OperatorHost.ConnectedClient client in OperatorHost.GetConnectedClients())
 				{
+					if (client.isThisServer)
+						continue;
+
 					clients.Add(client);
-					if (!client.isThisServer)
-						playerCount++;
 				}
 			}
 
 			clientList.RefreshItems();
+			SyncFollowedClientSelection();
 			clientCountLabel.text = !OperatorHost.IsHosting
 				? MenuCopy.Get("OperatorMenu", "session.stopped")
-				: MenuCopy.Format("OperatorMenu", "client.count", playerCount);
+				: MenuCopy.Format("OperatorMenu", "client.count", clients.Count);
+		}
+
+		private void SyncFollowedClientSelection()
+		{
+			if (!followedClientId.HasValue)
+				return;
+
+			int index = clients.FindIndex(client => client.clientId == followedClientId.Value);
+			if (index < 0)
+			{
+				followedClientId = null;
+				viewportCameraDriver?.ClearFollow();
+				clientList.SetSelectionWithoutNotify(Array.Empty<int>());
+				return;
+			}
+
+			if (clientList.selectedIndex != index)
+				clientList.SetSelectionWithoutNotify(new[] { index });
 		}
 
 		private static void BindClientCell(

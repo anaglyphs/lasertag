@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.UI;
@@ -17,10 +18,21 @@ namespace Anaglyph.LaserTag.Operator.Freecam
 		public float zoomStep = 0.1f;
 		public float moveSpeed = 1;
 
+		public float minFollowDistance = 0.5f;
+		public float maxInitialFollowDistance = 3.5f;
+		public float followLerpSpeed = 8f;
+
 		private Pose initialPose;
 
 		private Vector3 focusPoint;
-		private float focusZDist;
+		private float FocusDepth => Mathf.Max(
+			minFollowDistance,
+			Vector3.Dot(focusPoint - transform.position, transform.forward));
+
+		private Transform followTarget;
+		private Vector3 followOffset;
+		private bool hasReachedFollowTarget;
+		private bool wasFollowingTarget;
 
 		[SerializeField] private InputActionAsset inputActions;
 		private InputActionMap actionMap;
@@ -31,6 +43,37 @@ namespace Anaglyph.LaserTag.Operator.Freecam
 		private InputSystemUIInputModule inputModule;
 
 		public bool IsMovingCamera { get; private set; }
+		public Vector3 FocusPoint => focusPoint;
+		public Transform FollowTarget => followTarget;
+		public event Action FollowCleared = delegate { };
+
+		public void FocusOn(Transform target)
+		{
+			if (target == null)
+			{
+				ClearFollow();
+				return;
+			}
+
+			followTarget = target;
+			wasFollowingTarget = true;
+			float distance = Mathf.Clamp(
+				Vector3.Distance(transform.position, target.position),
+				minFollowDistance,
+				maxInitialFollowDistance);
+			followOffset = -transform.forward * distance;
+			hasReachedFollowTarget = false;
+		}
+
+		public void ClearFollow()
+		{
+			bool hadFollow = wasFollowingTarget || followTarget != null;
+			followTarget = null;
+			hasReachedFollowTarget = false;
+			wasFollowingTarget = false;
+			if (hadFollow)
+				FollowCleared.Invoke();
+		}
 
 		private void OnEnable()
 		{
@@ -52,13 +95,15 @@ namespace Anaglyph.LaserTag.Operator.Freecam
 
 			initialPose = new(transform.position, transform.rotation);
 			focusPoint = transform.position + transform.forward * 2;
-			focusZDist = 2;
 
 			inputModule = FindFirstObjectByType<InputSystemUIInputModule>();
 		}
 
 		private bool CheckPointerIsOverUI()
 		{
+			if (inputModule == null)
+				return false;
+
 			UnityEngine.EventSystems.RaycastResult lastInputModuleRaycast = inputModule.GetLastRaycastResult(0);
 			return lastInputModuleRaycast.module && lastInputModuleRaycast.module.GetType() == typeof(GraphicRaycaster);
 		}
@@ -66,49 +111,91 @@ namespace Anaglyph.LaserTag.Operator.Freecam
 		private Vector3 prevMousePos;
 		private void Update()
 		{
-			if (CheckPointerIsOverUI()) return;
+			if (wasFollowingTarget && followTarget == null)
+				ClearFollow();
+
+			HandlePointerInput();
+			UpdateFollow();
+
+			if (transform.position.magnitude > maxSafeDistanceFromOrigin)
+			{
+				ClearFollow();
+				transform.SetPositionAndRotation(initialPose.position, initialPose.rotation);
+				focusPoint = transform.position + transform.forward * 2;
+			}
+		}
+
+		private void HandlePointerInput()
+		{
+			if (CheckPointerIsOverUI() || Mouse.current == null)
+			{
+				IsMovingCamera = false;
+				return;
+			}
 
 			Vector3 mousePos = Mouse.current.position.ReadValue();
 
 			if (!camera.pixelRect.Contains(mousePos))
+			{
+				IsMovingCamera = false;
+				prevMousePos = mousePos;
 				return;
+			}
 
-            Ray mouseRay = camera.ScreenPointToRay(mousePos);
+			Ray mouseRay = camera.ScreenPointToRay(mousePos);
 
 			IsMovingCamera = pan.IsPressed() || orbit.IsPressed() || zoom.IsPressed();
 
-			if (pan.WasPressedThisFrame() || orbit.WasPressedThisFrame() || zoom.WasPerformedThisFrame())
+			if (pan.IsPressed() && followTarget != null)
+				ClearFollow();
+
+			bool following = followTarget != null;
+
+			if (!following && (pan.WasPressedThisFrame() || orbit.WasPressedThisFrame() || zoom.WasPerformedThisFrame()))
 			{
 				Ray ray = mouseRay;
 
 				//if (Physics.Raycast(ray, out RaycastHit hit, MaxFocusDistance))
 				//if (Physics.SphereCast(ray, sphereCastSize, out RaycastHit hit) && hit.distance > sphereCastSize)
 				//	focusPoint = hit.point;
-				if(Physics.Raycast(ray, out RaycastHit hit))
+				if (Physics.Raycast(ray, out RaycastHit hit))
 					focusPoint = hit.point;
 				else
-					focusPoint = transform.position + transform.forward * focusZDist;
-
-				focusZDist = camera.WorldToScreenPoint(focusPoint).z;
+					focusPoint = transform.position + transform.forward * FocusDepth;
 			}
 
 			if (orbit.IsPressed())
 			{
 				Vector2 dir = orbit.ReadValue<Vector2>() * orbitSpeed;
 
-				Vector3 orbitPoint = focusPoint;
+				if (following)
+				{
+					Quaternion yaw = Quaternion.AngleAxis(dir.x, Vector3.up);
+					followOffset = yaw * followOffset;
+					transform.rotation = yaw * transform.rotation;
 
-				transform.RotateAround(orbitPoint, Vector3.up, dir.x);
-				transform.RotateAround(orbitPoint, transform.right, -dir.y);
+					Quaternion pitch = Quaternion.AngleAxis(-dir.y, transform.right);
+					followOffset = pitch * followOffset;
+					transform.rotation = pitch * transform.rotation;
+				}
+				else
+				{
+					Vector3 orbitPoint = focusPoint;
+
+					transform.RotateAround(orbitPoint, Vector3.up, dir.x);
+					transform.RotateAround(orbitPoint, transform.right, -dir.y);
+				}
 			}
-			
+
 			if (pan.IsPressed())
 			{
-				Vector3 prevWorldPoint = camera.ScreenToWorldPoint(new Vector3(prevMousePos.x, prevMousePos.y, focusZDist));
-				Vector3 newWorldPoint = camera.ScreenToWorldPoint(new Vector3(mousePos.x, mousePos.y, focusZDist));
+				float panDepth = FocusDepth;
+				Vector3 prevWorldPoint = camera.ScreenToWorldPoint(new Vector3(prevMousePos.x, prevMousePos.y, panDepth));
+				Vector3 newWorldPoint = camera.ScreenToWorldPoint(new Vector3(mousePos.x, mousePos.y, panDepth));
 				Vector3 disp = newWorldPoint - prevWorldPoint;
 
 				camera.transform.position -= disp;
+				focusPoint -= disp;
 			}
 
 			prevMousePos = mousePos;
@@ -121,12 +208,45 @@ namespace Anaglyph.LaserTag.Operator.Freecam
 				scroll /= 120f;
 #endif
 
-				Vector3 zoom = mouseRay.direction * scroll * zoomStep * Vector3.Distance(focusPoint, transform.position);
-				camera.transform.Translate(zoom, Space.World);
+				if (following)
+				{
+					float currentDistance = followOffset.magnitude;
+					float targetDistance = Mathf.Clamp(
+						currentDistance * (1f - scroll * zoomStep),
+						minFollowDistance,
+						MaxFocusDistance);
+					followOffset = followOffset.normalized * targetDistance;
+				}
+				else
+				{
+					Vector3 zoomDelta = mouseRay.direction * scroll * zoomStep * Vector3.Distance(focusPoint, transform.position);
+					camera.transform.Translate(zoomDelta, Space.World);
+				}
 			}
+		}
 
-			if (transform.position.magnitude > maxSafeDistanceFromOrigin)
-				transform.SetPositionAndRotation(initialPose.position, initialPose.rotation);
+		private void UpdateFollow()
+		{
+			if (followTarget == null)
+				return;
+
+			focusPoint = followTarget.position;
+			Vector3 desiredPosition = focusPoint + followOffset;
+
+			if (!hasReachedFollowTarget)
+			{
+				float t = 1f - Mathf.Exp(-followLerpSpeed * Time.unscaledDeltaTime);
+				transform.position = Vector3.Lerp(transform.position, desiredPosition, t);
+				if (Vector3.SqrMagnitude(transform.position - desiredPosition) <= 0.0004f)
+				{
+					transform.position = desiredPosition;
+					hasReachedFollowTarget = true;
+				}
+			}
+			else
+			{
+				transform.position = desiredPosition;
+			}
 		}
 	}
 }

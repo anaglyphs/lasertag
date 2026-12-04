@@ -138,6 +138,8 @@ namespace Anaglyph.LaserTag
 			policySync.Synced += OnPolicySynced;
 			policySync.Register();
 			SyncBus.Activated += OnSyncBusActivated;
+			if (SyncBus.Active)
+				OnSyncBusActivated();
 		}
 
 		private void OnDestroy()
@@ -195,11 +197,17 @@ namespace Anaglyph.LaserTag
 				return false;
 			}
 
+			if (string.IsNullOrEmpty(newPassword) &&
+			    requirePassword == requireMenuPassword &&
+			    pinToHost == pinHeadsetsToHost)
+				return true;
+
 			requireMenuPassword = requirePassword;
-			menuPasswordHash = requirePassword ? hash : "";
+			menuPasswordHash = hash;
 			pinHeadsetsToHost = pinToHost;
-			// Every explicit Apply is a new provisioning request, even if its settings
-			// are identical. Passive snapshots and host restarts keep this revision.
+			// Every settings change is a new provisioning request, so previously
+			// unprovisioned headsets pick up the updated policy. Passive snapshots
+			// and host restarts keep this revision.
 			provisioningRevision = Guid.NewGuid();
 
 			PlayerPrefs.SetInt(OperatorPasswordRequiredPref, requirePassword ? 1 : 0);
@@ -305,7 +313,7 @@ namespace Anaglyph.LaserTag
 					? (byte)1
 					: (byte)0
 			};
-			policy.menuPasswordHash.CopyFromTruncated(menuPasswordHash);
+			policy.menuPasswordHash.CopyFromTruncated(requireMenuPassword ? menuPasswordHash : "");
 			policy.hostAddress.CopyFromTruncated(hostAddress);
 			policySync.Value = policy;
 		}

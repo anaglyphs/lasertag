@@ -346,6 +346,22 @@ MonoBehaviour:
     m_Key: update.title
     m_Metadata:
       m_Items: []
+  - m_Id: 27140488199921665
+    m_Key: host-settings-button.text
+    m_Metadata:
+      m_Items: []
+  - m_Id: 27140488199921666
+    m_Key: host-settings-page.title
+    m_Metadata:
+      m_Items: []
+  - m_Id: 27140488199921667
+    m_Key: show-qr-button.text
+    m_Metadata:
+      m_Items: []
+  - m_Id: 27140488199921668
+    m_Key: qr-popup.hint
+    m_Metadata:
+      m_Items: []
   m_Metadata:
     m_Items: []
   m_KeyGenerator:

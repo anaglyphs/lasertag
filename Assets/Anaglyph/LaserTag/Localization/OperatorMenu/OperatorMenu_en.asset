@@ -302,6 +302,22 @@ MonoBehaviour:
     m_Localized: Update available
     m_Metadata:
       m_Items: []
+  - m_Id: 27140488199921665
+    m_Localized: Host settings
+    m_Metadata:
+      m_Items: []
+  - m_Id: 27140488199921666
+    m_Localized: Host settings
+    m_Metadata:
+      m_Items: []
+  - m_Id: 27140488199921667
+    m_Localized: Show QR code
+    m_Metadata:
+      m_Items: []
+  - m_Id: 27140488199921668
+    m_Localized: Click or press any key to close
+    m_Metadata:
+      m_Items: []
   references:
     version: 2
     RefIds:

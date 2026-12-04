@@ -39,7 +39,6 @@
     "com.unity.xr.management": "4.7.0",
     "com.unity.xr.meta-openxr": "2.7.0",
     "com.unity.xr.openxr": "1.18.0",
-    "com.veriorpies.parrelsync": "https://github.com/VeriorPies/ParrelSync.git?path=/ParrelSync",
     "com.unity.modules.adaptiveperformance": "1.0.0",
     "com.unity.modules.ai": "1.0.0",
     "com.unity.modules.androidjni": "1.0.0",

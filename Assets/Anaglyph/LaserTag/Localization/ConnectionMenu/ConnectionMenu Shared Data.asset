@@ -303,6 +303,10 @@ MonoBehaviour:
     m_Key: discovery.unjoinable.refused
     m_Metadata:
       m_Items: []
+  - m_Id: 26032498545778697
+    m_Key: ConnectionManualConnectPage.connect-operator-button.text
+    m_Metadata:
+      m_Items: []
   m_Metadata:
     m_Items: []
   m_KeyGenerator:
