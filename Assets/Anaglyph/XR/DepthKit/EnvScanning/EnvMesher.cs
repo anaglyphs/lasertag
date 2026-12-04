@@ -55,6 +55,26 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		private ChunkOcclusionCuller occlusionCuller;
 		public ChunkOcclusionCuller OcclusionCuller => occlusionCuller;
 
+		/// <summary>
+		/// Whether chunks hidden behind scanned surfaces are skipped per camera. Turn it off
+		/// for a view that sees through those surfaces, or the chunks behind them vanish.
+		/// </summary>
+		public bool OcclusionCulling
+		{
+			get => occlusionCulling;
+			set
+			{
+				occlusionCulling = value;
+				if (value && isActiveAndEnabled && didStart)
+					occlusionCuller ??= new ChunkOcclusionCuller(this, envMeshLayerMask, occlusionFrustumMargin);
+				else if (!value)
+				{
+					occlusionCuller?.Dispose();
+					occlusionCuller = null;
+				}
+			}
+		}
+
 		/// <summary>The empty space each meshed chunk opens onto its neighbours, for the culler and path queries.</summary>
 		public ChunkPortalStore Portals { get; private set; }
 

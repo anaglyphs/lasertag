@@ -230,6 +230,7 @@ namespace Anaglyph.LaserTag.Operator
 			if (styledEnvMesher != null)
 			{
 				styledEnvMesher.SetChunkMaterial(null);
+				styledEnvMesher.OcclusionCulling = true;
 				styledEnvMesher = null;
 			}
 			if (envScanMaterialInstance != null)
@@ -261,6 +262,8 @@ namespace Anaglyph.LaserTag.Operator
 			if (mesher != null && mesher != styledEnvMesher)
 			{
 				mesher.SetChunkMaterial(envScanMaterialInstance);
+				// the material cuts away surfaces in front of the focus point, showing what culling would hide
+				mesher.OcclusionCulling = false;
 				styledEnvMesher = mesher;
 			}
 
