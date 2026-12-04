@@ -69,8 +69,10 @@ namespace Anaglyph.LaserTag.Operator
 		private Toggle requireMenuPasswordToggle;
 		private TextField menuPasswordField;
 		private Toggle pinHeadsetsToHostToggle;
-		private Label pinHostAddressLabel;
+		private VisualElement menuPasswordGroup;
 		private Label headsetConfigurationStatus;
+		private Button saveHostSettingsButton;
+		private const string SavedPasswordMask = "********";
 
 		private readonly UIEventBindings bindings = new();
 		private CancellationTokenSource refreshCancellation;
@@ -138,18 +140,21 @@ namespace Anaglyph.LaserTag.Operator
 			hostSettingsPage = networkNav.GetPage("host-settings-page");
 			requireMenuPasswordToggle =
 				Require<Toggle>(hostSettingsPage, "require-menu-password-toggle");
+			menuPasswordGroup = Require<VisualElement>(hostSettingsPage, "menu-password-group");
 			menuPasswordField = Require<TextField>(hostSettingsPage, "menu-password-field");
 			menuPasswordField.isPasswordField = true;
-			menuPasswordField.isDelayed = true;
+			menuPasswordField.textEdition.hidePlaceholderOnFocus = true;
 			pinHeadsetsToHostToggle =
 				Require<Toggle>(hostSettingsPage, "pin-headsets-to-host-toggle");
-			pinHostAddressLabel = Require<Label>(hostSettingsPage, "pin-host-address");
 			headsetConfigurationStatus =
 				Require<Label>(hostSettingsPage, "headset-configuration-status");
-			bindings.Value(requireMenuPasswordToggle, _ => ApplyHeadsetConfiguration());
-			bindings.Value(pinHeadsetsToHostToggle, _ => ApplyHeadsetConfiguration());
-			bindings.Value(menuPasswordField, OnMenuPasswordChanged);
-			hostSettingsPage.NavigatingAway += CommitPendingPassword;
+			saveHostSettingsButton =
+				Require<Button>(hostSettingsPage, "save-host-settings-button");
+			bindings.Value(requireMenuPasswordToggle, _ => OnHostSettingsEdited());
+			bindings.Value(pinHeadsetsToHostToggle, _ => OnHostSettingsEdited());
+			bindings.Value(menuPasswordField, _ => OnHostSettingsEdited());
+			bindings.Click(saveHostSettingsButton, SaveHostSettings);
+			hostSettingsPage.NavigatingAway += RefreshHeadsetConfigurationControls;
 			RefreshHeadsetConfigurationControls();
 
 			matchSettings = new MatchSettingsBinder(matchNav);
@@ -212,8 +217,7 @@ namespace Anaglyph.LaserTag.Operator
 			MatchReferee.StateChanged -= OnMatchStateChanged;
 			if (hostSettingsPage != null)
 			{
-				CommitPendingPassword();
-				hostSettingsPage.NavigatingAway -= CommitPendingPassword;
+				hostSettingsPage.NavigatingAway -= RefreshHeadsetConfigurationControls;
 				hostSettingsPage = null;
 			}
 			HeadsetConfiguration.Changed -= RefreshHeadsetConfigurationControls;
@@ -331,49 +335,54 @@ namespace Anaglyph.LaserTag.Operator
 			Debug.LogError($"[{nameof(OperatorMenu)}] {error.GetLocalizedString()}");
 		}
 
-		private void OnMenuPasswordChanged(ChangeEvent<string> evt)
+		private void OnHostSettingsEdited()
 		{
-			if (string.IsNullOrEmpty(evt.newValue))
-				return;
-
-			ApplyHeadsetConfiguration();
+			configurationMessage = null;
+			RefreshConfigurationMessage();
+			headsetConfigurationStatus.RemoveFromClassList("warning");
+			RefreshHostSettingsForm();
 		}
 
-		private void CommitPendingPassword()
+		private void RefreshHostSettingsForm()
 		{
-			if (menuPasswordField == null || string.IsNullOrEmpty(menuPasswordField.value))
-				return;
-
-			ApplyHeadsetConfiguration();
+			HeadsetConfiguration.OperatorSettings settings =
+				headsetConfiguration.GetOperatorSettings();
+			SetDisplayed(menuPasswordGroup, requireMenuPasswordToggle.value);
+			menuPasswordField.textEdition.placeholder =
+				settings.hasMenuPassword ? SavedPasswordMask : "";
+			saveHostSettingsButton.SetEnabled(
+				requireMenuPasswordToggle.value != settings.requireMenuPassword ||
+				pinHeadsetsToHostToggle.value != settings.pinHeadsetsToHost ||
+				NewMenuPassword.Length > 0);
 		}
 
-		private void ApplyHeadsetConfiguration()
+		private string NewMenuPassword =>
+			requireMenuPasswordToggle.value ? menuPasswordField.value ?? "" : "";
+
+		private void SaveHostSettings()
 		{
 			if (headsetConfiguration.TrySetOperatorSettings(
 					requireMenuPasswordToggle.value,
-					menuPasswordField.value,
+					NewMenuPassword,
 					pinHeadsetsToHostToggle.value,
 					out LocalizedString error))
 			{
-				menuPasswordField.SetValueWithoutNotify("");
 				configurationMessage = MenuCopy.String("OperatorMenu", OperatorHost.IsHosting ? "configuration.sent" : "configuration.saved");
 				RefreshConfigurationMessage();
 				headsetConfigurationStatus.RemoveFromClassList("warning");
 				return;
 			}
 
-			HeadsetConfiguration.OperatorSettings settings =
-				headsetConfiguration.GetOperatorSettings();
-			requireMenuPasswordToggle.SetValueWithoutNotify(settings.requireMenuPassword);
-			pinHeadsetsToHostToggle.SetValueWithoutNotify(settings.pinHeadsetsToHost);
 			configurationMessage = error;
 			RefreshConfigurationMessage();
 			headsetConfigurationStatus.AddToClassList("warning");
 
-			if (!settings.hasMenuPassword && string.IsNullOrEmpty(menuPasswordField.value))
+			if (!headsetConfiguration.GetOperatorSettings().hasMenuPassword &&
+			    NewMenuPassword.Length == 0)
 				menuPasswordField.Focus();
 		}
 
+		/// <summary>Shows the saved settings, discarding unsaved edits.</summary>
 		private void RefreshHeadsetConfigurationControls()
 		{
 			if (headsetConfiguration == null || requireMenuPasswordToggle == null)
@@ -383,12 +392,11 @@ namespace Anaglyph.LaserTag.Operator
 				headsetConfiguration.GetOperatorSettings();
 			requireMenuPasswordToggle.SetValueWithoutNotify(settings.requireMenuPassword);
 			pinHeadsetsToHostToggle.SetValueWithoutNotify(settings.pinHeadsetsToHost);
-			pinHostAddressLabel.text = string.IsNullOrEmpty(settings.hostAddress)
-				? MenuCopy.Get("OperatorMenu", "address.unavailable")
-				: MenuCopy.Format("OperatorMenu", "address.pinned", settings.hostAddress);
+			menuPasswordField.SetValueWithoutNotify("");
 			configurationMessage = null;
 			RefreshConfigurationMessage();
 			headsetConfigurationStatus.RemoveFromClassList("warning");
+			RefreshHostSettingsForm();
 		}
 
 		private void OnNetcodeStateChanged(NetcodeState state)
@@ -538,9 +546,7 @@ namespace Anaglyph.LaserTag.Operator
 
 		private void RefreshConfigurationMessage()
 		{
-			headsetConfigurationStatus.text = configurationMessage?.GetLocalizedString() ??
-				MenuCopy.Get("OperatorMenu", headsetConfiguration.GetOperatorSettings().hasMenuPassword
-					? "configuration.password-set" : "configuration.no-password");
+			headsetConfigurationStatus.text = configurationMessage?.GetLocalizedString() ?? "";
 		}
 
 		private void RefreshLocalizedCopy()
@@ -558,12 +564,12 @@ namespace Anaglyph.LaserTag.Operator
 		{
 			// The IP is what an operator reads out to the room, so it is shown whether or
 			// not the session is up.
-			if (pinHostAddressLabel != null)
+			if (pinHeadsetsToHostToggle != null)
 			{
 				string address = OperatorHost.LocalAddress;
-				pinHostAddressLabel.text = string.IsNullOrEmpty(address)
-					? MenuCopy.Get("OperatorMenu", "address.unavailable")
-					: MenuCopy.Format("OperatorMenu", "address.pinned", address);
+				pinHeadsetsToHostToggle.text = string.IsNullOrEmpty(address)
+					? MenuCopy.Get("OperatorMenu", "pin-headsets-to-host-toggle.label")
+					: MenuCopy.Format("OperatorMenu", "pin-headsets-to-host-toggle.with-address", address);
 			}
 
 			sessionAddressLabel.text = hostError?.GetLocalizedString() ?? OperatorHost.SessionAddress;

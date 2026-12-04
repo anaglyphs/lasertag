@@ -184,7 +184,7 @@ MonoBehaviour:
     m_Metadata:
       m_Items: []
   - m_Id: 233824297
-    m_Localized: Headsets will remember {0}.
+    m_Localized: Always connect to {0}
     m_Metadata:
       m_Items:
       - rid: 533178725424169070
@@ -316,6 +316,10 @@ MonoBehaviour:
       m_Items: []
   - m_Id: 27140488199921668
     m_Localized: Click or press any key to close
+    m_Metadata:
+      m_Items: []
+  - m_Id: 27140488199921669
+    m_Localized: Save and apply
     m_Metadata:
       m_Items: []
   references:

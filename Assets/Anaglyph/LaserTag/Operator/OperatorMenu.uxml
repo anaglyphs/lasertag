@@ -50,29 +50,31 @@
                         </Anaglyph.Menu.NavHeader>
                         <ui:VisualElement class="panel-content">
                             <ui:ScrollView mode="Vertical" horizontal-scroller-visibility="Hidden">
-                                <ui:Label class="body-copy">
-                                    <Bindings>
-                                        <UnityEngine.Localization.LocalizedString property="text" table="OperatorMenu" entry="static-16.text"/>
-                                    </Bindings>
-                                </ui:Label>
-                                <ui:TextField name="menu-password-field" keyboard-type="Default" class="stacked-field">
-                                    <Bindings>
-                                        <UnityEngine.Localization.LocalizedString property="label" table="OperatorMenu" entry="menu-password-field.label"/>
-                                    </Bindings>
-                                </ui:TextField>
                                 <ui:Toggle name="require-menu-password-toggle">
                                     <Bindings>
-                                        <UnityEngine.Localization.LocalizedString property="label" table="OperatorMenu" entry="require-menu-password-toggle.label"/>
+                                        <UnityEngine.Localization.LocalizedString property="text" table="OperatorMenu" entry="require-menu-password-toggle.label"/>
                                     </Bindings>
                                 </ui:Toggle>
+                                <ui:VisualElement name="menu-password-group">
+                                    <ui:Label class="body-copy">
+                                        <Bindings>
+                                            <UnityEngine.Localization.LocalizedString property="text" table="OperatorMenu" entry="static-16.text"/>
+                                        </Bindings>
+                                    </ui:Label>
+                                    <ui:TextField name="menu-password-field" keyboard-type="Default" class="stacked-field">
+                                        <Bindings>
+                                            <UnityEngine.Localization.LocalizedString property="label" table="OperatorMenu" entry="menu-password-field.label"/>
+                                        </Bindings>
+                                    </ui:TextField>
+                                </ui:VisualElement>
                                 <ui:VisualElement style="flex-grow: 0; height: 20px; flex-shrink: 1;"/>
-                                <ui:Toggle name="pin-headsets-to-host-toggle">
-                                    <Bindings>
-                                        <UnityEngine.Localization.LocalizedString property="label" table="OperatorMenu" entry="pin-headsets-to-host-toggle.label"/>
-                                    </Bindings>
-                                </ui:Toggle>
-                                <ui:Label name="pin-host-address" class="body-copy"/>
+                                <ui:Toggle name="pin-headsets-to-host-toggle"/>
                                 <ui:Label name="headset-configuration-status" class="body-copy"/>
+                                <ui:Button name="save-host-settings-button">
+                                    <Bindings>
+                                        <UnityEngine.Localization.LocalizedString property="text" table="OperatorMenu" entry="save-host-settings-button.text"/>
+                                    </Bindings>
+                                </ui:Button>
                             </ui:ScrollView>
                         </ui:VisualElement>
                     </Anaglyph.Menu.NavPage>

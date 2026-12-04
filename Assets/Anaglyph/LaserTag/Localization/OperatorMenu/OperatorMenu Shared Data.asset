@@ -221,7 +221,7 @@ MonoBehaviour:
       m_Items:
       - rid: 533178725424169154
   - m_Id: 233824297
-    m_Key: address.pinned
+    m_Key: pin-headsets-to-host-toggle.with-address
     m_Metadata:
       m_Items:
       - rid: 533178725424169155
@@ -360,6 +360,10 @@ MonoBehaviour:
       m_Items: []
   - m_Id: 27140488199921668
     m_Key: qr-popup.hint
+    m_Metadata:
+      m_Items: []
+  - m_Id: 27140488199921669
+    m_Key: save-host-settings-button.text
     m_Metadata:
       m_Items: []
   m_Metadata:
