@@ -1878,8 +1878,8 @@ MonoBehaviour:
   targetOpenXRApiVersion: 
   required: 1
   customRuntimeLoaderName: 
-  ValidateOpenScene: 1
-  IgnoreOpenXRVersion: 0
+  ValidateOpenScene: 0
+  IgnoreOpenXRVersion: 1
 --- !u!114 &1203289977450712560
 MonoBehaviour:
   m_ObjectHideFlags: 0
