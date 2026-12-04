@@ -8,7 +8,7 @@ Lasertag is a mixed reality colocated multiplayer FPS for Meta Quest 3 and other
 
 ## AI Disclosure
 
-I've used AI extensively in this project since early June 2026. I hate that AI is replacing humans in knowledge and creative work, but I have a tech job where I sit in front of a computer all day, and I don't to do much more of that in my free time. That's my poor & selfish excuse, and I'd rather this game exist via AI than not exist at all. This is a big reason why the project is open source.
+I've used AI extensively in this project since early June 2026. I hate that AI is replacing humans in knowledge and creative work, but I have a tech job where I sit in front of a computer all day, and I don't want to do much more of that in my free time. That's my poor & selfish excuse, and I'd rather this game exist via AI than not exist at all. This is a big reason why the project is open source.
 
 ## Code
 
