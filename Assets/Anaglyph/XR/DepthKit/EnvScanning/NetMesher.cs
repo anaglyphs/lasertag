@@ -142,7 +142,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 
 					posCoord /= numCrossings;
 					float3 pos = CoordToPos(posCoord);
-					float3 norm = math.normalize(dir);
+					float3 norm = math.normalizesafe(dir, new float3(0f, 1f, 0f));
 
 					Vertex vert = new(pos, norm);
 

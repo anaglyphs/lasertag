@@ -243,6 +243,7 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 
 		private Awaitable DelayedDespawn()
 		{
+			despawnCancelSrc?.Dispose();
 			despawnCancelSrc = new CancellationTokenSource();
 			return NetworkObject.DespawnAfterSeconds(despawnDelay, despawnCancelSrc.Token);
 		}

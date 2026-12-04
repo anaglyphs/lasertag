@@ -23,7 +23,13 @@ namespace Anaglyph.LaserTag
 			bool host = intent.Call<bool>("getBooleanExtra", "bluetoothTestHost", false);
 			bool bluetoothOnly = intent.Call<bool>("getBooleanExtra", "bluetoothTestOnly", false);
 			bool hostDirect = intent.Call<bool>("getBooleanExtra", "directTestHost", false);
-			Debug.Log($"[BluetoothTest] host {host}, bluetooth only {bluetoothOnly}");
+			bool lagProbe = intent.Call<bool>("getBooleanExtra", "bluetoothLagProbe", false);
+			if (!host && !bluetoothOnly && !hostDirect && !lagProbe)
+			{
+				Destroy(gameObject);
+				yield break;
+			}
+			Debug.Log($"[BluetoothTest] host {host}, bluetooth only {bluetoothOnly}, lagProbe {lagProbe}");
 
 			if (bluetoothOnly)
 				foreach (MulticastSessionDiscovery multicast in FindObjectsByType<MulticastSessionDiscovery>(FindObjectsSortMode.None))

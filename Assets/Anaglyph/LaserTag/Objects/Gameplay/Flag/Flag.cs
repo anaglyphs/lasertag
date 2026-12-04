@@ -152,9 +152,9 @@ namespace Anaglyph.LaserTag.Objects.Gameplay.Flag
 				visual.position = heldPosHeadRelative + heldOffsetGlobal;
 
 				Vector3 headForw = Holder.HeadTransform.forward;
-				Vector3 headForwFlat = new Vector3(headForw.x, 0, headForw.z).normalized;
-
-				visual.rotation = Quaternion.LookRotation(headForwFlat, Vector3.up);
+				Vector3 headForwFlat = new(headForw.x, 0, headForw.z);
+				if (headForwFlat.sqrMagnitude > 1e-6f)
+					visual.rotation = Quaternion.LookRotation(headForwFlat.normalized, Vector3.up);
 			}
 			else
 			{

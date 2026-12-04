@@ -263,7 +263,7 @@ namespace Anaglyph.LaserTag.Maps
 			if (guessed && Role == SpaceRole.Offline)
 			{
 				Show(null, null);
-				Startup(lifetime.Token);
+				Startup(lifetime.Token).RunUntilCancelled();
 			}
 			else ShowBlankSpace();
 		}

@@ -89,6 +89,23 @@ namespace Anaglyph.XR
 		private static Color edgeTint = Color.clear;
 		private static bool styleIsOnAllLayers;
 
+		[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+		private static void ResetStatics()
+		{
+			lock (sync)
+			{
+				opacity = 1f;
+				brightness = 1f;
+				passthroughTint = Color.white;
+				passthroughTintAmount = 0f;
+				edgeTint = Color.clear;
+				styleIsOnAllLayers = false;
+				PublishStyleToCameraBackgroundShaders();
+				if (layers.Count != 0)
+					ApplyStyleToAllLayers();
+			}
+		}
+
 		/// <summary>True while at least one AR Foundation passthrough layer is available.</summary>
 		public static bool HasPassthroughLayer
 		{

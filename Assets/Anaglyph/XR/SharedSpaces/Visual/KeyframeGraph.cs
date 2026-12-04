@@ -589,8 +589,13 @@ namespace Anaglyph.XR.SharedSpaces
 			if (edges.Length >= settings.maxEdges)
 			{
 				uint at = seed++ * 2654435761u % (uint)edges.Length;
-				while (edges[(int)at].inliers < 0) at = (at + 1) % (uint)edges.Length;
-				edges[(int)at] = e;
+				int scanned = 0;
+				while (edges[(int)at].inliers < 0 && ++scanned < edges.Length) at = (at + 1) % (uint)edges.Length;
+				bool onlyTiesLeft = edges[(int)at].inliers < 0;
+				// with nothing left to replace, a tie still goes in and a view's edge is dropped
+				if (!onlyTiesLeft) edges[(int)at] = e;
+				else if (e.inliers < 0) edges.Add(e);
+				else return true;
 			}
 			else edges.Add(e);
 			edgesSinceSolve++;
@@ -669,7 +674,7 @@ namespace Anaglyph.XR.SharedSpaces
 			{
 				pointA = anchorCorrection.ApplyInverse(point),
 				pointB = toAnchor.ApplyInverse(point),
-				yaw = toAnchor.yaw - anchorCorrection.yaw,
+				yaw = Pose4.WrapAngle(toAnchor.yaw - anchorCorrection.yaw),
 				positionInformation = 1f / (sigmaTranslation * sigmaTranslation),
 				yawInformation = 1f / (sigmaYaw * sigmaYaw),
 				inliers = 1,
@@ -927,10 +932,15 @@ namespace Anaglyph.XR.SharedSpaces
 			if (next >= 0)
 			{
 				float span = knots[next].path - knots[knot].path;
-				if (span > 1e-3f) x = math.lerp(x, state[next], math.saturate((path - knots[knot].path) / span));
+				if (span > 1e-3f)
+				{
+					double4 toNext = state[next] - x;
+					toNext.w = KeyframeGraphSolveJob.WrapAngle(toNext.w);
+					x += toNext * math.saturate((path - knots[knot].path) / span);
+				}
 			}
 
-			return new Pose4((float3)x.xyz, (float)x.w);
+			return new Pose4((float3)x.xyz, Pose4.WrapAngle((float)x.w));
 		}
 
 		/// <summary>Call every frame.</summary>

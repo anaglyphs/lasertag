@@ -1,3 +1,4 @@
+using System;
 using Unity.Collections;
 
 namespace Anaglyph.Recording
@@ -8,7 +9,7 @@ namespace Anaglyph.Recording
 	internal enum AudioTrack { Game = 1, Microphone = 2 }
 
 	/// <summary>A platform's video file writer: H.264/HEVC video and AAC audio tracks into one file, saved to the device's photo library.</summary>
-	internal interface IVideoEncoder
+	internal interface IVideoEncoder : IDisposable
 	{
 		VideoEncoderState State { get; }
 		string Error { get; }

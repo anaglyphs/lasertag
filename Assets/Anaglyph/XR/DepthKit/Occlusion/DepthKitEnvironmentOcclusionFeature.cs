@@ -57,9 +57,13 @@ namespace Anaglyph.XR.DepthKit.Occlusion
 
 		public override void AddRenderPasses(ScriptableRenderer renderer, ref RenderingData renderingData)
 		{
+			CameraType cameraType = renderingData.cameraData.cameraType;
+			if (renderingData.cameraData.renderType != CameraRenderType.Base) return;
+			if (cameraType != CameraType.Game && cameraType != CameraType.SceneView) return;
+
 			renderer.EnqueuePass(depthKitEnvironmentOcclusionPass);
-			// editor Scene view and preview cameras would otherwise leave their occlusion bound for game cameras without this feature
-			if (renderingData.cameraData.cameraType != CameraType.Game)
+			// the editor Scene view would otherwise leave its occlusion bound for game cameras without this feature
+			if (cameraType == CameraType.SceneView)
 				renderer.EnqueuePass(unbindOcclusionPass);
 		}
 
@@ -129,8 +133,8 @@ namespace Anaglyph.XR.DepthKit.Occlusion
 					UniversalCameraData cameraData = frameContext.Get<UniversalCameraData>();
 					RenderTextureDescriptor camDesc = cameraData.cameraTargetDescriptor;
 
-					data.texSize.x = Mathf.FloorToInt(camDesc.width * relativeTexSize);
-					data.texSize.y = Mathf.FloorToInt(camDesc.height * relativeTexSize);
+					data.texSize.x = Mathf.Max(1, Mathf.FloorToInt(camDesc.width * relativeTexSize));
+					data.texSize.y = Mathf.Max(1, Mathf.FloorToInt(camDesc.height * relativeTexSize));
 
 
 					TextureDesc occlusionTexDesc = new()

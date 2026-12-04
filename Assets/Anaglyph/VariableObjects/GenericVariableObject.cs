@@ -24,7 +24,24 @@ namespace Anaglyph.VariableObjects
 		protected virtual void OnEnable()
 		{
 			val = defaultVal;
+#if UNITY_EDITOR
+			UnityEditor.EditorApplication.playModeStateChanged += ResetOnEnteringPlayMode;
+#endif
 		}
+
+#if UNITY_EDITOR
+		// With domain reload off, OnEnable does not run again when the next play session starts.
+		private void ResetOnEnteringPlayMode(UnityEditor.PlayModeStateChange change)
+		{
+			if (change == UnityEditor.PlayModeStateChange.ExitingEditMode)
+				val = defaultVal;
+		}
+
+		private void OnDisable()
+		{
+			UnityEditor.EditorApplication.playModeStateChanged -= ResetOnEnteringPlayMode;
+		}
+#endif
 
 		public void Set(T t)
 		{

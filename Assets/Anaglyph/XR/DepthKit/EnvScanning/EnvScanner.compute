@@ -64,6 +64,7 @@ uint maxNumChunks; // maximum possible number of chunks allowed by data size
 
 AppendStructuredBuffer<int> visibleChunksAppend;
 RWStructuredBuffer<int> visibleChunks; // indexing the TABLE, not DATA
+RWStructuredBuffer<uint> dirtyChunkBits; // one bit per chunkTable entry: voxels changed since CollectDirtyChunks last ran
 int maxNumVisibleChunks;
 
 // distance from the depth eye to the nearest invisible mask surface, per depth texel.
@@ -753,6 +754,11 @@ void integrateVoxel(const int chunkIdx, const uint3 voxDataCoord, const float3 v
 	// per-frame change: what THIS frame did to the volume, which is what decides
 	// whether peers need it. the odometer above only knows change since the last mesh
 	InterlockedAdd(frameChange[0], quantizedChange);
+
+	const uint dirtyWord = (uint)chunkIdx >> 5;
+	const uint dirtyMask = 1u << ((uint)chunkIdx & 31u);
+	if ((dirtyChunkBits[dirtyWord] & dirtyMask) == 0u)
+		InterlockedOr(dirtyChunkBits[dirtyWord], dirtyMask);
 }
 
 #pragma kernel IntegrateSensor
@@ -819,17 +825,36 @@ void Integrate(uint3 threadID : SV_GroupThreadID, uint3 groupID : SV_GroupID)
 	integrateVoxel(chunkIdx, voxDataCoord, voxCenterPos, frameEyePos(), depthPos, depthNorm, max(frameWeight, 1), isMask);
 }
 
-#pragma kernel VisibleChunkChangeSumsReadback
+#pragma kernel CollectDirtyChunks
 
-RWStructuredBuffer<uint> visibleChangeSumsReadback;
+uint dirtyWordsCount;
+RWStructuredBuffer<uint> dirtyChunksCount;
+// sized maxNumChunks: only chunks holding data are ever dirty
+RWStructuredBuffer<int> dirtyChunksReadback;
+RWStructuredBuffer<uint> dirtyChangeSumsReadback;
 
+// thread per word of dirtyChunkBits
 [numthreads(64, 1, 1)]
-void VisibleChunkChangeSumsReadback(uint3 threadID : SV_DispatchThreadID)
+void CollectDirtyChunks(uint3 threadID : SV_DispatchThreadID)
 {
-	if (threadID.x >= (uint)maxNumVisibleChunks) return;
+	const uint wordIdx = threadID.x;
+	if (wordIdx >= dirtyWordsCount) return;
+	if (dirtyChunkBits[wordIdx] == 0u) return;
 
-	const int chunkIdx = visibleChunks[threadID.x];
-	visibleChangeSumsReadback[threadID.x] = chunkChangeSums[chunkIdx];
+	uint bits;
+	InterlockedExchange(dirtyChunkBits[wordIdx], 0u, bits);
+	while (bits != 0u)
+	{
+		const int chunkIdx = (int)((wordIdx << 5) | firstbitlow(bits));
+		bits &= bits - 1u;
+
+		uint slot;
+		InterlockedAdd(dirtyChunksCount[0], 1u, slot);
+		if (slot >= maxNumChunks) return;
+
+		dirtyChunksReadback[slot] = chunkIdx;
+		dirtyChangeSumsReadback[slot] = chunkChangeSums[chunkIdx];
+	}
 }
 
 

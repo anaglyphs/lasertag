@@ -1,7 +1,4 @@
 using System;
-using System.Collections.Generic;
-using System.Threading;
-using System.Threading.Tasks;
 using Anaglyph.LaserTag.Matches;
 using Anaglyph.LaserTag.Player;
 using Anaglyph.LaserTag.Player.Teams;
@@ -40,9 +37,8 @@ namespace Anaglyph.LaserTag.Objects.Gameplay.Control_Point
 
 		[SerializeField] private Image conquerTimeIndicator;
 
-		private readonly HashSet<PlayerAvatar> playersInside = new();
-
-		public static List<ControlPoint> AllControlPoints { get; private set; } = new();
+		private Collider zone;
+		private int scoreLoopRun;
 
 		private void OnValidate()
 		{
@@ -51,7 +47,7 @@ namespace Anaglyph.LaserTag.Objects.Gameplay.Control_Point
 
 		private void Awake()
 		{
-			AllControlPoints.Add(this);
+			zone = GetComponent<Collider>();
 		}
 
 		private void Start()
@@ -64,12 +60,6 @@ namespace Anaglyph.LaserTag.Objects.Gameplay.Control_Point
 		{
 			base.OnDestroy();
 			MatchReferee.StateChanged -= OnMatchStateChanged;
-			AllControlPoints.Remove(this);
-		}
-
-		internal void RemovePlayer(PlayerAvatar player)
-		{
-			playersInside.Remove(player);
 		}
 
 		private void OnTeamChanged(byte team)
@@ -81,24 +71,19 @@ namespace Anaglyph.LaserTag.Objects.Gameplay.Control_Point
 
 		private void OnMatchStateChanged(MatchState state)
 		{
-			if (IsOwner)
-				switch (state)
-				{
-					case MatchState.Playing:
-						ResetPointRpc();
-						_ = ScoreLoop();
-						break;
-				}
+			if (!IsOwner || state != MatchState.Playing) return;
+
+			ResetPoint();
+			ScoreLoop().RunUntilCancelled();
 		}
 
 		public override void OnGainedOwnership()
 		{
 			if (MatchReferee.State == MatchState.Playing)
-				_ = ScoreLoop();
+				ScoreLoop().RunUntilCancelled();
 		}
 
-		[Rpc(SendTo.Owner)]
-		public void CaptureOwnerRpc(byte team)
+		private void CapturePoint(byte team)
 		{
 			if (team == HoldingTeam)
 				return;
@@ -107,55 +92,39 @@ namespace Anaglyph.LaserTag.Objects.Gameplay.Control_Point
 			millisCapturedSync.Value = 0;
 		}
 
-		[Rpc(SendTo.Owner)]
-		public void ResetPointRpc()
+		private void ResetPoint()
 		{
 			teamOwner.teamSync.Value = 0;
 			millisCapturedSync.Value = 0;
 			capturingTeamSync.Value = 0;
 		}
 
-		private async Task ScoreLoop()
+		// Starting a loop ends the one before it: ownership or the round can come back
+		// within the second an earlier loop is still waiting out.
+		private async Awaitable ScoreLoop()
 		{
-			CancellationToken ctkn = destroyCancellationToken;
+			int run = ++scoreLoopRun;
 
-			while (MatchReferee.State == MatchState.Playing)
+			while (true)
 			{
-				if (!IsOwner)
+				await Awaitable.WaitForSecondsAsync(1, destroyCancellationToken);
+				if (run != scoreLoopRun || !IsOwner || MatchReferee.State != MatchState.Playing)
 					return;
-
-				await Awaitable.WaitForSecondsAsync(1, ctkn);
-				ctkn.ThrowIfCancellationRequested();
 
 				if (teamOwner.Team != 0)
 					referee.Score(teamOwner.Team, MatchReferee.Settings.pointsPerSecondHoldingPoint);
 			}
 		}
 
-
-		private void OnTriggerEnter(Collider other)
-		{
-			if (!other.CompareTag(PlayerAvatar.Tag))
-				return;
-
-			PlayerAvatar player = other.GetComponentInParent<PlayerAvatar>();
-			if (player != null)
-				playersInside.Add(player);
-		}
-
-		private void OnTriggerExit(Collider other)
-		{
-			if (!other.CompareTag(PlayerAvatar.Tag))
-				return;
-
-			PlayerAvatar player = other.GetComponentInParent<PlayerAvatar>();
-			if (player != null)
-				playersInside.Remove(player);
-		}
-
+		// Tested against the volume rather than by contact: an avatar has several hitboxes,
+		// and one of them leaving the trigger says nothing about the player.
 		private bool CheckIfPlayerIsInside(PlayerAvatar player)
 		{
-			return player != null && player.CanInteract && playersInside.Contains(player);
+			if (player == null || !player.CanInteract) return false;
+
+			// ClosestPoint returns the point itself when it's inside
+			Vector3 head = player.HeadTransform.position;
+			return zone.ClosestPoint(head) == head;
 		}
 
 		private void Update()
@@ -194,7 +163,7 @@ namespace Anaglyph.LaserTag.Objects.Gameplay.Control_Point
 							millisCapturedSync.Value += Time.deltaTime * 1000;
 
 							if (millisCapturedSync.Value > MillisToTake)
-								CaptureOwnerRpc(CapturingTeam);
+								CapturePoint(CapturingTeam);
 						}
 					}
 					else

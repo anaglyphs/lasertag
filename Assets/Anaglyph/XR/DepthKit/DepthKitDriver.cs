@@ -348,6 +348,7 @@ namespace Anaglyph.XR.DepthKit
 
 		private void OnDestroy()
 		{
+			if (normTex != null) Destroy(normTex);
 			if (convertedDepthTex != null) Destroy(convertedDepthTex);
 			if (depthConversionMat != null) Destroy(depthConversionMat);
 		}

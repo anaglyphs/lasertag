@@ -25,6 +25,14 @@ namespace Anaglyph.XR.Input
 		private static Vector2 pickedAt;
 		private static VisualElement pickedElement;
 
+		[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+		private static void ResetStatics()
+		{
+			pickedFrame = -1;
+			pickedAt = default;
+			pickedElement = null;
+		}
+
 		// asked several times a frame for the same point: the documents are searched once
 		private static VisualElement Picked(Vector2 screenTopLeft)
 		{

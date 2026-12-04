@@ -680,9 +680,9 @@ namespace Anaglyph.LaserTag.Interface
 				transform.position = camPos + Vector3.up * verticalOffset;
 
 				Vector3 f = camTransform.forward;
-				f = new Vector3(f.x, 0, f.z).normalized;
-
-				transform.forward = f;
+				f.y = 0;
+				if (f.sqrMagnitude > 1e-6f)
+					transform.forward = f;
 				hasPose = true;
 			}
 

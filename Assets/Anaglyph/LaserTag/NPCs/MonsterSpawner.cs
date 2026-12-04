@@ -1,5 +1,6 @@
 using System;
 using System.Threading;
+using Anaglyph.Netcode.SyncVariables;
 using Anaglyph.XR;
 using Anaglyph.XR.DepthKit.EnvScanning;
 using Unity.Netcode;
@@ -59,11 +60,16 @@ namespace Anaglyph.LaserTag.NPCs
 
 		private void TrySpawnRandomly()
 		{
+			if (NetworkManager.Singleton == null || !NetworkManager.Singleton.IsConnectedClient || !SyncBus.IsAuthority)
+				return;
+
 			if (!TryGetSpawnOrigin(out Transform origin))
 				return;
 			
 			EnvMesher envMesher = EnvMesher.Instance;
 			EnvScanner envScanner = EnvScanner.Instance;
+			if (envMesher == null || envScanner == null || envMesher.ChunksList.Count == 0)
+				return;
 
 			for (int attempt = 0; attempt < Mathf.Max(1, maxSampleAttempts); attempt++)
 			{

@@ -119,7 +119,9 @@ namespace Anaglyph.XR.SharedSpaces
 				int p = position[k] * 4;
 				double4 step = -new double4(gradient[p], gradient[p + 1], gradient[p + 2], gradient[p + 3]);
 				if (!math.all(math.isfinite(step))) return;
-				state[k] += step;
+				double4 nextState = state[k] + step;
+				nextState.w = WrapAngle(nextState.w);
+				state[k] = nextState;
 				largest = math.max(largest, math.cmax(math.abs(step)));
 			}
 
@@ -225,7 +227,7 @@ namespace Anaglyph.XR.SharedSpaces
 		{
 			double4 stateA = state[a], stateB = state[b];
 			double3 turnedA = Pose4Turn(stateA.w, pointA), turnedB = Pose4Turn(stateB.w, pointB);
-			double4 residual = new(turnedA + stateA.xyz - turnedB - stateB.xyz, stateA.w + yawDifference - stateB.w);
+			double4 residual = new(turnedA + stateA.xyz - turnedB - stateB.xyz, WrapAngle(stateA.w + yawDifference - stateB.w));
 			double4 weighted = math.mul(information, residual);
 			double scale = 1;
 			if (robust > 0)
@@ -314,6 +316,13 @@ namespace Anaglyph.XR.SharedSpaces
 		{
 			math.sincos(angle, out double s, out double c);
 			return new double3(c * v.x + s * v.z, v.y, -s * v.x + c * v.z);
+		}
+
+		internal static double WrapAngle(double angle)
+		{
+			angle = math.fmod(angle + math.PI_DBL, 2 * math.PI_DBL);
+			if (angle < 0) angle += 2 * math.PI_DBL;
+			return angle - math.PI_DBL;
 		}
 	}
 }

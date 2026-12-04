@@ -19,6 +19,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		public ComputeBuffer ChunkTable { get; private set; }
 		public ComputeBuffer ChunkChangeSums { get; private set; }
 		public ComputeBuffer VisibleChunks { get; private set; }
+		public ComputeBuffer DirtyChunkBits { get; private set; }
 		public RenderTexture ChunkData { get; private set; }
 
 		/// <summary>Chunks per axis in the data atlas: powers of two, rounded up from what was asked for.</summary>
@@ -37,6 +38,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			ChunkTable = new ComputeBuffer(chunkTableLength, sizeof(int));
 			ChunkChangeSums = new ComputeBuffer(chunkTableLength, sizeof(uint));
 			VisibleChunks = new ComputeBuffer(maxNumVisibleChunks, sizeof(int), ComputeBufferType.Append);
+			DirtyChunkBits = new ComputeBuffer((chunkTableLength + 31) / 32, sizeof(uint));
 
 			// R -> TSDF value, G -> integration count (as an unsigned byte)
 			ChunkData = new RenderTexture(new RenderTextureDescriptor
@@ -64,11 +66,13 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			ChunkTable?.Release();
 			ChunkChangeSums?.Release();
 			VisibleChunks?.Release();
+			DirtyChunkBits?.Release();
 			if (ChunkData) UnityEngine.Object.Destroy(ChunkData);
 			ReservedChunkCounter = null;
 			ChunkTable = null;
 			ChunkChangeSums = null;
 			VisibleChunks = null;
+			DirtyChunkBits = null;
 			ChunkData = null;
 		}
 	}

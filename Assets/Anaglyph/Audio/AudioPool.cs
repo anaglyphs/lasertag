@@ -26,17 +26,11 @@ namespace Anaglyph.Audio
 		/// <summary>Adds echoes of pooled sounds. Null = none.</summary>
 		public static ISoundReflections Reflections { get; set; }
 
-		private static int numPlaying = 0;
-		private static int numReflectionVoices = 0;
-		private static int poolIndex = 0;
-
 		[RuntimeInitializeOnLoadMethod]
 		private static void Init()
 		{
 			allSources.Clear();
 			allFilters.Clear();
-			numPlaying = 0;
-			numReflectionVoices = 0;
 			for (int i = 0; i < InitSourceCount; i++) InstantiateNewSource();
 		}
 
@@ -55,6 +49,8 @@ namespace Anaglyph.Audio
 		/// <param name="fullVolumeDistance">Distance the sound keeps full volume to; beyond it, volume halves per doubling of distance.</param>
 		public static void Play(AudioClip clip, Vector3 pos, float vol = 1, float fullVolumeDistance = 1)
 		{
+			if (clip == null) return;
+
 			Vector3 heardFrom = pos;
 			float muffle = 0;
 			if (Routing != null && Routing.TryRoute(pos, out Vector3 apparentSource, out float routedMuffle))
@@ -71,7 +67,7 @@ namespace Anaglyph.Audio
 			Reflections.FindReflections(pos, reflections);
 			foreach (SoundReflection reflection in reflections)
 			{
-				if (numReflectionVoices >= MaxReflectionVoices) break;
+				if (ReflectionVoicesInUse() >= MaxReflectionVoices) break;
 				PlayVoice(clip, reflection.apparentSource, vol * reflection.gain, fullVolumeDistance, reflection.muffle,
 					reflection.delaySeconds, true);
 			}
@@ -81,34 +77,23 @@ namespace Anaglyph.Audio
 			float delaySeconds,
 			bool isReflection)
 		{
-			if (numPlaying == allSources.Count)
+			// A source stays taken until its timer below ends, even once it has gone quiet:
+			// handing it out sooner would let that timer cut off the next sound.
+			int slot = allSources.FindIndex(source => !source.gameObject.activeSelf);
+			if (slot < 0)
 			{
-				// all AudioSources are playing
-				// Instantiate a new one
 				InstantiateNewSource();
-				poolIndex = allSources.Count - 1;
-			}
-			else
-			{
-				// find next available AudioSource
-				foreach (AudioSource _ in allSources)
-				{
-					poolIndex = (poolIndex + 1) % allSources.Count;
-					if (!allSources[poolIndex].isPlaying)
-						break;
-				}
+				slot = allSources.Count - 1;
 			}
 
-			AudioSource player = allSources[poolIndex];
-			allFilters[poolIndex].cutoffFrequency =
+			AudioSource player = allSources[slot];
+			allFilters[slot].cutoffFrequency =
 				ClearCutoffHz * Mathf.Pow(MuffledCutoffHz / ClearCutoffHz, Mathf.Clamp01(muffle));
+
+			player.gameObject.SetActive(true);
 
 			try
 			{
-				numPlaying++;
-				if (isReflection) numReflectionVoices++;
-
-				player.gameObject.SetActive(true);
 				player.transform.position = pos;
 				player.priority = isReflection ? ReflectionPriority : DirectPriority;
 				player.clip = clip;
@@ -117,14 +102,23 @@ namespace Anaglyph.Audio
 				player.PlayDelayed(delaySeconds);
 
 				await Awaitable.WaitForSecondsAsync(delaySeconds + clip.length);
-				player.gameObject.SetActive(false);
-
-				numPlaying--;
-				if (isReflection) numReflectionVoices--;
 			}
 			catch (OperationCanceledException)
 			{
 			}
+			finally
+			{
+				if (player != null) player.gameObject.SetActive(false);
+			}
+		}
+
+		private static int ReflectionVoicesInUse()
+		{
+			int inUse = 0;
+			foreach (AudioSource source in allSources)
+				if (source.gameObject.activeSelf && source.priority == ReflectionPriority)
+					inUse++;
+			return inUse;
 		}
 	}
 }

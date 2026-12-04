@@ -1,0 +1,20 @@
+{
+    "name": "Anaglyph.XR.DepthKit.EnvScanning.Editor",
+    "rootNamespace": "",
+    "references": [
+        "EnvScanning",
+        "Anaglyph.XR.DepthKit",
+        "Unity.Mathematics"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

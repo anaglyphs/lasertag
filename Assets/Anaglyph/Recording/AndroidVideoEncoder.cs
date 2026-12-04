@@ -62,6 +62,13 @@ namespace Anaglyph.Recording
 
 		public void Finish() => encoder.Call("finish");
 
+		public void Dispose()
+		{
+			if (samples16.IsCreated)
+				samples16.Dispose();
+			encoder?.Dispose();
+		}
+
 		private static long Micros(double seconds) => (long)(seconds * 1e6);
 	}
 }

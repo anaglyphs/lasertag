@@ -146,14 +146,17 @@ namespace Anaglyph.XR.SharedSpaces
 			requestEvent.Raise(request);
 		}
 
-		private void Forget(uint owner)
+		/// <summary>False for no headset or this one, whose views are never taken back.</summary>
+		private bool Forget(uint owner)
 		{
+			if (owner == 0 || owner == graph.Owner) return false;
 			int views = localizer.Map.RemoveOwner(owner);
 			this.views.RemoveWhere(view => view.owner == owner);
 			idsByOwner.Remove(owner);
 			graph.Forget(owner);
 			localizer.Map.RefreshPlacement();
 			outcome($"MapSync: took back {views} views and the edges of a headset whose alignment was wrong");
+			return true;
 		}
 
 		// ---- what everyone sends ---------------------------------------------------
@@ -370,7 +373,7 @@ namespace Anaglyph.XR.SharedSpaces
 			if (payload.Length == 1 + sizeof(uint) && payload[0] == RequestForget)
 			{
 				uint owner = SyncBytes.Read<uint>(payload, 1);
-				Forget(owner);
+				if (!Forget(owner)) return;
 				byte[] message = new byte[HeaderBytes];
 				SyncBytes.Write(message, 0, Magic);
 				SyncBytes.Write(message, sizeof(uint), epoch);

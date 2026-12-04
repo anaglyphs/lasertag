@@ -15,14 +15,14 @@ namespace Anaglyph.LaserTag
 
 		[SerializeField] private GameObject arFoundationSimulator;
 
+#if UNITY_EDITOR
+		public static bool SimulatedXRInEditor { get; set; } = true;
+#endif
+
 		private void Awake()
 		{
 #if UNITY_EDITOR
-			bool simulateXR = Editor.PlayModeDevice.SimulatesXR;
-			Anaglyph.XR.HandheldAR.SimulatedInEditor = Editor.PlayModeDevice.IsPhone;
-			Anaglyph.XR.CompanionScreen.SimulatedInEditor = Editor.PlayModeDevice.HasCompanionScreen;
-			CameraLessHeadset.SimulatedInEditor = Editor.PlayModeDevice.IsCameraLessHeadset;
-			DepthPermissionController.SimulatedNoDepthInEditor = !Editor.PlayModeDevice.HasDepth;
+			bool simulateXR = SimulatedXRInEditor;
 #else
 			bool simulateXR = false;
 #endif

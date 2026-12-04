@@ -45,7 +45,7 @@ namespace Anaglyph.Netcode
 			ReceivePoseRpc(++sentSequence, localPosition, localRotation);
 		}
 
-		[Rpc(SendTo.NotOwner, Delivery = RpcDelivery.Unreliable)]
+		[Rpc(SendTo.NotOwner, Delivery = RpcDelivery.Unreliable, InvokePermission = RpcInvokePermission.Owner)]
 		private void ReceivePoseRpc(uint sequence, Vector3 localPosition, Quaternion localRotation)
 		{
 			// unreliable packets can arrive out of order

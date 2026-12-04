@@ -252,8 +252,9 @@ namespace Anaglyph.LaserTag.Tests
 		public void StaleControlPointOccupancyCannotCaptureWhileUnaligned()
 		{
 			PlayerAvatar player = Player(1);
+			Set(player, "headTransform", player.transform);
 			var point = Create("Control point").AddComponent<ControlPoint>();
-			((HashSet<PlayerAvatar>)Get(point, "playersInside")).Add(player);
+			Set(point, "zone", point.gameObject.AddComponent<SphereCollider>());
 			var contains = typeof(ControlPoint).GetMethod("CheckIfPlayerIsInside", Private);
 			Assert.That(contains.Invoke(point, new object[] { player }), Is.True);
 			NetworkValue(player.HeadsetStatus, "readinessSync", Ready(false));

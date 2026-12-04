@@ -28,7 +28,14 @@ namespace Anaglyph.Netcode
 		private bool paused;
 		private AndroidMulticastLock multicastLock;
 
-		private void OnApplicationPause(bool isPaused) => paused = isPaused;
+		// Update stops while the app is paused, so the sockets and the multicast lock are let go here
+		private void OnApplicationPause(bool isPaused)
+		{
+			paused = isPaused;
+			if (!isPaused) return;
+			StopListening();
+			StopAnnouncing();
+		}
 
 		private void OnDisable()
 		{

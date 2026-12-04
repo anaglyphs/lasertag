@@ -21,6 +21,14 @@ namespace Anaglyph.XR.PassthroughCamera
 		private const string AndroidCameraPermission = "android.permission.CAMERA";
 
 		private static AndroidJavaObject source;
+		private static IntPtr isActiveMethod;
+		private static IntPtr isRunningMethod;
+		private static IntPtr acquireLatestMethod;
+		private static IntPtr getTimestampNsMethod;
+		private static IntPtr releaseMethod;
+		private static IntPtr stopMethod;
+		private static readonly jvalue[] emptyArgs = Array.Empty<jvalue>();
+		private static readonly jvalue[] oneIntArg = new jvalue[1];
 		private static AndroidJavaObject[] buffers;
 		private static IntPtr[] bufferAddresses;
 		private static Vector2Int size;
@@ -28,7 +36,9 @@ namespace Anaglyph.XR.PassthroughCamera
 		private static string cameraId;
 		private static Pose lensInHead;
 		private static bool noUsableCamera;
+		private static bool appPaused;
 		private static float nextStartTime;
+		private static PauseMonitor pauseMonitor;
 		private static readonly FrameApi api = new();
 
 		public static bool CanRun =>
@@ -37,22 +47,44 @@ namespace Anaglyph.XR.PassthroughCamera
 		[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
 		private static void ResetStatics()
 		{
+			Stop();
 			noUsableCamera = false;
+			appPaused = false;
 			nextStartTime = 0;
+			pauseMonitor = null;
 			Application.quitting -= Stop;
 			Application.quitting += Stop;
+		}
+
+		private sealed class PauseMonitor : MonoBehaviour
+		{
+			private void OnApplicationPause(bool paused)
+			{
+				appPaused = paused;
+				if (paused) Stop();
+			}
+		}
+
+		private static void EnsurePauseMonitor()
+		{
+			if (pauseMonitor != null) return;
+			GameObject go = new(nameof(Camera2PassthroughCamera) + ".Lifecycle") { hideFlags = HideFlags.HideAndDontSave };
+			UnityEngine.Object.DontDestroyOnLoad(go);
+			pauseMonitor = go.AddComponent<PauseMonitor>();
 		}
 
 		/// <summary>The newest frame, opening the camera first if needed (which takes a few frames).</summary>
 		public static bool TryAcquireFrame(out PassthroughFrame frame)
 		{
 			frame = default;
-			if (!CanRun || !EnsureStreaming()) return false;
+			if (!CanRun || appPaused || !EnsureStreaming()) return false;
 
-			int index = source.Call<int>("acquireLatest");
+			IntPtr rawSource = source.GetRawObject();
+			int index = AndroidJNI.CallIntMethod(rawSource, acquireLatestMethod, emptyArgs);
 			if (index < 0) return false;
 
-			long timestampNs = source.Call<long>("getTimestampNs", index);
+			oneIntArg[0].i = index;
+			long timestampNs = AndroidJNI.CallLongMethod(rawSource, getTimestampNsMethod, oneIntArg);
 			XRCpuImage.Cinfo cinfo = new(api.Hold(index), size, 1, timestampNs * 1e-9, XRCpuImage.Format.OneComponent8);
 
 			frame.image = new XRCpuImage(api, cinfo);
@@ -66,14 +98,19 @@ namespace Anaglyph.XR.PassthroughCamera
 		/// <summary>Closes the camera. Images already handed out stay valid until disposed.</summary>
 		public static void Stop()
 		{
-			source?.Call("stop");
+			if (source != null) AndroidJNI.CallVoidMethod(source.GetRawObject(), stopMethod, emptyArgs);
 			nextStartTime = 0;
 		}
 
 		private static bool EnsureStreaming()
 		{
-			if (source != null && source.Call<bool>("isActive"))
-				return source.Call<bool>("isRunning");
+			EnsurePauseMonitor();
+			if (source != null)
+			{
+				IntPtr rawSource = source.GetRawObject();
+				if (AndroidJNI.CallBooleanMethod(rawSource, isActiveMethod, emptyArgs))
+					return AndroidJNI.CallBooleanMethod(rawSource, isRunningMethod, emptyArgs);
+			}
 
 			if (Time.unscaledTime < nextStartTime || !HasCameraPermission()) return false;
 			nextStartTime = Time.unscaledTime + RetryIntervalSeconds;
@@ -87,7 +124,17 @@ namespace Anaglyph.XR.PassthroughCamera
 				return false;
 			}
 
-			source ??= new AndroidJavaObject("com.anaglyph.camera2.Camera2FrameSource");
+			if (source == null)
+			{
+				source = new AndroidJavaObject("com.anaglyph.camera2.Camera2FrameSource");
+				IntPtr rawClass = source.GetRawClass();
+				isActiveMethod = AndroidJNIHelper.GetMethodID(rawClass, "isActive", "()Z");
+				isRunningMethod = AndroidJNIHelper.GetMethodID(rawClass, "isRunning", "()Z");
+				acquireLatestMethod = AndroidJNIHelper.GetMethodID(rawClass, "acquireLatest", "()I");
+				getTimestampNsMethod = AndroidJNIHelper.GetMethodID(rawClass, "getTimestampNs", "(I)J");
+				releaseMethod = AndroidJNIHelper.GetMethodID(rawClass, "release", "(I)V");
+				stopMethod = AndroidJNIHelper.GetMethodID(rawClass, "stop", "()V");
+			}
 			using AndroidJavaClass unityPlayer = new("com.unity3d.player.UnityPlayer");
 			using AndroidJavaObject activity = unityPlayer.GetStatic<AndroidJavaObject>("currentActivity");
 			if (!source.Call<bool>("start", activity, cameraId, MaxWidth)) return false;
@@ -153,8 +200,9 @@ namespace Anaglyph.XR.PassthroughCamera
 
 			public override void DisposeImage(int nativeHandle)
 			{
-				if (bufferByHandle.Remove(nativeHandle, out int index))
-					source?.Call("release", index);
+				if (!bufferByHandle.Remove(nativeHandle, out int index) || source == null) return;
+				oneIntArg[0].i = index;
+				AndroidJNI.CallVoidMethod(source.GetRawObject(), releaseMethod, oneIntArg);
 			}
 		}
 	}

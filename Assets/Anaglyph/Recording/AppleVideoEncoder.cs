@@ -39,6 +39,8 @@ namespace Anaglyph.Recording
 			AnaglyphVideoEncoderAppendAudio((int)track, ref MemoryMarshal.GetReference(samples.AsReadOnlySpan()), sampleCount / channelsByTrack[(int)track], seconds);
 
 		public void Finish() => AnaglyphVideoEncoderFinish();
+
+		public void Dispose() { }
 	}
 }
 #endif

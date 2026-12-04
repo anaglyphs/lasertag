@@ -157,6 +157,7 @@ namespace Anaglyph.LaserTag.EnvSyncing
 			}
 
 			syncGeneration++;
+			ClearReceivedFrames();
 
 			if (receivedCodes.IsCreated) receivedCodes.Dispose();
 			if (chunkEncoding.IsCreated) chunkEncoding.Dispose();
@@ -172,13 +173,19 @@ namespace Anaglyph.LaserTag.EnvSyncing
 			ColocationManager.LocalizedChanged -= OnLocalizedChanged;
 		}
 
+		private void ClearReceivedFrames()
+		{
+			while (receivedFrames.TryDequeue(out ArraySegment<byte> received))
+				ArrayPool<byte>.Shared.Return(received.Array);
+		}
+
 		private void ResetSendState()
 		{
 			unsentChange = 0;
 			unsentFrames = 0;
 			lastSentSlot = long.MinValue;
 			requestedScan = default;
-			receivedFrames.Clear();
+			ClearReceivedFrames();
 			snapshotQueue.Clear();
 			lastSnapshotRequest.Clear();
 		}
@@ -219,7 +226,7 @@ namespace Anaglyph.LaserTag.EnvSyncing
 
 			// Don't reset if authority, because the authority determines the coordinate system
 			// so their scan will be aligned with the environment
-			if (!SyncBus.IsAuthority)
+			if (!SyncBus.IsAuthority && EnvScanner.Instance != null)
 				EnvScanner.Instance.Clear();
 		}
 
@@ -236,7 +243,8 @@ namespace Anaglyph.LaserTag.EnvSyncing
 
 		private void OnVisibleReceived(ulong sender, bool visible)
 		{
-			EnvMesher.Instance.SetChunksVisible(visible);
+			if (EnvMesher.Instance != null)
+				EnvMesher.Instance.SetChunksVisible(visible);
 		}
 
 		private void Update()
@@ -421,8 +429,14 @@ namespace Anaglyph.LaserTag.EnvSyncing
 		/// </summary>
 		private async Awaitable ServeSnapshots(int generation)
 		{
-			snapshotServing = true;
 			EnvScanner scanner = EnvScanner.Instance;
+			if (scanner == null)
+			{
+				snapshotQueue.Clear();
+				return;
+			}
+
+			snapshotServing = true;
 			EnvScanner.ChunkReadbackBuffer readback = scanner.CreateChunkReadbackBuffer();
 			NativeList<byte> encoding = new(Allocator.Persistent);
 
@@ -430,8 +444,9 @@ namespace Anaglyph.LaserTag.EnvSyncing
 			{
 				while (generation == syncGeneration && SyncBus.Active && snapshotQueue.TryDequeue(out (ulong client, SpaceFrame context) request))
 				{
-					List<int> chunkIndices = new();
-					foreach (Chunk chunk in EnvMesher.Instance.ChunksList) chunkIndices.Add(chunk.chunkIndex);
+					List<int> chunkIndices = await scanner.ReadbackStoredChunks();
+					if (!this || generation != syncGeneration) return;
+					if (chunkIndices == null) continue;
 
 					int sentThisFrame = 0;
 

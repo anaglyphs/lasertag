@@ -144,6 +144,7 @@ namespace Anaglyph.LaserTag.Weapons.Grenades
 
 		private Awaitable DelayedDespawn()
 		{
+			despawnCancelSrc?.Dispose();
 			despawnCancelSrc = new CancellationTokenSource();
 			return NetworkObject.DespawnAfterSeconds(despawnDelay, despawnCancelSrc.Token);
 		}

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Unity.InferenceEngine;
 using Unity.Collections;
 using Unity.Mathematics;
@@ -162,8 +163,8 @@ namespace Anaglyph.XR.VisualLocalization
 
 		// matching and retrieval take their pace per call: a query something waits on is urgent
 		// whatever this headset's state
-		public Awaitable<(int[] matches, float[] confidence)> MatchAsync(FeatureSet a, FeatureSet b, bool urgent) =>
-			matcher.MatchAsync(a, b, urgent ? settings.urgentMatcherFramesPerRun : settings.matcherFramesPerRun);
+		public Awaitable<(int[] matches, float[] confidence)> MatchAsync(FeatureSet a, int maxCountA, FeatureSet b, IReadOnlyList<int> bIndices, bool urgent) =>
+			matcher.MatchAsync(a, maxCountA, b, bIndices, urgent ? settings.urgentMatcherFramesPerRun : settings.matcherFramesPerRun);
 
 		public int RetrievalCandidatesPerFrame(bool urgent) => urgent ? settings.urgentRetrievalCandidatesPerFrame : settings.retrievalCandidatesPerFrame;
 	}

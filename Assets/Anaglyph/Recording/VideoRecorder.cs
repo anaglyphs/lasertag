@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using Unity.Collections;
@@ -55,8 +56,8 @@ namespace Anaglyph.Recording
 		private double frameInterval, nextFrameAt;
 		private long audioSamplesWritten;
 		private int audioSampleRate, audioChannels;
-		private int framesBeingRead;
 		private int session;
+		private readonly List<AsyncGPUReadbackRequest> framesBeingRead = new(MaxFramesBeingRead);
 
 		public bool Begin(RenderTexture texture, int framesPerSecond, AudioListener listener, bool withMicrophone)
 		{
@@ -87,7 +88,7 @@ namespace Anaglyph.Recording
 			nextFrameAt = 0;
 			audioSamplesWritten = 0;
 			microphoneFramesWritten = 0;
-			framesBeingRead = 0;
+			framesBeingRead.Clear();
 			session++;
 
 			if (listener != null)
@@ -110,7 +111,9 @@ namespace Anaglyph.Recording
 			IsRecording = false;
 			clock.Stop();
 
-			AsyncGPUReadback.WaitAllRequests();
+			foreach (AsyncGPUReadbackRequest frame in framesBeingRead)
+				if (!frame.done) frame.WaitForCompletion();
+			framesBeingRead.Clear();
 			WriteHeardAudio();
 			WriteMicrophone();
 			StopMicrophone();
@@ -130,20 +133,18 @@ namespace Anaglyph.Recording
 				await Awaitable.EndOfFrameAsync(destroyCancellationToken);
 				if (!IsRecording || capturedSession != session) return;
 
+				framesBeingRead.RemoveAll(frame => frame.done);
 				double now = clock.Elapsed.TotalSeconds;
-				if (now < nextFrameAt || framesBeingRead >= MaxFramesBeingRead) continue;
+				if (now < nextFrameAt || framesBeingRead.Count >= MaxFramesBeingRead) continue;
 				// a late frame doesn't pull the ones after it early
 				nextFrameAt = Math.Max(nextFrameAt + frameInterval, now - frameInterval / 2);
 
 				int startedIn = session;
-				framesBeingRead++;
-				AsyncGPUReadback.Request(source, 0, TextureFormat.RGBA32, request =>
+				framesBeingRead.Add(AsyncGPUReadback.Request(source, 0, TextureFormat.RGBA32, request =>
 				{
-					if (startedIn != session) return;
-					framesBeingRead--;
-					if (request.hasError || encoder.State != VideoEncoderState.Recording) return;
+					if (startedIn != session || request.hasError || encoder == null || encoder.State != VideoEncoderState.Recording) return;
 					encoder.AppendVideo(request.GetData<byte>(), now);
-				});
+				}));
 			}
 		}
 
@@ -203,6 +204,8 @@ namespace Anaglyph.Recording
 		{
 			if (audioScratch.IsCreated) audioScratch.Dispose();
 			StopMicrophone();
+			encoder?.Dispose();
+			encoder = null;
 		}
 
 		private static int ChannelCount(AudioSpeakerMode mode) => mode switch

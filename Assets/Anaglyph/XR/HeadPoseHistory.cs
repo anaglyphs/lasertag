@@ -71,6 +71,7 @@ namespace Anaglyph.XR
 		private void Awake() => Instance = this;
 		private void OnEnable() => Application.onBeforeRender += Capture;
 		private void OnDisable() => Application.onBeforeRender -= Capture;
+		private void OnDestroy() { if (Instance == this) Instance = null; }
 
 		private void Capture()
 		{

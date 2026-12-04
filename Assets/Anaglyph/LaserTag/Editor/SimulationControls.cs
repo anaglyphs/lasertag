@@ -370,6 +370,16 @@ namespace Anaglyph.LaserTag.Editor
 		public static bool HasCompanionScreen => Current == SimulatedDevice.HeadsetWithCompanionScreen;
 
 		public static bool IsCameraLessHeadset => Current == SimulatedDevice.HeadsetWithoutCameraOrDepth;
+
+		[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+		private static void ApplyToModeSpawner()
+		{
+			ModeSpawner.SimulatedXRInEditor = SimulatesXR;
+			HandheldAR.SimulatedInEditor = IsPhone;
+			CompanionScreen.SimulatedInEditor = HasCompanionScreen;
+			CameraLessHeadset.SimulatedInEditor = IsCameraLessHeadset;
+			DepthPermissionController.SimulatedNoDepthInEditor = !HasDepth;
+		}
 	}
 
 	/// Shows a phone device in the Device Simulator view, and returns the previous

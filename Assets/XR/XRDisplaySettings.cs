@@ -54,6 +54,8 @@ public class XRDisplaySettings : MonoBehaviour
 	{
 		if (!display.TryGetSupportedDisplayRefreshRates(Allocator.Temp, out var supportedRates))
 			return;
+		if (supportedRates.Length == 0)
+			return;
 
 		float nearestRate = supportedRates[0];
 		foreach (float rate in supportedRates)

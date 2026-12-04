@@ -30,6 +30,9 @@ namespace Anaglyph.XR.VisualLocalization
 		/// <summary>When set before the localizer wakes, overrides freezeEstablishedLandmarks: for A/B tests.</summary>
 		public static bool? FreezeOverride;
 
+		[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+		private static void ResetStatics() => KeepSolveInputs = false;
+
 		[SerializeField] private VisualMapper.Settings mapperSettings = new();
 		[SerializeField] private InferenceQueue.Settings inferenceSettings = new();
 
@@ -465,19 +468,16 @@ namespace Anaglyph.XR.VisualLocalization
 				return m;
 			}
 
-			// the strongest features come first, so a capped set keeps its indices and the
-			// keyframe's landmark links stay valid
-			FeatureSet queryFeatures = options.maxMatchFeatures > 0 ? query.features.Strongest(options.maxMatchFeatures) : query.features;
-
 			// one correspondence per query feature and per landmark, the most confident
 			Dictionary<int, int> byFeature = new(), byLandmark = new();
+			List<int> sighting = new();
 			foreach ((VisualKeyframe keyframe, int _) in candidates)
 			{
 				if (options.maxViews > 0 && (m.keyframesMatched >= options.maxViews || m.correspondences.Count >= EnoughCorrespondences)) break;
 
 				// only the keyframe's features that sight a usable landmark can become
 				// correspondences: the rest would only take the matcher's time and slots
-				List<int> sighting = new();
+				sighting.Clear();
 				for (int j = 0; j < keyframe.features.Count; j++)
 				{
 					if (options.maxMatchFeatures > 0 && sighting.Count >= options.maxMatchFeatures) break;
@@ -485,7 +485,7 @@ namespace Anaglyph.XR.VisualLocalization
 				}
 				if (sighting.Count < (options.maxViews > 0 ? MinSightingsWhenSearching : 6)) continue;
 
-				(int[] matches, float[] confidence) = await queue.MatchAsync(queryFeatures, keyframe.features.Subset(sighting), urgent);
+				(int[] matches, float[] confidence) = await queue.MatchAsync(query.features, options.maxMatchFeatures, keyframe.features, sighting, urgent);
 				if (matches == null || !this) continue;
 				m.keyframesMatched++;
 

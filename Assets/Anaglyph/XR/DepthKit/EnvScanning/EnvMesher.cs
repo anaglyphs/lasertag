@@ -92,9 +92,9 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		public IReadOnlyList<Chunk> ChunksList => chunksList;
 		// the workers run on the main thread between awaits, so a plain list will do
 		private readonly List<Chunk> meshQueue = new();
-		// chunks with change visibility saw but didn't queue: below the threshold, or busy.
-		// visibility only reports chunks in view, so without this a chunk left behind keeps
-		// the change unmeshed until it is seen again
+		// chunks with a reported change that wasn't queued: below the threshold, or busy.
+		// the scanner reports a change once, so without this the change stays unmeshed
+		// until the chunk changes again
 		private readonly List<Chunk> recheckList = new();
 		private readonly SemaphoreSlim mesherSemaphore = new(0);
 		private CancellationTokenSource workerCancelSrc;
@@ -176,7 +176,17 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		{
 			bool changed = ChunksVisible != visible;
 			ChunksVisible = visible;
-			if (visible)
+			SetChunkLayerRendered(visible);
+
+			if (changed)
+			{
+				ChunksVisibleChanged.Invoke(visible);
+			}
+		}
+
+		private void SetChunkLayerRendered(bool rendered)
+		{
+			if (rendered)
 			{
 				rendererData.prepassLayerMask |= envMeshLayerMask;
 				rendererData.opaqueLayerMask |= envMeshLayerMask;
@@ -187,11 +197,6 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 				rendererData.prepassLayerMask &= ~envMeshLayerMask;
 				rendererData.opaqueLayerMask &= ~envMeshLayerMask;
 				rendererData.transparentLayerMask &= ~envMeshLayerMask;
-			}
-
-			if (changed)
-			{
-				ChunksVisibleChanged.Invoke(visible);
 			}
 		}
 
@@ -339,6 +344,9 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 
 		private void OnDestroy()
 		{
+			if (Instance == this) Instance = null;
+			// the masks are written into the renderer asset, which ships with the layer hidden
+			SetChunkLayerRendered(false);
 			Portals.Dispose();
 
 			if (EnvScanner.Instance)
@@ -347,6 +355,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 
 		private void ClearChunks()
 		{
+			chunksClearedCount++;
 			ChunksCleared.Invoke();
 
 			workerCancelSrc?.Cancel();
@@ -365,9 +374,9 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		}
 
 		// frames (local and remote) can land faster than a readback round-trips. one
-		// missed update is caught up after the readback in flight, so a chunk only a
-		// remote frame touched still gets meshed
+		// missed update is caught up after the readback in flight
 		private bool updatePending;
+		private int chunksClearedCount;
 
 		private async void OnScanUpdate()
 		{
@@ -378,44 +387,37 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			}
 
 			busy = true;
-			CancellationToken ctkn = workerCancelSrc.Token;
-
-			EnvScanner scanner = EnvScanner.Instance;
+			int clearedCountAtRequest = chunksClearedCount;
 
 			try
 			{
-				EnvScanner.VisibleChunksReadbackResult visResult = await scanner.ReadbackVisibleChunks();
-				ctkn.ThrowIfCancellationRequested();
+				EnvScanner.ChangedChunksReadbackResult changed = await EnvScanner.Instance.ReadbackChangedChunks();
 
-				if (!visResult.valid) return;
+				// the scanner reports each change once, so a result is only dropped when the
+				// scan it describes is gone. While disabled, chunks wait in the queue
+				if (!this || !changed.valid || clearedCountAtRequest != chunksClearedCount) return;
 
 				float now = Time.unscaledTime;
-				for (int i = 0; i < visResult.count; i++)
+				for (int i = 0; i < changed.count; i++)
 				{
-					int chunkIndex = visResult.visibleChunks[i];
+					Chunk chunk = GetOrCreateChunk(changed.chunks[i]);
 
-					Chunk chunk = GetOrCreateChunk(chunkIndex);
-
-					uint changeSum = visResult.changeSums[i];
+					uint changeSum = changed.changeSums[i];
 
 					// The GPU change sum is only a cheap dirty signal. The worker decides whether
 					// to remesh by comparing voxel signs against the last completed mesh.
 					if (changeSum == chunk.lastMeshingChangeSum) continue;
 
 					// the odometer wraps; unsigned subtraction still gives the distance moved
-					uint changed = unchecked(changeSum - chunk.lastMeshingChangeSum);
-					if (chunk.dirty || (changed < minChangeSumToCheck && now - chunk.lastQueuedTime < recheckSeconds))
+					uint changeSinceMesh = unchecked(changeSum - chunk.lastMeshingChangeSum);
+					if (chunk.dirty || (changeSinceMesh < minChangeSumToCheck && now - chunk.lastQueuedTime < recheckSeconds))
 					{
 						HoldForRecheck(chunk, changeSum);
 						continue;
 					}
 
-					QueueForMeshing(chunk, changeSum, changed);
+					QueueForMeshing(chunk, changeSum, changeSinceMesh);
 				}
-			}
-			catch (OperationCanceledException)
-			{
-				updatePending = false;
 			}
 			finally
 			{
@@ -475,7 +477,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		}
 
 		// meshedChangeSum: the odometer the meshed data was read with. Change after it isn't
-		// in the mesh, so visibility queues the chunk again for it
+		// in the mesh, so the scanner's next report queues the chunk again for it
 		private bool CommitChunkWork(Chunk chunk, uint pendingChangeSum, uint meshedChangeSum)
 		{
 			if (!IsCurrentChunkWork(chunk, pendingChangeSum)) return false;
@@ -489,10 +491,11 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		{
 			if (!IsCurrentChunkWork(chunk, pendingChangeSum)) return;
 
-			// The completed change sum stays untouched, so the next visibility readback
-			// schedules this chunk again even if the GPU signal has not changed.
+			// The completed change sum stays untouched and the scanner won't report this
+			// change again, so the chunk is held until the work is queued once more.
 			chunk.pendingMeshingChangeSum = chunk.lastMeshingChangeSum;
 			chunk.dirty = false;
+			if (!chunk.awaitingRecheck) HoldForRecheck(chunk, pendingChangeSum);
 		}
 
 		private static void UpdateVoxelSignBits(NativeArray<EnvScanner.Voxel> voxels, sbyte deadband,

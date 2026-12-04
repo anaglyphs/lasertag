@@ -109,11 +109,39 @@ public final class Camera2FrameSource {
     public void stop() {
         opening = false;
         running = false;
-        if (session != null) { session.close(); session = null; }
-        if (device != null) { device.close(); device = null; }
-        if (reader != null) { reader.close(); reader = null; }
-        if (thread != null) { thread.quitSafely(); thread = null; handler = null; }
-        synchronized (lock) { latest = -1; }
+        final HandlerThread stopping;
+        final Handler callbacks;
+        synchronized (lock) {
+            latest = -1;
+            stopping = thread;
+            callbacks = handler;
+            thread = null;
+            handler = null;
+        }
+        if (stopping == null) return;
+
+        // camera callbacks run on that thread: closing there never pulls the camera out from under one
+        if (Thread.currentThread() == stopping) {
+            closeCamera();
+            stopping.quitSafely();
+            return;
+        }
+        callbacks.post(this::closeCamera);
+        stopping.quitSafely();
+        try {
+            stopping.join(1000);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private void closeCamera() {
+        try { if (session != null) session.close(); } catch (Exception ignored) { }
+        try { if (device != null) device.close(); } catch (Exception ignored) { }
+        try { if (reader != null) reader.close(); } catch (Exception ignored) { }
+        session = null;
+        device = null;
+        reader = null;
     }
 
     /** Opening or streaming: no need to start again. */
@@ -160,9 +188,15 @@ public final class Camera2FrameSource {
     }
 
     private void onImageAvailable(ImageReader source) {
-        Image image = source.acquireLatestImage();
+        Image image;
+        try {
+            image = source.acquireLatestImage();
+        } catch (IllegalStateException ignored) {
+            return;
+        }
         if (image == null) return;
         try {
+            if (!running) return;
             int target;
             synchronized (lock) { target = freeBuffer(); }
             if (target < 0) return;
@@ -195,13 +229,23 @@ public final class Camera2FrameSource {
     private final CameraDevice.StateCallback deviceCallback = new CameraDevice.StateCallback() {
         @Override
         public void onOpened(CameraDevice camera) {
+            if (!opening || reader == null) {
+                camera.close();
+                return;
+            }
+            Handler h;
+            synchronized (lock) { h = handler; }
+            if (h == null) {
+                camera.close();
+                return;
+            }
             device = camera;
             try {
                 OutputConfiguration output = new OutputConfiguration(reader.getSurface());
                 SessionConfiguration configuration = new SessionConfiguration(
                         SessionConfiguration.SESSION_REGULAR,
                         Collections.singletonList(output),
-                        handler::post,
+                        h::post,
                         sessionCallback);
                 camera.createCaptureSession(configuration);
             } catch (Exception e) {
@@ -232,11 +276,18 @@ public final class Camera2FrameSource {
     private final CameraCaptureSession.StateCallback sessionCallback = new CameraCaptureSession.StateCallback() {
         @Override
         public void onConfigured(CameraCaptureSession configured) {
+            Handler h;
+            synchronized (lock) { h = handler; }
+            if (!opening || device == null || reader == null || h == null) {
+                try { configured.close(); } catch (Exception ignored) { }
+                opening = false;
+                return;
+            }
             session = configured;
             try {
                 CaptureRequest.Builder request = device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
                 request.addTarget(reader.getSurface());
-                configured.setRepeatingRequest(request.build(), null, handler);
+                configured.setRepeatingRequest(request.build(), null, h);
                 running = true;
                 Log.i(TAG, "streaming " + description);
             } catch (Exception e) {

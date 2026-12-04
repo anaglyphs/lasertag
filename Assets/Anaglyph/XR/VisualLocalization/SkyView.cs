@@ -117,7 +117,7 @@ namespace Anaglyph.XR.VisualLocalization
 			if (looking || Time.unscaledTime < nextLookTime) return;
 
 			VisualLocalizer localizer = VisualLocalizer.Instance;
-			if (localizer == null || !localizer.IsAvailable || localizer.Urgent || MainXRRig.Instance == null) return;
+			if (localizer == null || !localizer.IsAvailable || !localizer.CameraDelivers || localizer.Urgent || MainXRRig.Instance == null) return;
 
 			Transform head = MainXRRig.Camera.transform;
 			if (hasLooked && Vector3.Distance(head.position, lastLookCamera.position) < metersWalkedForNewLook &&

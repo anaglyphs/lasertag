@@ -1,6 +1,7 @@
 using System;
 using System.Buffers;
 using System.Collections.Generic;
+using System.Linq;
 using Unity.Netcode;
 using UnityEngine;
 
@@ -93,6 +94,7 @@ namespace Anaglyph.Netcode.SyncVariables
 		public override void OnNetworkSpawn()
 		{
 			Current = this;
+			NetworkManager.OnConnectionEvent += OnConnectionEvent;
 
 			Activated.Invoke();
 
@@ -107,6 +109,8 @@ namespace Anaglyph.Netcode.SyncVariables
 
 		public override void OnNetworkDespawn()
 		{
+			if (NetworkManager != null)
+				NetworkManager.OnConnectionEvent -= OnConnectionEvent;
 			if (Current == this) Current = null;
 
 			partialPayloads.Clear();
@@ -433,6 +437,20 @@ namespace Anaglyph.Netcode.SyncVariables
 			sendBudget = 0;
 		}
 
+		// A peer that left takes its half-received payloads with it. The host hears of a
+		// leaver as ClientDisconnected, everyone else as PeerDisconnected.
+		private static void OnConnectionEvent(NetworkManager manager, ConnectionEventData connection)
+		{
+			if (connection.EventType is not (ConnectionEvent.ClientDisconnected or ConnectionEvent.PeerDisconnected))
+				return;
+
+			ulong left = connection.ClientId;
+			foreach (var key in incoming.Keys.Where(pending => pending.sender == left).ToList())
+				incoming.Remove(key);
+			foreach (var key in partialPayloads.Keys.Where(pending => pending.sender == left).ToList())
+				partialPayloads.Remove(key);
+		}
+
 		private static void Enqueue(uint id, ulong target, ArraySegment<byte> data)
 		{
 			int count = Mathf.Max(1, (data.Count + ReliablePieceBytes - 1) / ReliablePieceBytes);
@@ -513,23 +531,27 @@ namespace Anaglyph.Netcode.SyncVariables
 		private void RaiseDirectToPartRpc(uint id, uint message, ushort index, ushort count, byte[] data, RpcParams rpc = default) =>
 			ReceivePart(rpc.Receive.SenderClientId, id, message, index, count, data);
 
-		// a message's pieces arrive in order on the sequenced channel, but those of messages to
-		// different targets interleave: each is kept apart by its number
 		private static void ReceivePart(ulong sender, uint id, uint message, ushort index, ushort count, byte[] data)
 		{
-			if (count == 0 || index >= count) return;
-			if (count == 1)
-			{
-				if (endpoints.TryGetValue(id, out SyncEndpoint single)) single.ApplyDirect(sender, data);
-				return;
-			}
+			byte[] payload = Reassemble(sender, id, message, index, count, data);
+			if (payload != null && endpoints.TryGetValue(id, out SyncEndpoint endpoint))
+				endpoint.ApplyDirect(sender, payload);
+		}
+
+		// Returns the whole payload once its last piece is in, null until then. A message's
+		// pieces arrive in order on the sequenced channel, but those of messages to different
+		// targets interleave: each is kept apart by its number.
+		private static byte[] Reassemble(ulong sender, uint id, uint message, ushort index, ushort count, byte[] data)
+		{
+			if (count == 0 || index >= count) return null;
+			if (count == 1) return data;
 
 			var key = (sender, id, message);
 			if (!incoming.TryGetValue(key, out IncomingMessage partial))
 				incoming[key] = partial = new IncomingMessage { pieces = new byte[count][] };
-			if (partial.pieces.Length != count || partial.pieces[index] != null) return;
+			if (partial.pieces.Length != count || partial.pieces[index] != null) return null;
 			partial.pieces[index] = data;
-			if (++partial.received < count) return;
+			if (++partial.received < count) return null;
 
 			incoming.Remove(key);
 			int length = 0;
@@ -542,7 +564,7 @@ namespace Anaglyph.Netcode.SyncVariables
 				offset += piece.Length;
 			}
 
-			if (endpoints.TryGetValue(id, out SyncEndpoint endpoint)) endpoint.ApplyDirect(sender, payload);
+			return payload;
 		}
 
 		// ---- snapshots ---------------------------------------------------------
@@ -583,14 +605,47 @@ namespace Anaglyph.Netcode.SyncVariables
 				offset += snapshot.Length;
 			}
 
-			SyncRpc(combined, RpcTarget.Single(rpc.Receive.SenderClientId, RpcTargetUse.Temp));
+			SendSnapshot(rpc.Receive.SenderClientId, true, 0, combined);
 		}
 
-		[Rpc(SendTo.SpecifiedInParams)]
-		private void SyncRpc(byte[] combined, RpcParams rpc = default)
+		// In pieces that each fit one reliable message, and all at once rather than paced:
+		// a broadcast slipping in between a snapshot's pieces would be undone by it.
+		private void SendSnapshot(ulong target, bool isCombined, uint id, byte[] snapshot)
+		{
+			int count = Mathf.Max(1, (snapshot.Length + ReliablePieceBytes - 1) / ReliablePieceBytes);
+			uint message = nextMessage++;
+
+			for (int i = 0; i < count; i++)
+			{
+				int offset = i * ReliablePieceBytes;
+				byte[] piece = count == 1
+					? snapshot
+					: snapshot.AsSpan(offset, Mathf.Min(ReliablePieceBytes, snapshot.Length - offset)).ToArray();
+				SnapshotPartRpc(isCombined, id, message, (ushort)i, (ushort)count, piece,
+					RpcTarget.Single(target, RpcTargetUse.Temp));
+			}
+		}
+
+		[Rpc(SendTo.SpecifiedInParams, InvokePermission = RpcInvokePermission.Owner)]
+		private void SnapshotPartRpc(bool isCombined, uint id, uint message, ushort index, ushort count, byte[] data, RpcParams rpc = default)
 		{
 			if (HasAuthority) return; // never overwrite the source of truth
 
+			byte[] snapshot = Reassemble(rpc.Receive.SenderClientId, id, message, index, count, data);
+			if (snapshot == null) return;
+
+			if (isCombined)
+				ApplyCombinedSnapshot(snapshot);
+			else if (endpoints.TryGetValue(id, out SyncEndpoint endpoint))
+			{
+				endpoint.ApplySnapshot(snapshot);
+				endpoint.FlushSnapshotEvents();
+				endpoint.InvokeSynced();
+			}
+		}
+
+		private static void ApplyCombinedSnapshot(byte[] combined)
+		{
 			// Apply every snapshot silently, then flush change events, then fire
 			// Synced — so no handler can observe partially-applied cross-endpoint
 			// state, and Synced handlers see everything post-snapshot.
@@ -635,18 +690,7 @@ namespace Anaglyph.Netcode.SyncVariables
 
 			byte[] snapshot = endpoint.SerializeSnapshot();
 			if (snapshot != null)
-				SnapshotRpc(id, snapshot, RpcTarget.Single(rpc.Receive.SenderClientId, RpcTargetUse.Temp));
-		}
-
-		[Rpc(SendTo.SpecifiedInParams)]
-		private void SnapshotRpc(uint id, byte[] data, RpcParams rpc = default)
-		{
-			if (HasAuthority) return;
-			if (!endpoints.TryGetValue(id, out SyncEndpoint endpoint)) return;
-
-			endpoint.ApplySnapshot(data);
-			endpoint.FlushSnapshotEvents();
-			endpoint.InvokeSynced();
+				SendSnapshot(rpc.Receive.SenderClientId, false, id, snapshot);
 		}
 	}
 }

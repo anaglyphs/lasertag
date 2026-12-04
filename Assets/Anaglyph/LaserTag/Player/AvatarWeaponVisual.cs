@@ -211,7 +211,7 @@ namespace Anaglyph.LaserTag.Player
 		}
 
 		// Cosmetic one-shot - a dropped muzzle flash beats holding up the stream for it.
-		[Rpc(SendTo.NotOwner, Delivery = RpcDelivery.Unreliable)]
+		[Rpc(SendTo.NotOwner, Delivery = RpcDelivery.Unreliable, InvokePermission = RpcInvokePermission.Owner)]
 		private void PlayFireRpc()
 		{
 			if (visual != null)

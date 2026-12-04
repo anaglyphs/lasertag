@@ -14,6 +14,9 @@ namespace Anaglyph.LaserTag.Interface
 
 		private void LateUpdate()
 		{
+			if (mainCamera == null) mainCamera = Camera.main;
+			if (mainCamera == null) return;
+
 			Vector3 direction = transform.position - mainCamera.transform.position;
 			transform.rotation = Quaternion.LookRotation(direction.normalized, Vector3.up);
 		}

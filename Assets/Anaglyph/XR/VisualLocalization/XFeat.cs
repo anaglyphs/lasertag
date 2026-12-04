@@ -37,40 +37,6 @@ namespace Anaglyph.XR.VisualLocalization
 			scores = new float[count];
 			descriptors = new half[count * DescriptorSize];
 		}
-
-		/// <summary>The descriptors widened to floats, as a network input takes them.</summary>
-		public float[] DescriptorsAsFloat()
-		{
-			float[] result = new float[Count * DescriptorSize];
-			for (int i = 0; i < result.Length; i++) result[i] = descriptors[i];
-			return result;
-		}
-
-		/// <summary>The strongest <paramref name="count"/> features (they are stored strongest first).</summary>
-		public FeatureSet Strongest(int count)
-		{
-			count = math.min(count, Count);
-			FeatureSet result = new(count);
-			Array.Copy(keypoints, result.keypoints, count);
-			Array.Copy(scores, result.scores, count);
-			Array.Copy(descriptors, result.descriptors, count * DescriptorSize);
-			return result;
-		}
-
-		/// <summary>The features at <paramref name="indices"/>, in that order.</summary>
-		public FeatureSet Subset(IReadOnlyList<int> indices)
-		{
-			FeatureSet result = new(indices.Count);
-			for (int i = 0; i < indices.Count; i++)
-			{
-				int k = indices[i];
-				result.keypoints[i] = keypoints[k];
-				result.scores[i] = scores[k];
-				Array.Copy(descriptors, k * DescriptorSize, result.descriptors, i * DescriptorSize, DescriptorSize);
-			}
-
-			return result;
-		}
 	}
 
 	internal static class XFeatModels
@@ -99,6 +65,7 @@ namespace Anaglyph.XR.VisualLocalization
 			IEnumerator layers = commands != null ? commands.ScheduleWorkerIterable(worker) : worker.ScheduleIterable();
 			int perFrame = frames <= 1 ? int.MaxValue : math.max(1, (layerCount + frames - 1) / frames);
 			int scheduled = 0;
+			bool completed = false;
 			try
 			{
 				while (layers.MoveNext())
@@ -107,11 +74,15 @@ namespace Anaglyph.XR.VisualLocalization
 					Submit(commands);
 					await Awaitable.NextFrameAsync();
 				}
+
+				completed = true;
 			}
 			finally
 			{
-				// the rest, before any output is read back
-				Submit(commands);
+				// the rest, before any output is read back. A run cut short leaves nothing
+				// recorded for the next run to execute
+				if (completed) Submit(commands);
+				else commands?.Clear();
 			}
 		}
 
@@ -148,6 +119,7 @@ namespace Anaglyph.XR.VisualLocalization
 		private readonly CommandBuffer commands;
 		private readonly Tensor<float> input;
 		private readonly int layerCount;
+		private bool disposed;
 
 		public bool IsBusy { get; private set; }
 		public BackendType Backend { get; }
@@ -167,17 +139,18 @@ namespace Anaglyph.XR.VisualLocalization
 			input = new Tensor<float>(new TensorShape(1, 1, Height, Width));
 		}
 
-		/// <summary>Features of a <see cref="Width"/>×<see cref="Height"/> grayscale image, 0..1, row 0 on top.</summary>
+		/// <summary>Features of a <see cref="Width"/>×<see cref="Height"/> grayscale image, 0..1, row 0 on top. Null when busy or disposed.</summary>
 		/// <param name="content">Where the camera frame lies in the image (min x, min y, max x, max y): no keypoint is taken outside it or near its edge.</param>
 		public async Awaitable<FeatureSet> ExtractAsync(NativeArray<float> image, float4 content)
 		{
-			if (IsBusy) return null;
+			if (IsBusy || disposed) return null;
 			IsBusy = true;
 			try
 			{
 				input.Upload(image);
 				worker.SetInput(0, input);
 				await XFeatModels.ScheduleAsync(worker, commands, layerCount, FramesPerRun);
+				if (disposed) return null;
 
 				// all requested before any is awaited, so they come back together
 				Awaitable<Tensor<float>> featsReadback = ((Tensor<float>)worker.PeekOutput("feats")).ReadbackAndCloneAsync();
@@ -191,6 +164,7 @@ namespace Anaglyph.XR.VisualLocalization
 			finally
 			{
 				IsBusy = false;
+				if (disposed) Release();
 			}
 		}
 
@@ -202,9 +176,10 @@ namespace Anaglyph.XR.VisualLocalization
 			NativeArray<float> scores = new(MaxKeypoints, Allocator.Persistent);
 			NativeArray<half> descriptors = new(MaxKeypoints * d, Allocator.Persistent);
 			NativeReference<int> count = new(Allocator.Persistent);
+			JobHandle handle = default;
 			try
 			{
-				JobHandle handle = new SparsifyJob
+				handle = new SparsifyJob
 				{
 					feats = feats.AsReadOnlyNativeArray(),
 					logits = logits.AsReadOnlyNativeArray(),
@@ -228,6 +203,8 @@ namespace Anaglyph.XR.VisualLocalization
 			}
 			finally
 			{
+				// when the wait is cancelled the job still holds these and the caller's tensors
+				handle.Complete();
 				keypoints.Dispose();
 				scores.Dispose();
 				descriptors.Dispose();
@@ -236,6 +213,14 @@ namespace Anaglyph.XR.VisualLocalization
 		}
 
 		public void Dispose()
+		{
+			if (disposed) return;
+			disposed = true;
+			// a run in flight still holds the worker, and lets go of it when it ends
+			if (!IsBusy) Release();
+		}
+
+		private void Release()
 		{
 			input?.Dispose();
 			worker?.Dispose();
@@ -438,6 +423,8 @@ namespace Anaglyph.XR.VisualLocalization
 		private readonly Worker worker;
 		private readonly CommandBuffer commands;
 		private readonly int layerCount;
+		private readonly FeatureInput inputA, inputB;
+		private bool disposed;
 
 		public bool IsBusy { get; private set; }
 
@@ -451,30 +438,35 @@ namespace Anaglyph.XR.VisualLocalization
 			layerCount = model.layers.Count;
 			worker = new Worker(model, backend);
 			commands = XFeatModels.CommandsFor(backend, "LighterGlue");
+			inputA = new FeatureInput(backend, "kpts0", "desc0");
+			inputB = new FeatureInput(backend, "kpts1", "desc1");
 		}
 
 		/// <summary>
-		/// For every feature of <paramref name="a"/>, the index of its match in
-		/// <paramref name="b"/> or -1, and the match confidence (0 when unmatched).
-		/// Null when either side is too sparse, or the matcher is busy.
+		/// Matches the strongest <paramref name="maxCountA"/> features of <paramref name="a"/>
+		/// (all of them when 0; they are stored strongest first, so a capped set keeps its
+		/// indices) against the features of <paramref name="b"/> at <paramref name="bIndices"/>.
+		/// For each of those features of a: the position in bIndices of its match or -1, and
+		/// the match confidence (0 when unmatched). Null when either side is too sparse, or the
+		/// matcher is busy or disposed.
 		/// </summary>
 		/// <param name="framesPerRun">Frames this run is spread over; null for <see cref="FramesPerRun"/>.</param>
-		public async Awaitable<(int[] matches, float[] confidence)> MatchAsync(FeatureSet a, FeatureSet b, int? framesPerRun = null)
+		public async Awaitable<(int[] matches, float[] confidence)> MatchAsync(
+			FeatureSet a, int maxCountA, FeatureSet b, IReadOnlyList<int> bIndices, int? framesPerRun = null)
 		{
-			if (IsBusy || a == null || b == null || a.Count < MinKeypoints || b.Count < MinKeypoints) return (null, null);
+			if (IsBusy || disposed || a == null || b == null) return (null, null);
+			int countA = math.min(a.Count, FeatureInput.Capacity);
+			if (maxCountA > 0) countA = math.min(countA, maxCountA);
+			int countB = math.min(bIndices.Count, FeatureInput.Capacity);
+			if (countA < MinKeypoints || countB < MinKeypoints) return (null, null);
+
 			IsBusy = true;
 			try
 			{
-				using Tensor<float> kpts0 = new(new TensorShape(a.Count, 2), Flatten(a.keypoints));
-				using Tensor<float> desc0 = new(new TensorShape(a.Count, FeatureSet.DescriptorSize), a.DescriptorsAsFloat());
-				using Tensor<float> kpts1 = new(new TensorShape(b.Count, 2), Flatten(b.keypoints));
-				using Tensor<float> desc1 = new(new TensorShape(b.Count, FeatureSet.DescriptorSize), b.DescriptorsAsFloat());
-
-				worker.SetInput("kpts0", kpts0);
-				worker.SetInput("desc0", desc0);
-				worker.SetInput("kpts1", kpts1);
-				worker.SetInput("desc1", desc1);
+				inputA.Set(worker, a, countA);
+				inputB.Set(worker, b, countB, bIndices);
 				await XFeatModels.ScheduleAsync(worker, commands, layerCount, framesPerRun ?? FramesPerRun);
+				if (disposed) return (null, null);
 
 				// both requested before either is awaited, so they come back together
 				Awaitable<Tensor<float>> matchesReadback = ((Tensor<float>)worker.PeekOutput("matches0")).ReadbackAndCloneAsync();
@@ -482,11 +474,75 @@ namespace Anaglyph.XR.VisualLocalization
 				using Tensor<float> matches = await matchesReadback;
 				using Tensor<float> scores = await scoresReadback;
 
-				return ToMatches(matches, scores, a.Count);
+				return ToMatches(matches, scores, countA);
 			}
 			finally
 			{
 				IsBusy = false;
+				if (disposed) Release();
+			}
+		}
+
+		/// <summary>
+		/// One image's keypoints and descriptors as the network takes them. Its tensors hold
+		/// any feature set and are reshaped to each run's count, so a run allocates nothing.
+		/// </summary>
+		private sealed class FeatureInput : IDisposable
+		{
+			public const int Capacity = XFeatExtractor.MaxKeypoints;
+			private const int DescriptorSize = FeatureSet.DescriptorSize;
+
+			private readonly string keypointsName, descriptorsName;
+			private readonly Tensor<float> keypoints, descriptors;
+			// the CPU backend copies an upload later, in a job: what it copies from must last
+			private NativeArray<float> keypointValues, descriptorValues;
+
+			public FeatureInput(BackendType backend, string keypointsName, string descriptorsName)
+			{
+				this.keypointsName = keypointsName;
+				this.descriptorsName = descriptorsName;
+				keypoints = Pinned(new TensorShape(Capacity, 2), backend);
+				descriptors = Pinned(new TensorShape(Capacity, DescriptorSize), backend);
+				keypointValues = new NativeArray<float>(Capacity * 2, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
+				descriptorValues = new NativeArray<float>(Capacity * DescriptorSize, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
+			}
+
+			// pinned here at full size: a tensor the worker pins gets storage only as large
+			// as its shape that run, too small to reshape into a larger one later
+			private static Tensor<float> Pinned(TensorShape shape, BackendType backend)
+			{
+				Tensor<float> tensor = new(shape, data: null);
+				if (backend == BackendType.GPUCompute) ComputeTensorData.Pin(tensor, clearOnInit: false);
+				else CPUTensorData.Pin(tensor, clearOnInit: false);
+				return tensor;
+			}
+
+			/// <summary>The first <paramref name="count"/> features, or the first count of those at <paramref name="indices"/>.</summary>
+			public void Set(Worker worker, FeatureSet features, int count, IReadOnlyList<int> indices = null)
+			{
+				for (int i = 0; i < count; i++)
+				{
+					int k = indices != null ? indices[i] : i;
+					float2 point = features.keypoints[k];
+					keypointValues[2 * i] = point.x;
+					keypointValues[2 * i + 1] = point.y;
+					for (int c = 0; c < DescriptorSize; c++) descriptorValues[i * DescriptorSize + c] = features.descriptors[k * DescriptorSize + c];
+				}
+
+				keypoints.Reshape(new TensorShape(count, 2));
+				descriptors.Reshape(new TensorShape(count, DescriptorSize));
+				keypoints.Upload(keypointValues.GetSubArray(0, count * 2));
+				descriptors.Upload(descriptorValues.GetSubArray(0, count * DescriptorSize));
+				worker.SetInput(keypointsName, keypoints);
+				worker.SetInput(descriptorsName, descriptors);
+			}
+
+			public void Dispose()
+			{
+				keypoints.Dispose();
+				descriptors.Dispose();
+				keypointValues.Dispose();
+				descriptorValues.Dispose();
 			}
 		}
 
@@ -504,22 +560,20 @@ namespace Anaglyph.XR.VisualLocalization
 			return (result, confidence);
 		}
 
-		private static float[] Flatten(float2[] points)
+		public void Dispose()
 		{
-			float[] flat = new float[points.Length * 2];
-			for (int i = 0; i < points.Length; i++)
-			{
-				flat[2 * i] = points[i].x;
-				flat[2 * i + 1] = points[i].y;
-			}
-
-			return flat;
+			if (disposed) return;
+			disposed = true;
+			// a run in flight still holds the worker, and lets go of it when it ends
+			if (!IsBusy) Release();
 		}
 
-		public void Dispose()
+		private void Release()
 		{
 			worker?.Dispose();
 			commands?.Release();
+			inputA.Dispose();
+			inputB.Dispose();
 		}
 	}
 }

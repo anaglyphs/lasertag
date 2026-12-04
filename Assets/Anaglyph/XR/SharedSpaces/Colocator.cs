@@ -169,6 +169,7 @@ namespace Anaglyph.XR.SharedSpaces
 		{
 			StopColocation();
 			fit.Dispose();
+			if (Instance == this) Instance = null;
 		}
 
 		private void OnApplicationFocus(bool isFocused)

@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using Anaglyph.LaserTag.Matches;
 using Anaglyph.LaserTag.Objects.Gameplay.Base;
-using Anaglyph.LaserTag.Objects.Gameplay.Control_Point;
 using Anaglyph.LaserTag.Player.Teams;
 using Anaglyph.LaserTag.Weapons;
 using Unity.Netcode;
@@ -84,7 +83,7 @@ namespace Anaglyph.LaserTag.Player
 		public event Action<bool> InFriendlyBaseChanged = delegate { };
 		public Base OccupiedBase { get; private set; }
 
-		public NetworkVariable<int> scoreSync;
+		public NetworkVariable<int> scoreSync = new();
 		public int Score => scoreSync.Value;
 
 		/// <summary>Device diagnostics for the operator panel. Sampled by the owner.</summary>
@@ -150,12 +149,6 @@ namespace Anaglyph.LaserTag.Player
 			// leaving this pointing at a destroyed avatar makes every `Local?.` call throw
 			if (Local == this)
 				Local = null;
-
-			// A ControlPoint won't reliably get OnTriggerExit if this player despawns
-			// (e.g. disconnects) while standing inside its trigger, so proactively
-			// remove this player from any that might still be holding a reference.
-			foreach (ControlPoint cp in ControlPoint.AllControlPoints)
-				cp.RemovePlayer(this);
 		}
 
 		private void Update()
@@ -170,9 +163,8 @@ namespace Anaglyph.LaserTag.Player
 			
 			Vector3 flatForw = headTransform.forward;
 			flatForw.y = 0;
-			flatForw = flatForw.normalized;
-
-			bodyTransform.rotation = Quaternion.LookRotation(flatForw, Vector3.up);
+			if (flatForw.sqrMagnitude > 1e-6f)
+				bodyTransform.rotation = Quaternion.LookRotation(flatForw.normalized, Vector3.up);
 		}
 
 		internal void RefreshParticipation()
@@ -198,7 +190,6 @@ namespace Anaglyph.LaserTag.Player
 					IsInFriendlyBase = false;
 					InFriendlyBaseChanged.Invoke(false);
 				}
-				foreach (ControlPoint cp in ControlPoint.AllControlPoints) cp.RemovePlayer(this);
 			}
 			SpatialPresenceChanged.Invoke(present);
 		}
@@ -277,7 +268,7 @@ namespace Anaglyph.LaserTag.Player
 			return true;
 		}
 
-		[Rpc(SendTo.Everyone)]
+		[Rpc(SendTo.Everyone, InvokePermission = RpcInvokePermission.Owner)]
 		public void KilledByPlayerRpc(ulong killerId)
 		{
 			if (All.TryGetValue(killerId, out PlayerAvatar killer))
