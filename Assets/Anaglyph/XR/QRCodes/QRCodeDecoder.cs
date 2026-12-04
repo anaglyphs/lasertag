@@ -19,6 +19,9 @@ namespace Anaglyph.XR.QRCodes
 		private const int FormatMask = 0x5412;
 		private const int MaxFinderCandidates = 64;
 		private const int RowsPerBatch = 16;
+		private const float AlignmentSearchModules = 8f;
+		private const int MaxAlignmentCandidates = 3;
+		private const int MaxPixelCount = int.MaxValue / 255; // keeps the summed-area table within int
 
 		private static readonly int[] FormatDecodeTable = BuildFormatTable();
 		private static readonly byte[] GfExp = BuildGfExp();
@@ -87,7 +90,7 @@ namespace Anaglyph.XR.QRCodes
 				return false;
 
 			using NativeArray<byte> nativeGray = new(pixelCount, Allocator.TempJob, NativeArrayOptions.UninitializedMemory);
-			NativeArray<byte>.Copy(grayscale.Slice(0, pixelCount).ToArray(), nativeGray, pixelCount);
+			grayscale.Slice(0, pixelCount).CopyTo(nativeGray.AsSpan());
 			return TryDecode(nativeGray, width, height, out text);
 		}
 
@@ -99,10 +102,10 @@ namespace Anaglyph.XR.QRCodes
 		{
 			text = null;
 			int pixelCount = width * height;
-			if (width < 21 || height < 21 || !grayscale.IsCreated || grayscale.Length < pixelCount)
+			if (width < 21 || height < 21 || pixelCount > MaxPixelCount || !grayscale.IsCreated || grayscale.Length < pixelCount)
 				return false;
 
-			using NativeArray<long> integral = new((width + 1) * (height + 1), Allocator.TempJob, NativeArrayOptions.ClearMemory);
+			using NativeArray<int> integral = new((width + 1) * (height + 1), Allocator.TempJob, NativeArrayOptions.UninitializedMemory);
 			using NativeArray<byte> binary = new(pixelCount, Allocator.TempJob, NativeArrayOptions.UninitializedMemory);
 			using NativeArray<FinderCenter> centers = new(MaxFinderCandidates, Allocator.TempJob, NativeArrayOptions.UninitializedMemory);
 			using NativeArray<int> centerCount = new(1, Allocator.TempJob, NativeArrayOptions.ClearMemory);
@@ -253,39 +256,45 @@ namespace Anaglyph.XR.QRCodes
 
 				float brEstX = topRight.x - topLeft.x + bottomLeft.x;
 				float brEstY = topRight.y - topLeft.y + bottomLeft.y;
-				float brX = brEstX;
-				float brY = brEstY;
-				float brSrc = dim - 3.5f;
 
 				if (version >= 2)
 				{
 					float scale = (dim - 7f - 3f) / (dim - 7f);
 					float estAlignX = topLeft.x + (brEstX - topLeft.x) * scale;
 					float estAlignY = topLeft.y + (brEstY - topLeft.y) * scale;
-					if (TryFindAlignmentPattern(binary, width, height, estAlignX, estAlignY, moduleSize, out float ax, out float ay))
+					List<Vector2> candidates = FindAlignmentCandidates(binary, width, height, estAlignX, estAlignY, moduleSize);
+					int tries = Math.Min(candidates.Count, MaxAlignmentCandidates);
+					for (int i = 0; i < tries; i++)
 					{
-						brX = ax;
-						brY = ay;
-						brSrc = dim - 6.5f;
+						if (TrySampleAndDecode(binary, width, height, dim, topLeft, topRight, bottomLeft,
+							    candidates[i].x, candidates[i].y, dim - 6.5f, out text))
+							return true;
 					}
 				}
 
-				PerspectiveTransform transform = PerspectiveTransform.QuadToQuad(
-					3.5f, 3.5f,
-					dim - 3.5f, 3.5f,
-					brSrc, brSrc,
-					3.5f, dim - 3.5f,
-					topLeft.x, topLeft.y,
-					topRight.x, topRight.y,
-					brX, brY,
-					bottomLeft.x, bottomLeft.y);
-
-				bool[,] modules = SampleGrid(binary, width, height, dim, transform);
-				if (TryDecodeModules(modules, out text))
+				if (TrySampleAndDecode(binary, width, height, dim, topLeft, topRight, bottomLeft, brEstX, brEstY, dim - 3.5f, out text))
 					return true;
 			}
 
 			return false;
+		}
+
+		private static bool TrySampleAndDecode(NativeArray<byte> binary, int width, int height, int dim,
+			FinderCenter topLeft, FinderCenter topRight, FinderCenter bottomLeft,
+			float bottomRightX, float bottomRightY, float bottomRightModule, out string text)
+		{
+			PerspectiveTransform transform = PerspectiveTransform.QuadToQuad(
+				3.5f, 3.5f,
+				dim - 3.5f, 3.5f,
+				bottomRightModule, bottomRightModule,
+				3.5f, dim - 3.5f,
+				topLeft.x, topLeft.y,
+				topRight.x, topRight.y,
+				bottomRightX, bottomRightY,
+				bottomLeft.x, bottomLeft.y);
+
+			bool[,] modules = SampleGrid(binary, width, height, dim, transform);
+			return TryDecodeModules(modules, out text);
 		}
 
 		private static bool[,] SampleGrid(NativeArray<byte> binary, int width, int height, int dim, PerspectiveTransform transform)
@@ -318,19 +327,23 @@ namespace Anaglyph.XR.QRCodes
 		private struct BuildIntegralImageJob : IJob
 		{
 			[ReadOnly] public NativeArray<byte> Gray;
-			[NativeDisableParallelForRestriction] public NativeArray<long> Integral;
+			public NativeArray<int> Integral;
 			public int Width;
 			public int Height;
 
 			public void Execute()
 			{
 				int stride = Width + 1;
+				for (int x = 0; x < stride; x++)
+					Integral[x] = 0;
+
 				for (int y = 0; y < Height; y++)
 				{
-					long rowSum = 0;
+					int rowSum = 0;
 					int srcRow = y * Width;
 					int dstRow = (y + 1) * stride;
 					int prevRow = y * stride;
+					Integral[dstRow] = 0;
 					for (int x = 0; x < Width; x++)
 					{
 						rowSum += Gray[srcRow + x];
@@ -344,7 +357,7 @@ namespace Anaglyph.XR.QRCodes
 		private struct AdaptiveThresholdJob : IJobParallelFor
 		{
 			[ReadOnly] public NativeArray<byte> Gray;
-			[ReadOnly] public NativeArray<long> Integral;
+			[ReadOnly] public NativeArray<int> Integral;
 			[WriteOnly, NativeDisableParallelForRestriction] public NativeArray<byte> Binary;
 			public int Width;
 			public int Height;
@@ -618,8 +631,8 @@ namespace Anaglyph.XR.QRCodes
 					for (int x = 0; x < Dim; x++)
 					{
 						Transform.Transform(x + 0.5f, fy, out float px, out float py);
-						int ix = (int)math.round(px);
-						int iy = (int)math.round(py);
+						int ix = (int)math.floor(px);
+						int iy = (int)math.floor(py);
 						Modules[row + x] = (byte)(ix >= 0 && ix < Width && iy >= 0 && iy < Height
 							? Binary[iy * Width + ix]
 							: 0);
@@ -652,36 +665,34 @@ namespace Anaglyph.XR.QRCodes
 			topRight = pointC;
 		}
 
-		private static bool TryFindAlignmentPattern(NativeArray<byte> binary, int width, int height,
-			float estX, float estY, float moduleSize, out float alignX, out float alignY)
+		/// <summary>
+		/// Finds alignment patterns near the estimate, nearest first. The estimate assumes no perspective,
+		/// so under a strong tilt it can be several modules off.
+		/// </summary>
+		private static List<Vector2> FindAlignmentCandidates(NativeArray<byte> binary, int width, int height,
+			float estX, float estY, float moduleSize)
 		{
-			alignX = estX;
-			alignY = estY;
-			int allowance = Mathf.CeilToInt(moduleSize * 4f);
+			List<Vector2> found = new();
+			int allowance = Mathf.CeilToInt(moduleSize * AlignmentSearchModules);
 			int minX = Math.Max(0, (int)estX - allowance);
 			int maxX = Math.Min(width - 1, (int)estX + allowance);
 			int minY = Math.Max(0, (int)estY - allowance);
 			int maxY = Math.Min(height - 1, (int)estY + allowance);
-			if (maxX - minX < 3 || maxY - minY < 3) return false;
+			if (maxX - minX < 3 || maxY - minY < 3) return found;
 
 			int[] sc = new int[3];
-			int midY = (minY + maxY) / 2;
-			int heightRange = maxY - minY;
-
-			for (int iGen = 0; iGen < heightRange; iGen++)
+			for (int y = minY; y <= maxY; y++)
 			{
-				int y = midY + ((iGen & 1) == 0 ? (iGen + 1) / 2 : -((iGen + 1) / 2));
-				if (y < minY || y > maxY) continue;
-
+				// The center row reads light, dark (the center module), light.
 				Array.Clear(sc, 0, 3);
 				int rowOffset = y * width;
 				int x = minX;
-				while (x <= maxX && binary[rowOffset + x] == 0) x++;
+				while (x <= maxX && binary[rowOffset + x] != 0) x++;
 				int state = 0;
 
 				for (; x <= maxX; x++)
 				{
-					if (binary[rowOffset + x] != 0)
+					if (binary[rowOffset + x] == 0)
 					{
 						if (state == 1) state = 2;
 						sc[state]++;
@@ -691,17 +702,7 @@ namespace Anaglyph.XR.QRCodes
 						if (state == 0) state = 1;
 						else if (state == 2)
 						{
-							if (FoundAlignCross(sc, moduleSize))
-							{
-								float cx = x - sc[2] - sc[1] * 0.5f;
-								float cy = CrossCheckAlignVertical(binary, width, height, y, (int)cx, sc[1] * 2, sc[0] + sc[1] + sc[2], moduleSize);
-								if (!float.IsNaN(cy))
-								{
-									alignX = cx;
-									alignY = cy;
-									return true;
-								}
-							}
+							AddAlignCandidate(binary, width, height, sc, x, y, moduleSize, found);
 							sc[0] = sc[2];
 							sc[1] = 1;
 							sc[2] = 0;
@@ -711,9 +712,68 @@ namespace Anaglyph.XR.QRCodes
 						sc[state]++;
 					}
 				}
+
+				if (state == 2)
+					AddAlignCandidate(binary, width, height, sc, maxX + 1, y, moduleSize, found);
 			}
 
-			return false;
+			Vector2 estimate = new(estX, estY);
+			found.Sort((a, b) => (a - estimate).sqrMagnitude.CompareTo((b - estimate).sqrMagnitude));
+			return found;
+		}
+
+		private static void AddAlignCandidate(NativeArray<byte> binary, int width, int height, int[] sc,
+			int runEnd, int row, float moduleSize, List<Vector2> found)
+		{
+			if (!FoundAlignCross(sc, moduleSize)) return;
+			float cx = runEnd - sc[2] - sc[1] * 0.5f;
+			float cy = CrossCheckAlignVertical(binary, width, height, row, (int)cx, sc[1] * 2, sc[0] + sc[1] + sc[2], moduleSize);
+			if (float.IsNaN(cy) || !HasAlignmentRings(binary, width, height, (int)cx, (int)cy, moduleSize)) return;
+
+			Vector2 center = new(cx, cy);
+			foreach (Vector2 existing in found)
+				if ((existing - center).sqrMagnitude <= moduleSize * moduleSize)
+					return;
+			found.Add(center);
+		}
+
+		/// <summary>
+		/// A lone dark data module also reads light-dark-light across, so this checks the outer dark ring
+		/// in all four directions as well.
+		/// </summary>
+		private static bool HasAlignmentRings(NativeArray<byte> binary, int width, int height, int cx, int cy, float moduleSize) =>
+			RingRunsMatch(binary, width, height, cx, cy, 1, 0, moduleSize) &&
+			RingRunsMatch(binary, width, height, cx, cy, -1, 0, moduleSize) &&
+			RingRunsMatch(binary, width, height, cx, cy, 0, 1, moduleSize) &&
+			RingRunsMatch(binary, width, height, cx, cy, 0, -1, moduleSize);
+
+		private static bool RingRunsMatch(NativeArray<byte> binary, int width, int height,
+			int x, int y, int dx, int dy, float moduleSize)
+		{
+			int limit = Mathf.CeilToInt(moduleSize * 2f) + 1;
+			int centerHalf = CountRun(binary, width, height, ref x, ref y, dx, dy, true, limit);
+			int lightRing = CountRun(binary, width, height, ref x, ref y, dx, dy, false, limit);
+			int darkRing = CountRun(binary, width, height, ref x, ref y, dx, dy, true, limit);
+			// The dark ring can run on into dark data modules, so only its start is checked.
+			float min = moduleSize * 0.4f;
+			float max = moduleSize * 1.6f + 1f;
+			return centerHalf <= moduleSize + 1f &&
+			       lightRing >= min && lightRing <= max &&
+			       darkRing >= min;
+		}
+
+		private static int CountRun(NativeArray<byte> binary, int width, int height,
+			ref int x, ref int y, int dx, int dy, bool dark, int limit)
+		{
+			int count = 0;
+			while (count <= limit && x >= 0 && x < width && y >= 0 && y < height &&
+			       (binary[y * width + x] != 0) == dark)
+			{
+				count++;
+				x += dx;
+				y += dy;
+			}
+			return count;
 		}
 
 		private static bool FoundAlignCross(int[] sc, float moduleSize)

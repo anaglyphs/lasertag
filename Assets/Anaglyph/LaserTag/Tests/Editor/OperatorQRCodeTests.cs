@@ -80,6 +80,59 @@ namespace Anaglyph.LaserTag.Tests.Editor
 			}
 		}
 
+		[TestCase("lasertag://lan/192.168.1.42", 0.35f)]
+		[TestCase("lasertag://lan/192.168.1.42", -0.4f)]
+		[TestCase("This is a longer payload that requires a multi-block Version 4+ QR code with Reed-Solomon interleaving!", 0.35f)]
+		[TestCase("This is a longer payload that requires a multi-block Version 4+ QR code with Reed-Solomon interleaving!", -0.4f)]
+		public void Decoder_ReadsCodeTiltedAwayFromCamera(string text, float farSideShrink)
+		{
+			bool[,] modules = QRCodeEncoder.Encode(text);
+			Assume.That(modules.GetLength(0), Is.GreaterThanOrEqualTo(29), "needs version 3+ for an alignment pattern");
+
+			byte[] gray = RenderTilted(modules, nearModulePixels: 9f, farSideShrink, out int width, out int height);
+
+			Assert.That(QRCodeDecoder.TryDecode(gray, width, height, out string decoded), Is.True);
+			Assert.That(decoded, Is.EqualTo(text));
+		}
+
+		/// <summary>
+		/// Renders the code turned about its vertical axis: the right edge is scaled by 1 / (1 + farSideShrink),
+		/// so modules shrink across the code as under a real perspective view.
+		/// </summary>
+		private static byte[] RenderTilted(bool[,] modules, float nearModulePixels, float farSideShrink, out int width, out int height)
+		{
+			const int quietModules = 4;
+			const int marginPixels = 20;
+			int size = modules.GetLength(0);
+			float total = size + 2 * quietModules;
+			float k = farSideShrink / total;
+			float maxScale = Mathf.Max(1f, 1f / (1f + farSideShrink));
+
+			width = Mathf.CeilToInt(nearModulePixels * total * maxScale) + 2 * marginPixels;
+			height = Mathf.CeilToInt(nearModulePixels * total * maxScale) + 2 * marginPixels;
+			float centerY = height * 0.5f;
+			byte[] gray = new byte[width * height];
+
+			for (int py = 0; py < height; py++)
+			{
+				for (int px = 0; px < width; px++)
+				{
+					// Inverse of x = s*u / (1 + k*u), y = s*(v - total/2) / (1 + k*u)
+					float x = px + 0.5f - marginPixels;
+					float u = x / (nearModulePixels - x * k);
+					float w = 1f + k * u;
+					float v = (py + 0.5f - centerY) * w / nearModulePixels + total * 0.5f;
+
+					int mx = Mathf.FloorToInt(u) - quietModules;
+					int my = Mathf.FloorToInt(v) - quietModules;
+					bool inCode = w > 0f && mx >= 0 && mx < size && my >= 0 && my < size;
+					gray[py * width + px] = inCode && modules[my, mx] ? (byte)40 : (byte)210;
+				}
+			}
+
+			return gray;
+		}
+
 		[Test]
 		public void Decoder_CorrectsBitErrorsViaReedSolomon()
 		{
