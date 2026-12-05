@@ -37,6 +37,7 @@ public final class BluetoothBeacon {
     private BluetoothLeScanner scanner;
     private ScanCallback scanCallback;
     private String scannedPrefixHex;
+    private boolean scanningEagerly;
 
     public BluetoothBeacon(Context context) {
         this.context = context;
@@ -57,8 +58,9 @@ public final class BluetoothBeacon {
             if (newAdvertiser == null) return false;
 
             AdvertiseSettings settings = new AdvertiseSettings.Builder()
-                    .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY)
-                    .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_HIGH)
+                    // every quarter second at a room's reach: players are nearby, and advertising lasts the whole session
+                    .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_BALANCED)
+                    .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_MEDIUM)
                     .setConnectable(false)
                     .build();
             AdvertiseData data = new AdvertiseData.Builder()
@@ -97,15 +99,19 @@ public final class BluetoothBeacon {
         forgetAdvertising();
     }
 
-    /** True while the scan for this prefix is running. Safe to repeat. The prefix is the UUID's leading characters. */
-    public synchronized boolean startScanning(String serviceUuidPrefix) {
+    /**
+     * True while the scan for this prefix is running. Safe to repeat. The prefix is the UUID's leading characters.
+     * An eager scan listens all the time; otherwise about a quarter of it. Android throttles an app that
+     * starts scanning five times in 30 seconds, so the mode should change rarely.
+     */
+    public synchronized boolean startScanning(String serviceUuidPrefix, boolean eager) {
         BluetoothAdapter adapter = enabledAdapter();
         if (adapter == null) {
             forgetScanning();
             return false;
         }
         String prefixHex = hexDigits(serviceUuidPrefix);
-        if (scanner != null && prefixHex.equals(scannedPrefixHex)) return true;
+        if (scanner != null && prefixHex.equals(scannedPrefixHex) && eager == scanningEagerly) return true;
 
         stopScanning();
         try {
@@ -116,7 +122,7 @@ public final class BluetoothBeacon {
                     .setServiceUuid(uuidFromHex(padded(prefixHex, '0')), uuidFromHex(padded(repeated('f', prefixHex.length()), '0')))
                     .build();
             ScanSettings settings = new ScanSettings.Builder()
-                    .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
+                    .setScanMode(eager ? ScanSettings.SCAN_MODE_LOW_LATENCY : ScanSettings.SCAN_MODE_BALANCED)
                     .build();
 
             ScanCallback newCallback = new ScanCallback() {
@@ -148,6 +154,7 @@ public final class BluetoothBeacon {
             scanner = newScanner;
             scanCallback = newCallback;
             scannedPrefixHex = prefixHex;
+            scanningEagerly = eager;
             return true;
         } catch (RuntimeException exception) {
             Log.w(TAG, "scan threw " + exception);

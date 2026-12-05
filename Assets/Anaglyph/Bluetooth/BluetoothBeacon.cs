@@ -36,10 +36,14 @@ namespace Anaglyph.Bluetooth
 			PlatformStopAdvertising();
 		}
 
-		public bool TryStartScanning(string serviceUuidPrefix)
+		/// <summary>
+		/// An eager scan hears advertisers sooner for more power. Android only, where switching
+		/// restarts the scan and five starts in 30 seconds get the app throttled.
+		/// </summary>
+		public bool TryStartScanning(string serviceUuidPrefix, bool eager)
 		{
 			scanningRequested = true;
-			return PlatformStartScanning(serviceUuidPrefix);
+			return PlatformStartScanning(serviceUuidPrefix, eager);
 		}
 
 		public void StopScanning()
@@ -78,8 +82,8 @@ namespace Anaglyph.Bluetooth
 
 		private void PlatformStopAdvertising() => javaBeacon?.Call("stopAdvertising");
 
-		private bool PlatformStartScanning(string serviceUuidPrefix) =>
-			HasPermissions() && JavaBeacon().Call<bool>("startScanning", serviceUuidPrefix);
+		private bool PlatformStartScanning(string serviceUuidPrefix, bool eager) =>
+			HasPermissions() && JavaBeacon().Call<bool>("startScanning", serviceUuidPrefix, eager);
 
 		private void PlatformStopScanning() => javaBeacon?.Call("stopScanning");
 
@@ -130,7 +134,7 @@ namespace Anaglyph.Bluetooth
 
 		private void PlatformStopAdvertising() => AnaglyphBluetoothBeaconStopAdvertising();
 
-		private bool PlatformStartScanning(string serviceUuidPrefix) =>
+		private bool PlatformStartScanning(string serviceUuidPrefix, bool eager) =>
 			AnaglyphBluetoothBeaconStartScanning(serviceUuidPrefix) != 0;
 
 		private void PlatformStopScanning() => AnaglyphBluetoothBeaconStopScanning();
@@ -151,7 +155,7 @@ namespace Anaglyph.Bluetooth
 		{
 		}
 
-		private bool PlatformStartScanning(string serviceUuidPrefix) => false;
+		private bool PlatformStartScanning(string serviceUuidPrefix, bool eager) => false;
 
 		private void PlatformStopScanning()
 		{

@@ -124,7 +124,9 @@ namespace Anaglyph.XR.VisualLocalization
 		}
 
 		/// <summary>The current frame into <see cref="Image"/>; hold the extractor first. False when there is none, or the head turns faster than <paramref name="maxAngularSpeed"/>.</summary>
-		public bool TryCapture(float maxAngularSpeed) => !HoldCapture && capture.TryCapture(Image, lastFrameTimestampNs, maxAngularSpeed);
+		// an unfocused headset is off the head or behind the system menu: nothing it sees is worth the networks' time
+		public bool TryCapture(float maxAngularSpeed) =>
+			!HoldCapture && AppFocus.IsFocused && capture.TryCapture(Image, lastFrameTimestampNs, maxAngularSpeed);
 
 		/// <summary>No frame is taken while this is set: the head is somewhere its image doesn't show yet.</summary>
 		public bool HoldCapture { get; set; }

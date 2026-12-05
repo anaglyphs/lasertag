@@ -478,6 +478,12 @@ namespace Anaglyph.Netcode
 			}
 		}
 
+		/// <summary>
+		/// Lets go of the Wi-Fi Direct group without touching Unity objects, so a background thread may
+		/// call it while the app is paused. The session itself ends at the next <see cref="Disconnect"/>.
+		/// </summary>
+		public static void LeaveDirectGroupWhilePaused() => LeaveDirectGroup();
+
 		private static void LeaveDirectGroup()
 		{
 			DirectSessionToken = "";

@@ -447,7 +447,7 @@ namespace Anaglyph.XR.SharedSpaces
 			// a headset with no camera has nothing to match the authority's map with
 			mapSync?.Update(IsRunning && SeesByCamera);
 
-			if (!queriesEnabled || queryInFlight || Time.unscaledTime < nextQuery || !SeesByCamera) return;
+			if (!queriesEnabled || queryInFlight || Time.unscaledTime < nextQuery || !SeesByCamera || !AppFocus.IsFocused) return;
 
 			// a headset waiting on an alignment runs the networks over fewer frames (while
 			// stopped, the pace is whoever else uses the localizer's to set)

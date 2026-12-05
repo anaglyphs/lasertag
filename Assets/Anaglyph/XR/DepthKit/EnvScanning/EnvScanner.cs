@@ -571,7 +571,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		/// </summary>
 		public void Scan()
 		{
-			if (!GpuResourcesCreated || !DepthKitDriver.DepthAvailable) return;
+			if (!GpuResourcesCreated || !DepthKitDriver.DepthAvailable || !AppFocus.IsFocused) return;
 
 			DepthKitDriver dkd = DepthKitDriver.Instance;
 

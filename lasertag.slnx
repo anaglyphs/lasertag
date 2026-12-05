@@ -32,7 +32,6 @@
   <Project Path="Anaglyph.Audio.Editor.csproj" />
   <Project Path="Anaglyph.LaserTag.MenuRuntimeTests.csproj" />
   <Project Path="Meshia.MeshSimplification.Editor.csproj" />
-  <Project Path="Assembly-CSharp.csproj" />
   <Project Path="Anaglyph.InGameConsole.csproj" />
   <Project Path="Anaglyph.WifiDirect.csproj" />
   <Project Path="Anaglyph.StrikerSupport.csproj" />

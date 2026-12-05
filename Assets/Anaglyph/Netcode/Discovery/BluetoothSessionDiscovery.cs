@@ -25,11 +25,13 @@ namespace Anaglyph.Netcode
 		private const int PayloadIndex = 5;
 		private const int PayloadByteCount = UuidByteCount - PayloadIndex;
 		private const float RefreshSeconds = 0.5f;
+		// a headset that just opened the menu wants to find a session at once; one left there for long can wait a few seconds
+		private const float EagerScanSeconds = 30f;
 
 		private BluetoothBeacon beacon;
 		private float nextRefresh;
-		private bool paused;
 		private string unadvertisableSession;
+		private float? listeningSince;
 
 		private void Awake()
 		{
@@ -37,13 +39,20 @@ namespace Anaglyph.Netcode
 			else enabled = false;
 		}
 
-		private void OnApplicationPause(bool isPaused) => paused = isPaused;
+		// Update stops while the app is paused, so the radio is let go here
+		private void OnApplicationPause(bool isPaused)
+		{
+			if (isPaused) StopRadio();
+		}
 
-		private void OnDisable()
+		private void OnDisable() => StopRadio();
+
+		private void StopRadio()
 		{
 			beacon?.StopScanning();
 			beacon?.StopAdvertising();
 			SessionDiscovery.SetReceiving(this, false);
+			listeningSince = null;
 		}
 
 		private void OnDestroy() => beacon?.Dispose();
@@ -53,11 +62,17 @@ namespace Anaglyph.Netcode
 			if (Time.unscaledTime < nextRefresh) return;
 			nextRefresh = Time.unscaledTime + RefreshSeconds;
 
-			SessionDiscoveryActivity activity = paused ? SessionDiscoveryActivity.Disabled : SessionDiscovery.Activity;
+			SessionDiscoveryActivity activity = SessionDiscovery.Activity;
 
 			bool listening = activity == SessionDiscoveryActivity.Listening;
-			if (!listening) beacon.StopScanning();
-			SessionDiscovery.SetReceiving(this, listening && beacon.TryStartScanning(UuidPrefix));
+			if (listening) listeningSince ??= Time.unscaledTime;
+			else
+			{
+				beacon.StopScanning();
+				listeningSince = null;
+			}
+			bool eager = Time.unscaledTime - listeningSince < EagerScanSeconds;
+			SessionDiscovery.SetReceiving(this, listening && beacon.TryStartScanning(UuidPrefix, eager));
 
 			string serviceUuid = activity == SessionDiscoveryActivity.Advertising
 				? ServiceUuidFor(SessionDiscovery.CurrentAdvertisement())
