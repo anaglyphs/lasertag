@@ -6,7 +6,7 @@
     <ui:Template name="OperatorMapsPage" src="project://database/Assets/Anaglyph/LaserTag/Operator/OperatorMapsPage.uxml?fileID=9197481963319205126&amp;guid=7e3af4252ef249ed8ae61e7784be2de2&amp;type=3#OperatorMapsPage"/>
     <Style src="project://database/Assets/Anaglyph/LaserTag/Interface/LaserTagStyle.uss?fileID=7433441132597879392&amp;guid=9bde092a3b54b4999a5046033ab19531&amp;type=3#LaserTagStyle"/>
     <Style src="project://database/Assets/Anaglyph/LaserTag/Operator/OperatorStyle.uss?fileID=7433441132597879392&amp;guid=50e7e683e56714de0b0ad7967c86b879&amp;type=3#OperatorStyle"/>
-    <ui:VisualElement name="root" style="flex-grow: 1;">
+    <ui:VisualElement name="root" class="neutral-panel" style="flex-grow: 1;">
         <ui:TwoPaneSplitView name="root-split" orientation="Horizontal" fixed-pane-index="0" fixed-pane-initial-dimension="400">
             <ui:TwoPaneSplitView name="sidebar-split" orientation="Vertical" fixed-pane-index="0" fixed-pane-initial-dimension="400">
                 <Anaglyph.Menu.NavView first-page="network-page" name="network-nav" class="menu-root" style="height: auto; min-height: 400px;">
@@ -112,10 +112,9 @@
                     </ui:Tab>
                 </ui:TabView>
             </ui:TwoPaneSplitView>
-            <ui:TwoPaneSplitView name="main-split" orientation="Vertical" fixed-pane-index="0" fixed-pane-initial-dimension="600">
+            <ui:TwoPaneSplitView name="main-split" orientation="Vertical" fixed-pane-index="1" fixed-pane-initial-dimension="300">
                 <ui:VisualElement name="viewport" style="height: auto; min-width: 400px; min-height: 400px;"/>
-                <ui:VisualElement name="client-list-panel" class="client-list-content menu-root panel-content" style="flex-grow: 1; min-height: 100px; min-width: 400px;">
-                    <ui:Label name="client-count" class="body-copy title"/>
+                <ui:VisualElement name="client-list-panel" class="client-list-content menu-root" style="flex-grow: 1; min-height: 100px; min-width: 400px;">
                     <ui:MultiColumnListView name="client-list" fixed-item-height="32" selection-type="Single" sorting-mode="None" show-alternating-row-backgrounds="ContentOnly">
                         <ui:Columns stretch-mode="Grow">
                             <ui:Column name="client" width="110" min-width="90"/>

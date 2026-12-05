@@ -1,3 +1,22 @@
+/* Desktop controls keep the shared compact sizes but need larger text than the mobile-sized defaults.
+   Matches every descendant because the shared theme redeclares these variables on every element. */
+#root,
+#root * {
+    --font-size-body: 24px;
+    --font-size-small: 18px;
+}
+
+/* A split view whose second pane is fixed draws its divider over that pane's edge and leaves the
+   gap it reserves for the divider empty; shift the divider into the gap. */
+#main-split > .unity-two-pane-split-view__dragline-anchor {
+    translate: 0 -4px;
+}
+
+/* Split view dividers separate the panels */
+#root-split .menu-root {
+    border-width: 0;
+}
+
 .operator-panel {
     align-self: flex-start;
     width: 620px;
@@ -50,6 +69,22 @@
 
 #tabs {
     min-height: 160px;
+}
+
+/* Tabs sit flush on the view they switch, inset from the panel edge everywhere else */
+#tabs .unity-tab-view__header-container {
+    border-bottom-width: 0;
+    padding-top: var(--spacing-medium, 8px);
+    padding-left: var(--spacing-medium, 8px);
+    padding-right: var(--spacing-medium, 8px);
+}
+
+#tabs .unity-tab__header {
+    border-width: 0;
+}
+
+#tabs .unity-tab__content-container {
+    padding-top: 0;
 }
 
 #viewport {

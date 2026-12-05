@@ -61,7 +61,6 @@ namespace Anaglyph.LaserTag.Operator
 		private bool mapSettingsPresented;
 		private MenuAlerts mapAlerts;
 
-		private Label clientCountLabel;
 		private MultiColumnListView clientList;
 		private readonly List<OperatorHost.ConnectedClient> clients = new();
 		private ulong? followedClientId;
@@ -88,7 +87,7 @@ namespace Anaglyph.LaserTag.Operator
 
 		private const string sidebarWidthPref = "OperatorMenu.SidebarWidth";
 		private const string networkHeightPref = "OperatorMenu.NetworkHeight";
-		private const string viewportHeightPref = "OperatorMenu.ViewportHeight";
+		private const string clientListHeightPref = "OperatorMenu.ClientListHeight";
 
 		private TwoPaneSplitView rootSplit;
 		private TwoPaneSplitView sidebarSplit;
@@ -134,7 +133,6 @@ namespace Anaglyph.LaserTag.Operator
 			VisualElement clientPanel = Require<VisualElement>(root, "client-list-panel");
 			clientList = Require<MultiColumnListView>(clientPanel, "client-list");
 			ConfigureClientList();
-			clientCountLabel = Require<Label>(clientPanel, "client-count");
 
 			headsetConfiguration = GetComponent<HeadsetConfiguration>();
 			hostSettingsPage = networkNav.GetPage("host-settings-page");
@@ -495,15 +493,15 @@ namespace Anaglyph.LaserTag.Operator
 			if (PlayerPrefs.HasKey(networkHeightPref))
 				sidebarSplit.fixedPaneInitialDimension = PlayerPrefs.GetFloat(networkHeightPref);
 
-			if (PlayerPrefs.HasKey(viewportHeightPref))
-				mainSplit.fixedPaneInitialDimension = PlayerPrefs.GetFloat(viewportHeightPref);
+			if (PlayerPrefs.HasKey(clientListHeightPref))
+				mainSplit.fixedPaneInitialDimension = PlayerPrefs.GetFloat(clientListHeightPref);
 		}
 
 		private void SaveSplitSizes()
 		{
 			StoreDimension(sidebarWidthPref, rootSplit?.fixedPane?.resolvedStyle.width ?? 0);
 			StoreDimension(networkHeightPref, sidebarSplit?.fixedPane?.resolvedStyle.height ?? 0);
-			StoreDimension(viewportHeightPref, mainSplit?.fixedPane?.resolvedStyle.height ?? 0);
+			StoreDimension(clientListHeightPref, mainSplit?.fixedPane?.resolvedStyle.height ?? 0);
 			PlayerPrefs.Save();
 
 			rootSplit = null;
@@ -722,9 +720,6 @@ namespace Anaglyph.LaserTag.Operator
 
 			clientList.RefreshItems();
 			SyncFollowedClientSelection();
-			clientCountLabel.text = !OperatorHost.IsHosting
-				? MenuCopy.Get("OperatorMenu", "session.stopped")
-				: MenuCopy.Format("OperatorMenu", "client.count", clients.Count);
 		}
 
 		private void SyncFollowedClientSelection()

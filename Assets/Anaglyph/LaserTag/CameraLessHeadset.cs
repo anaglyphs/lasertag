@@ -22,7 +22,10 @@ namespace Anaglyph.LaserTag
 #if UNITY_EDITOR
 				if (SimulatedInEditor) return true;
 #endif
-				return !HandheldAR.IsActive && MetaPermissionChecks.CheckEnvironmentDepth() == CapabilitySupport.Unsupported;
+				// Depth-less headsets with camera access but no Meta shared anchors (Snapdragon Spaces) align by camera
+				return !HandheldAR.IsActive &&
+				       MetaPermissionChecks.CheckEnvironmentDepth() == CapabilitySupport.Unsupported &&
+				       MetaPermissionChecks.CheckSharedSpatialAnchors().support == CapabilitySupport.Supported;
 			}
 		}
 	}
