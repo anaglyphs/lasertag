@@ -4,6 +4,7 @@ using UnityEngine.XR.OpenXR.Features.Extensions.PerformanceSettings;
 using Unity.Collections;
 using UnityEngine.XR;
 using UnityEngine.XR.Management;
+using UnityEngine.XR.OpenXR.Features.Meta;
 #endif
 
 namespace Anaglyph.XR
