@@ -92,7 +92,12 @@ namespace Anaglyph.XR.DepthKit.EnvScanning.Editor
 		{
 			try
 			{
-				using EnvScan scan = await EnvScan.CaptureAsync(scanner, label: name);
+				EnvScan scan = await EnvScan.CaptureAsync(scanner, label: name);
+				if (scan == null)
+				{
+					Debug.LogWarning($"[{nameof(EnvScan)}] the live map was cleared while it was read: nothing saved");
+					return;
+				}
 				string path = scan.Save(name);
 				Debug.Log($"[{nameof(EnvScan)}] saved {scan} to {path}");
 			}
@@ -106,7 +111,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning.Editor
 		{
 			try
 			{
-				using EnvScan scan = EnvScan.Load(name);
+				EnvScan scan = EnvScan.Load(name);
 				scanner.Clear();
 				int uploaded = scan.UploadInto(scanner);
 				Debug.Log($"[{nameof(EnvScan)}] loaded {uploaded} chunks of {scan} into the live map");

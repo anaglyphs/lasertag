@@ -81,7 +81,12 @@ namespace Anaglyph.XR.SharedSpaces
 		{
 			try
 			{
-				using EnvScan scan = await capture();
+				EnvScan scan = await capture();
+				if (scan == null)
+				{
+					info.AppendLine($"{name}: the scan was cleared while it was read");
+					return;
+				}
 				scan.Save(Path.Combine(folder, name + EnvScan.Extension));
 				info.AppendLine($"{name}: {scan}");
 			}

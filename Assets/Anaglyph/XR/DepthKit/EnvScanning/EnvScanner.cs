@@ -161,6 +161,11 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		/// <summary>A whole chunk was fused in through <see cref="UploadChunk"/>.</summary>
 		public event Action<int> ChunkUploaded = delegate { };
 
+		/// <summary>A saved scan finished fusing into the live map: peers that never saw it may want it.</summary>
+		public event Action ScanRestored = delegate { };
+
+		internal void RaiseScanRestored() => ScanRestored.Invoke();
+
 		public readonly struct CapturedFrame
 		{
 			public readonly DepthFrameHeader header;

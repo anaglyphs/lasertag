@@ -147,6 +147,7 @@ namespace Anaglyph.LaserTag.EnvSyncing
 			{
 				EnvScanner.Instance.Cleared += OnScanCleared;
 				EnvScanner.Instance.FrameCaptured += OnFrameCaptured;
+				EnvScanner.Instance.ScanRestored += OnScanRestored;
 				EnvScanner.Instance.IntegrationGate = this;
 			}
 		}
@@ -159,6 +160,7 @@ namespace Anaglyph.LaserTag.EnvSyncing
 			{
 				EnvScanner.Instance.Cleared -= OnScanCleared;
 				EnvScanner.Instance.FrameCaptured -= OnFrameCaptured;
+				EnvScanner.Instance.ScanRestored -= OnScanRestored;
 				EnvScanner.Instance.IntegrationGate = null;
 			}
 
@@ -419,6 +421,19 @@ namespace Anaglyph.LaserTag.EnvSyncing
 
 		// ---- snapshots ---------------------------------------------------------
 
+		// a snapshot request standing for every peer at once
+		private const ulong EveryPeer = ulong.MaxValue;
+
+		/// <summary>
+		/// A saved scan was restored after peers may have taken their snapshot: they get the
+		/// authority's whole scan again, which fuses over what they hold
+		/// </summary>
+		private void OnScanRestored()
+		{
+			if (!SyncBus.Active || !SyncBus.IsAuthority || !CanShareScan || !CurrentFrame.IsSet) return;
+			snapshotQueue.Enqueue((EveryPeer, CurrentFrame));
+		}
+
 		private void OnSnapshotRequested(ulong sender, SpaceFrame context)
 		{
 			if (sender == SyncBus.LocalClientId) return;
@@ -480,7 +495,9 @@ namespace Anaglyph.LaserTag.EnvSyncing
 						WriteContext(payload, request.context);
 						SyncBytes.Write(payload, ChunkIndexOffset, chunkIndex);
 
-						chunkEvent.RaiseTo(request.client, new ArraySegment<byte>(payload, 0, (int)sendEncoding.Length));
+						ArraySegment<byte> chunk = new(payload, 0, (int)sendEncoding.Length);
+						if (request.client == EveryPeer) chunkEvent.Raise(chunk);
+						else chunkEvent.RaiseTo(request.client, chunk);
 						statChunksSent++;
 
 						if (++sentThisFrame >= snapshotChunksPerFrame)

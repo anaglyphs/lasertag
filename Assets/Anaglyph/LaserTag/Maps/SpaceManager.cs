@@ -51,6 +51,7 @@ namespace Anaglyph.LaserTag.Maps
 		[NonSerialized] private Space space;
 		[NonSerialized] private Map map;
 		private VisualMapPersistence visualMaps;
+		private EnvScanPersistence envScans;
 		private CancellationTokenSource lifetime;
 		private CancellationTokenSource shown;
 		private bool dirty, forceVisualSave, shuttingDown;
@@ -120,6 +121,10 @@ namespace Anaglyph.LaserTag.Maps
 #endif
 			spaces.AddRange(store.LoadAll());
 			visualMaps = new VisualMapPersistence(store);
+			envScans = new EnvScanPersistence(store);
+			// the scan lives and dies with the visual map: written while it is, restored once it relocalizes
+			visualMaps.Saving += envScans.Save;
+			visualMaps.Relocalized += restored => { if (restored == space && shown != null) envScans.Restore(restored, shown.Token); };
 			Objects = new MapObjects(this, objectDatabase);
 			Discovery = new SpaceDiscovery(colocationManager, visualMaps);
 			Sync = new SpaceSync(this);

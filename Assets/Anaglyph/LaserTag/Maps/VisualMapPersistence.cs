@@ -68,6 +68,11 @@ namespace Anaglyph.LaserTag.Maps
 
 		private int mapsLoading;
 
+		/// <summary>An unforced or forced save of the space's map is being written: the live world is in the space's frame.</summary>
+		public event Action<Space> Saving = delegate { };
+		/// <summary>The space's saved map relocalized the rig: the live world is back in the space's frame.</summary>
+		public event Action<Space> Relocalized = delegate { };
+
 		public bool HasMap(Space space) => space != null && store.HasVisualMap(space.id);
 
 		/// <summary>The catalog's vocabulary, read once; null until the first map saved builds it.</summary>
@@ -157,7 +162,11 @@ namespace Anaglyph.LaserTag.Maps
 				catch (Exception e) { Debug.LogException(e); }
 				finally { writesInFlight--; }
 			}
-			else WriteAsync(data, path, sequence, revision, space.id, sources, mayBuildVocabulary).RunUntilCancelled();
+			else
+			{
+				WriteAsync(data, path, sequence, revision, space.id, sources, mayBuildVocabulary).RunUntilCancelled();
+				Saving.Invoke(space);
+			}
 		}
 
 		private async Awaitable WriteAsync(VisualMapData data, string path, int sequence, int revision, string spaceId,
@@ -396,7 +405,7 @@ namespace Anaglyph.LaserTag.Maps
 			if (!provider.RelocalizeAgainstMap(guessed))
 			{
 				// a device with no rig is in the space's frame already, as the map is
-				if (!provider.IsAvailable) Verified(space);
+				if (!provider.IsAvailable) RelocalizedAgainst(space);
 				else Debug.Log($"[{nameof(VisualMapPersistence)}] couldn't relocalize against the saved map for space {space.id}: it is not replaced");
 				return;
 			}
@@ -417,7 +426,7 @@ namespace Anaglyph.LaserTag.Maps
 					if (!provider) return;
 					if (provider.Alignment.CurrentPhase != CanonAlignment.Phase.Relocalizing)
 					{
-						if (provider.Alignment.CurrentPhase == CanonAlignment.Phase.Aligned && !placeUnfamiliar) Verified(space);
+						if (provider.Alignment.CurrentPhase == CanonAlignment.Phase.Aligned && !placeUnfamiliar) RelocalizedAgainst(space);
 						return;
 					}
 					if (localizer.Map.Count >= loadedKeyframes / 2 || restores >= 3) continue;
@@ -444,6 +453,12 @@ namespace Anaglyph.LaserTag.Maps
 		private void Verified(Space space)
 		{
 			if (unverifiedSpace == space.id) unverifiedSpace = null;
+		}
+
+		private void RelocalizedAgainst(Space space)
+		{
+			Verified(space);
+			Relocalized.Invoke(space);
 		}
 
 		/// <summary>Forgets what was saved: the next unforced save writes.</summary>

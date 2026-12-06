@@ -7,7 +7,8 @@ using UnityEngine;
 namespace Anaglyph.LaserTag.Maps
 {
 	/// <summary>
-	/// The space files in one directory: <c>&lt;id&gt;.json</c> for a space, <c>&lt;id&gt;.vmap</c> for its visual map and one
+	/// The space files in one directory: <c>&lt;id&gt;.json</c> for a space, <c>&lt;id&gt;.vmap</c> for its visual map,
+	/// <c>&lt;id&gt;.envscan</c> for its environment scan and one
 	/// <c>vocabulary.vvoc</c> for the catalog. Only maps with objects are kept, and only the
 	/// spaces <see cref="Keeps"/> says. Every write goes to a <c>.tmp</c> file first and
 	/// replaces the old one. One unreadable file is skipped and logged; it never makes the
@@ -20,6 +21,7 @@ namespace Anaglyph.LaserTag.Maps
 		// files of tag anchors that versions with tag alignment left beside a space: never a space, deleted with it
 		private const string PrivateSuffix = ".private.json";
 		private const string VisualMapExtension = ".vmap";
+		private const string EnvScanExtension = ".envscan";
 
 		public string Directory { get; }
 
@@ -42,6 +44,7 @@ namespace Anaglyph.LaserTag.Maps
 		public string SpacePath(string id) => Path.Combine(Directory, id + ".json");
 		private string PrivatePath(string id) => Path.Combine(Directory, id + PrivateSuffix);
 		public string VisualMapPath(string id) => Path.Combine(Directory, id + VisualMapExtension);
+		public string EnvScanPath(string id) => Path.Combine(Directory, id + EnvScanExtension);
 		public string VocabularyPath => Path.Combine(Directory, VocabularyFile);
 
 		public bool HasVisualMap(string id) => Space.ValidId(id) && File.Exists(VisualMapPath(id));
@@ -114,11 +117,12 @@ namespace Anaglyph.LaserTag.Maps
 			return WriteAtomically(SpacePath(space.id), JsonUtility.ToJson(kept, true));
 		}
 
-		/// <summary>Removes the space and its visual map. True when nothing of it is left.</summary>
+		/// <summary>Removes the space, its visual map and its scan. True when nothing of it is left.</summary>
 		public bool Delete(string id)
 		{
 			if (!Space.ValidId(id)) return false;
 			bool success = DeleteVisualMap(id);
+			success &= DeleteWithTemps(id, EnvScanExtension);
 			foreach (string path in new[] { SpacePath(id), SpacePath(id) + ".tmp", PrivatePath(id), PrivatePath(id) + ".tmp" })
 				success &= TryDelete(path);
 			return success;
@@ -142,11 +146,16 @@ namespace Anaglyph.LaserTag.Maps
 		public bool DeleteVisualMap(string id)
 		{
 			if (!Space.ValidId(id)) return false;
-			bool success = TryDelete(VisualMapPath(id));
+			return DeleteWithTemps(id, VisualMapExtension);
+		}
+
+		private bool DeleteWithTemps(string id, string extension)
+		{
+			bool success = TryDelete(Path.Combine(Directory, id + extension));
 			if (!System.IO.Directory.Exists(Directory)) return success;
 			try
 			{
-				foreach (string temp in System.IO.Directory.GetFiles(Directory, id + VisualMapExtension + ".*tmp")) success &= TryDelete(temp);
+				foreach (string temp in System.IO.Directory.GetFiles(Directory, id + extension + ".*tmp")) success &= TryDelete(temp);
 			}
 			catch (Exception e) when (e is IOException or UnauthorizedAccessException)
 			{
