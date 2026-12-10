@@ -782,10 +782,15 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 3f3d1d60081b3413e95c5a9f515b8ecf, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::XRDisplaySettings
-  targetRefreshRate: 90
+  busy:
+    refreshRate: 90
+    cpu: 50
+    gpu: 50
+  idle:
+    refreshRate: 72
+    cpu: 25
+    gpu: 25
   foveationLevel: 0.1
-  cpuPerformanceLevel: 50
-  gpuPerformanceLevel: 50
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0

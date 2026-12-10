@@ -47,6 +47,7 @@ namespace Anaglyph.LaserTag.Player
 		public static event Action Respawned = delegate { };
 		public static event Action Damaged = delegate { };
 		public static event Action<byte> TeamChanged = delegate { };
+		public static event Action<bool> FriendlyBaseChanged = delegate { };
 
 		[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
 		private static void ResetStatics()
@@ -56,6 +57,7 @@ namespace Anaglyph.LaserTag.Player
 			Respawned = delegate { };
 			Damaged = delegate { };
 			TeamChanged = delegate { };
+			FriendlyBaseChanged = delegate { };
 		}
 
 		private void Awake()
@@ -155,13 +157,15 @@ namespace Anaglyph.LaserTag.Player
 			if (inPlay)
 				return;
 
-			IsInFriendlyBase = false;
+			SetInFriendlyBase(false);
 			ClearPassthroughEffects();
 		}
 
 		public void SetInFriendlyBase(bool inFriendlyBase)
 		{
+			if (IsInFriendlyBase == inFriendlyBase) return;
 			IsInFriendlyBase = inFriendlyBase;
+			FriendlyBaseChanged.Invoke(inFriendlyBase);
 		}
 
 		public void SetTeam(byte team)

@@ -255,7 +255,8 @@ namespace Anaglyph.LaserTag.Player
 		private void ApplyProjectileDamageRpc(IDamageable.Data data, Vector3 position)
 		{
 			if (!ApplyDamage(data.damage, data.playerID)) return;
-			if (NetworkManager.LocalClientId == data.playerID)
+			// a player caught in their own blast gets no hit marker
+			if (NetworkManager.LocalClientId == data.playerID && data.playerID != OwnerClientId)
 				IDamageable.NotifyDamageDealt(position, this, data);
 		}
 

@@ -6,10 +6,10 @@ PhysicsMaterial:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_Name: Smoke Grenade
+  m_Name: Grenade
   serializedVersion: 2
   m_DynamicFriction: 0.6
   m_StaticFriction: 0.7
-  m_Bounciness: 0.3
+  m_Bounciness: 0.4
   m_FrictionCombine: 0
-  m_BounceCombine: 0
+  m_BounceCombine: 3

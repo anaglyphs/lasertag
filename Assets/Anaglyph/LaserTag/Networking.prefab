@@ -166,6 +166,10 @@ MonoBehaviour:
     PrewarmCount: 50
   - Prefab: {fileID: 793076488038798558, guid: 2af74696a5ee54ae6ad7fd276f039cfe, type: 3}
     PrewarmCount: 4
+  - Prefab: {fileID: 7931300315933637578, guid: d36bdde39c51d49bb8815195931bc0a4, type: 3}
+    PrewarmCount: 4
+  - Prefab: {fileID: 5659538737503982103, guid: 15deaa1d989ae4f2ea1e17b46a6e52db, type: 3}
+    PrewarmCount: 4
 --- !u!114 &8500694417332680183
 MonoBehaviour:
   m_ObjectHideFlags: 0

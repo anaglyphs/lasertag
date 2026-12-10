@@ -9,8 +9,8 @@ using UnityEngine.InputSystem;
 namespace Anaglyph.LaserTag.Weapons.Grenades
 {
 	/// <summary>
-	/// Lobs a few grenades per life. The rounds refill on respawn, not when the weapon
-	/// reappears, so dying is the only way to reload.
+	/// Lobs a few grenades per life. The rounds refill on respawn or when the player
+	/// re-enters their friendly base.
 	/// </summary>
 	[RequireComponent(typeof(HandSubject))]
 	public class GrenadeLauncher : MonoBehaviour, IWeapon
@@ -50,11 +50,13 @@ namespace Anaglyph.LaserTag.Weapons.Grenades
 			TryGetComponent(out hand);
 			Rounds = roundsPerLife;
 			MainPlayer.Respawned += Refill;
+			MainPlayer.FriendlyBaseChanged += OnFriendlyBaseChanged;
 		}
 
 		private void OnDestroy()
 		{
 			MainPlayer.Respawned -= Refill;
+			MainPlayer.FriendlyBaseChanged -= OnFriendlyBaseChanged;
 		}
 
 		private void OnEnable()
@@ -69,6 +71,12 @@ namespace Anaglyph.LaserTag.Weapons.Grenades
 		}
 
 		private void Refill() => Rounds = roundsPerLife;
+
+		private void OnFriendlyBaseChanged(bool inFriendlyBase)
+		{
+			if (inFriendlyBase)
+				Rounds = roundsPerLife;
+		}
 
 		public void OnFire(InputAction.CallbackContext context)
 		{

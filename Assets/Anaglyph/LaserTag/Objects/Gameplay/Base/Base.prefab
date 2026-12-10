@@ -335,9 +335,11 @@ MonoBehaviour:
   distanceFromWall: 0.12
   armHeight: 1.1
   maxWeaponsPerRow: 4
-  spacingAlongWall: 0.45
+  rowAngleDegrees: 66
   rowSpacing: 0.35
   touchPadding: 0.03
+  regrowDelaySeconds: 0.5
+  regrowSeconds: 0.4
 --- !u!1 &3063152390251463876
 GameObject:
   m_ObjectHideFlags: 0

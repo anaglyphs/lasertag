@@ -32,6 +32,7 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 			public float serverTimeShot;
 			public ushort groupId;
 			public ushort groupSize;
+			public bool hitsShooter;
 
 			public bool IsGrouped => groupSize > 1;
 
@@ -68,6 +69,11 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 			assignedGroupSize = groupSize;
 		}
 
+		private bool assignedHitsShooter;
+
+		/// <summary>Call before spawning, for shots fired by something other than the shooter's body, such as a turret.</summary>
+		public void AllowHittingShooter() => assignedHitsShooter = true;
+
 		private void Awake()
 		{
 			shotSync.OnValueChanged += OnShot;
@@ -86,7 +92,10 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 					serverTimeShot = ServerTime,
 					groupId = assignedGroupId,
 					groupSize = assignedGroupSize,
+					hitsShooter = assignedHitsShooter,
 				};
+				// pooled bullets are reused
+				assignedHitsShooter = false;
 				shotSync.Value = shotData;
 			}
 			else
@@ -171,7 +180,7 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 				: Physics.RaycastNonAlloc(from, direction, castHits, distance,
 					Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
 
-			Transform shooter = NetworkManager.SpawnManager.GetPlayerNetworkObject(OwnerClientId)?.transform;
+			Transform shooter = Shot.hitsShooter ? null : NetworkManager.SpawnManager.GetPlayerNetworkObject(OwnerClientId)?.transform;
 			bool found = false;
 			for (int i = 0; i < hitCount; i++)
 			{
@@ -200,16 +209,11 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 			};
 
 			HitRpc(physHit.point, physHit.normal);
-			Collider col = physHit.collider;
-			IProjectileDamageReceiver receiver = col.GetComponentInParent<IProjectileDamageReceiver>();
-			if (receiver != null)
-				receiver.ReceiveProjectileHit(new ProjectileHit
-				{
-					damage = damageData,
-					position = physHit.point
-				});
-			else
-				IDamageable.DamageParentOf(col, physHit.point, damageData);
+			ProjectileHit.Deliver(physHit.collider, new ProjectileHit
+			{
+				damage = damageData,
+				position = physHit.point
+			});
 		}
 
 		private void DrawDebug()

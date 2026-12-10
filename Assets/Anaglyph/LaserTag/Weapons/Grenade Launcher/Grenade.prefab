@@ -16,7 +16,7 @@ GameObject:
   - component: {fileID: 1269513429609870607}
   - component: {fileID: 6840552771477153694}
   m_Layer: 0
-  m_Name: Smoke Grenade
+  m_Name: Grenade
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -111,7 +111,7 @@ SphereCollider:
   m_ProvidesContacts: 0
   m_Enabled: 1
   serializedVersion: 3
-  m_Radius: 0.03
+  m_Radius: 0.05
   m_Center: {x: 0, y: 0, z: 0}
 --- !u!114 &2648520614915914823
 MonoBehaviour:
@@ -187,13 +187,17 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 7feb60dd54eb045f9bc500329f54ff00, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Anaglyph.Lasertag::Anaglyph.LaserTag.Weapons.Grenades.SmokeGrenade
+  m_EditorClassIdentifier: Anaglyph.Lasertag::Anaglyph.LaserTag.Weapons.Grenades.Grenade
   ShowTopMostFoldoutHeaderGroup: 1
   launchSpeed: 8
-  impactFuse: 0.75
-  maxFuse: 3
-  landedDamping: 4
-  burstSFX: {fileID: 8300000, guid: 4083a17f54a820948bb1db48ce9920ed, type: 3}
+  fuseSeconds: 2.5
+  blastRadius: 5
+  maxDamage: 300
+  blastBlockers:
+    serializedVersion: 2
+    m_Bits: 4294967291
+  explosionPrefab: {fileID: 751370077775210966, guid: af1917a990a704261b21c0669d900f35, type: 3}
+  explodeSFX: {fileID: 8300000, guid: 4083a17f54a820948bb1db48ce9920ed, type: 3}
   despawnDelay: 1
 --- !u!1 &6626559301836804463
 GameObject:
@@ -223,7 +227,7 @@ Transform:
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
   m_LocalPosition: {x: 0, y: 0, z: 0}
-  m_LocalScale: {x: 0.03, y: 0.03, z: 0.03}
+  m_LocalScale: {x: 0.05, y: 0.05, z: 0.05}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 6019166418999473510}

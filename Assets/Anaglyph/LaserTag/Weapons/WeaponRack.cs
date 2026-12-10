@@ -16,7 +16,7 @@ namespace Anaglyph.LaserTag.Weapons
 		[SerializeField] private float distanceFromWall = 0.12f;
 		[SerializeField] private float armHeight = 1.1f;
 		[SerializeField, Min(1)] private int maxWeaponsPerRow = 4;
-		[SerializeField, Min(0.01f)] private float spacingAlongWall = 0.45f;
+		[SerializeField, Min(0.01f)] private float rowAngleDegrees = 66f;
 		[SerializeField, Min(0.01f)] private float rowSpacing = 0.35f;
 		[SerializeField, Min(0)] private float touchPadding = 0.03f;
 		[SerializeField, Min(0)] private float regrowDelaySeconds = 0.5f;
@@ -52,7 +52,7 @@ namespace Anaglyph.LaserTag.Weapons
 			int weaponCount = database.Count;
 			int rowCount = Mathf.CeilToInt(weaponCount / (float)maxWeaponsPerRow);
 			float weaponRadius = wallRadius - distanceFromWall;
-			float degreesBetweenWeapons = spacingAlongWall / weaponRadius * Mathf.Rad2Deg;
+			float degreesBetweenWeapons = rowAngleDegrees / Mathf.Max(1, maxWeaponsPerRow - 1);
 
 			for (int id = 0; id < weaponCount; id++)
 			{
