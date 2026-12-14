@@ -17,8 +17,8 @@ namespace Anaglyph.XR.SharedSpaces
 	/// localizer's map and the frames behind it (visual/: images, poses,
 	/// intrinsics, features, landmark tracks, what became of every recent query, and the
 	/// settings they ran under, and the map with its descriptors, map.vmap, to match views
-	/// across passes offline); the constraint sites drift is corrected from and the track's
-	/// segments, which give each keyframe its path and correction (sites.json);
+	/// across passes offline); the drift correction in force and the track's
+	/// segments, which give each keyframe its path and correction (track.json);
 	/// and a text summary of the active provider's state. One folder per capture under
 	/// <see cref="EnvScan.DefaultDirectory"/>/diagnosis — on a Quest that is
 	/// /sdcard/Android/data/&lt;package&gt;/files/EnvScans/diagnosis
@@ -64,7 +64,7 @@ namespace Anaglyph.XR.SharedSpaces
 				await Save(info, folder, "map", () => EnvScan.CaptureAsync(scanner, label: "live map"));
 
 				await SaveVisual(info, folder);
-				SaveSites(info, folder);
+				SaveTrack(info, folder);
 
 				File.WriteAllText(Path.Combine(folder, "info.txt"), info.ToString());
 				Debug.Log($"[{nameof(AlignmentDiagnosis)}] saved to {folder}\n{info}");
@@ -146,81 +146,26 @@ namespace Anaglyph.XR.SharedSpaces
 			}
 		}
 
-		// the constraint sites (where drift was measured, the correction each needed, how
-		// much each counts at the head now) and the correction the rig is following
-		private static void SaveSites(StringBuilder info, string folder)
+		// the correction the rig is following and the track's segments
+		private static void SaveTrack(StringBuilder info, string folder)
 		{
 			try
 			{
 				VisualColocationConstraintProvider provider = VisualColocationConstraintProvider.Instance;
 				if (provider == null)
 				{
-					info.AppendLine("sites: no visual provider");
+					info.AppendLine("track: no visual provider");
 					return;
 				}
 
-				ConstraintSites sites = provider.Sites;
 				TrackAnchoring track = provider.Track;
 				Vector3 head = MainXRRig.Instance != null ? MainXRRig.Camera.transform.position : Vector3.zero;
 				Json j = new();
 				j.BeginObject();
-				j.Field("correction", provider.Alignment.SiteCorrection.AsPose);
+				j.Field("correction", provider.Alignment.DriftCorrection.AsPose);
 				j.Field("path", track.Path);
 				j.Field("segment", track.Current);
 				j.Field("head", head);
-				j.Key("sites");
-				j.BeginArray();
-				foreach (ConstraintSites.Site site in sites.Sites)
-				{
-					j.BeginObject();
-					j.Field("id", site.id);
-					j.Field("position", (Vector3)sites.PositionOf(site));
-					j.Field("anchor", site.anchor);
-					j.Field("correction", site.Latest.correction.AsPose);
-					j.Field("sigmaTranslation", site.Latest.sigmaTranslation);
-					j.Field("sigmaYaw", site.Latest.sigmaYaw);
-					j.Field("path", site.path);
-					j.Field("time", site.time);
-					j.Field("crossLink", site.crossLink);
-					j.Field("measurements", site.measurements);
-					// every measurement as it came (the first and the latest), unmerged
-					j.Key("history");
-					j.BeginArray();
-					if (site.history != null)
-						foreach (ConstraintSites.Measurement m in site.history)
-						{
-							j.BeginObject();
-							j.Field("camera", (Vector3)m.camera);
-							j.Field("focus", (Vector3)m.focus);
-							j.Field("correction", m.correction.AsPose);
-							j.Field("sigmaTranslation", m.sigmaTranslation);
-							j.Field("sigmaYaw", m.sigmaYaw);
-							j.Field("path", m.path);
-							j.Field("time", m.time);
-							j.Field("crossLink", m.crossLink);
-							j.Field("anchor", m.anchor);
-							j.EndObject();
-						}
-
-					j.EndArray();
-					j.EndObject();
-				}
-
-				j.EndArray();
-				// where this session first mapped each place, and the correction it was mapped with
-				j.Key("mapped");
-				j.BeginArray();
-				foreach (ConstraintSites.Measurement m in provider.MappedPlaces)
-				{
-					j.BeginObject();
-					j.Field("focus", (Vector3)m.focus);
-					j.Field("correction", m.correction.AsPose);
-					j.Field("path", m.path);
-					j.Field("time", m.time);
-					j.EndObject();
-				}
-
-				j.EndArray();
 				// the track: with a keyframe's node, how far along it was made and the correction that placed it
 				j.Key("segments");
 				j.BeginArray();
@@ -237,13 +182,13 @@ namespace Anaglyph.XR.SharedSpaces
 
 				j.EndArray();
 				j.EndObject();
-				File.WriteAllText(Path.Combine(folder, "sites.json"), j.ToString());
-				info.AppendLine($"constraint sites: {sites.Count}, correction {provider.Alignment.SiteCorrection}, walked {track.Path:F0} m");
+				File.WriteAllText(Path.Combine(folder, "track.json"), j.ToString());
+				info.AppendLine($"drift correction {provider.Alignment.DriftCorrection}, walked {track.Path:F0} m");
 				if (provider.Graph != null) info.AppendLine($"keyframe graph: {provider.Graph.Summary}");
 			}
 			catch (Exception e)
 			{
-				info.AppendLine($"pose graph: FAILED {e.Message}");
+				info.AppendLine($"track: FAILED {e.Message}");
 				Debug.LogException(e);
 			}
 		}
@@ -269,7 +214,7 @@ namespace Anaglyph.XR.SharedSpaces
 
 			CanonAlignment alignment = provider.Alignment;
 			info.AppendLine($"provider {provider.GetType().Name}, phase {alignment.CurrentPhase}, alignment generation {alignment.Generation}");
-			info.AppendLine($"canon space pose {alignment.CanonSpacePose.position} {alignment.CanonSpacePose.rotation.eulerAngles}, site correction {alignment.SiteCorrection}");
+			info.AppendLine($"canon space pose {alignment.CanonSpacePose.position} {alignment.CanonSpacePose.rotation.eulerAngles}, drift correction {alignment.DriftCorrection}");
 			info.AppendLine($"last attempt {provider.LastAttemptDescription}");
 		}
 	}

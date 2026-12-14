@@ -28,6 +28,8 @@ namespace Anaglyph.XR.VisualLocalization
 			public float calmAngularSpeed = 15f;
 			[Tooltip("Seconds before looking again when the view is nothing new: standing still, no image is converted every frame only to be dropped")]
 			public float notNovelRetry = 0.1f;
+			[Tooltip("Seconds before trying again after a frame with too few features to be a keyframe: a blank wall or a dark room stays new to the map, and would be extracted again at once")]
+			public float fewFeaturesRetry = 0.5f;
 			public float keyframeMinDistance = 0.5f;
 			public float keyframeMinAngle = 20f;
 			[Tooltip("Head rotation above this (°/s) blurs the passthrough image too much to map or query")]
@@ -36,12 +38,6 @@ namespace Anaglyph.XR.VisualLocalization
 			public int mapCapacity = 256;
 			[Tooltip("When the map is full, keyframes are given up from the most crowded bucket of place and heading, so every place and direction keeps a view. Cell side at the finest level, meters")]
 			public float coverageCell = 1f;
-			[Tooltip("A view is locked, a reference revisits measure against, while no view walked away from has seen within this far of it, meters...")]
-			public float lockRadius = 4f;
-			[Tooltip("...turned less than this, degrees")]
-			public float lockAngle = 60f;
-			[Tooltip("...where walked away from is this much expected drift, meters")]
-			public float lockMinWalkDrift = 0.034f;
 			[Tooltip("Heading bins at the finest level; each coarsening halves them and doubles the cell")]
 			public int coverageHeadings = 8;
 
@@ -196,13 +192,11 @@ namespace Anaglyph.XR.VisualLocalization
 				// already there are from another stretch of tracking): kept for good
 				bool original = Map.IsNovel(camera, node, float.PositiveInfinity, settings.keyframeMinDistance, settings.keyframeMinAngle);
 
-				bool locked = Map.IsFirstView(camera, node, settings.lockMinWalkDrift, settings.lockRadius, settings.lockAngle);
-
 				// everything about the frame is read now: the image buffer is reused
 				PinholeCamera intrinsics = image.intrinsics;
 				Pose cameraInTrackingSpace = image.cameraInTrackingSpace;
 				long timestampNs = image.timestampNs;
-				int mapRevision = Map.Revision;
+				int mapGeneration = Map.Generation;
 				VisualFrameRecord record = Frames.Begin("map", image, node, cameraInNode);
 				int frame = record?.sequence ?? 0;
 
@@ -217,15 +211,16 @@ namespace Anaglyph.XR.VisualLocalization
 				{
 					Mapping.fewFeatures++;
 					Frames.Note(frame, $"not a keyframe: {features.Count} features < {settings.minKeyframeFeatures}");
+					nextMapping = Time.unscaledTime + settings.fewFeaturesRetry;
 					return;
 				}
 
 				SensedRange[] sensedRanges = await SenseRanges(cameraInTrackingSpace, intrinsics, features);
 				if (!owner) return;
-				if (Map.Revision != mapRevision)
+				if (Map.Generation != mapGeneration)
 				{
 					Mapping.stale++;
-					Frames.Note(frame, "not a keyframe: the map changed while extracting");
+					Frames.Note(frame, "not a keyframe: the map was emptied while extracting");
 					return;
 				}
 
@@ -240,7 +235,6 @@ namespace Anaglyph.XR.VisualLocalization
 					timestampNs = timestampNs,
 					frame = frame,
 					original = original,
-					locked = locked,
 					owner = Map.LocalOwner,
 				};
 				Array.Fill(keyframe.landmarks, -1);
@@ -249,7 +243,7 @@ namespace Anaglyph.XR.VisualLocalization
 				if (!Landmark.TryCamera(anchoring, node, cameraInNode, out keyframe.camera)) return;
 
 				owner.RaiseKeyframeExtracted(keyframe);
-				await ExtendTracks(keyframe, mapRevision);
+				await ExtendTracks(keyframe, mapGeneration);
 			}
 			catch (Exception e)
 			{
@@ -286,19 +280,19 @@ namespace Anaglyph.XR.VisualLocalization
 		/// already sights a landmark extends its track, a match to one that doesn't starts a
 		/// track there. Then every touched landmark is re-triangulated.
 		/// </summary>
-		private async Awaitable ExtendTracks(VisualKeyframe keyframe, int mapRevision)
+		private async Awaitable ExtendTracks(VisualKeyframe keyframe, int mapGeneration)
 		{
 			List<(VisualKeyframe keyframe, int mutual)> neighbors = await Map.RetrieveAsync(keyframe.features, settings.trackNeighbors, owner.MinMutual,
 				k => Map.IsTrusted(k, keyframe.node, settings.trustDrift), keyframe.camera, settings.neighborDistance, candidatesPerFrame: queue.RetrievalCandidatesPerFrame(queue.Urgent),
 				scoreOnlyToChoose: true);
-			if (!owner || Map.Revision != mapRevision) return;
+			if (!owner || Map.Generation != mapGeneration) return;
 
 			// the views that share enough with it, those that share the most first: a feature takes the first track it matches
 			List<(VisualKeyframe neighbor, int[] matches, int mutual)> matched = new();
 			foreach ((VisualKeyframe neighbor, int _) in neighbors)
 			{
 				(int[] matches, _) = await MutualNearestMatcher.MatchAsync(keyframe.features, neighbor.features, settings.trackMinCosine, settings.trackRowsPerFrame);
-				if (!owner || Map.Revision != mapRevision) return;
+				if (!owner || Map.Generation != mapGeneration) return;
 				if (matches == null) continue;
 				int mutual = 0;
 				foreach (int match in matches)
@@ -336,12 +330,23 @@ namespace Anaglyph.XR.VisualLocalization
 			int extended = 0, started = 0, sighted = 0, sensed = 0;
 			foreach ((VisualKeyframe neighbor, int[] matches, int _) in matched)
 			{
+				// evicted while matching, or to make room for this view: a track started there would never be released
+				if (!Map.Holds(neighbor)) continue;
 				for (int i = 0; i < matches.Length; i++)
 				{
 					int j = matches[i];
 					if (j < 0) continue;
 					if (!Map.TryGetLandmark(neighbor.landmarks[j], out Landmark landmark))
 					{
+						// the point another neighbor already gave this view: the neighbor's sighting joins it
+						if (Map.TryGetLandmark(keyframe.landmarks[i], out Landmark held))
+						{
+							if (held.established) sighted++;
+							else extended++;
+							if (Map.Link(neighbor, j, held, owner.PixelSigma, held.established && Refines(held, neighbor))) touched.Add(held);
+							continue;
+						}
+
 						landmark = Map.CreateLandmark(neighbor, j, owner.PixelSigma);
 						started++;
 						if (neighbor.sensedRanges != null && j < neighbor.sensedRanges.Length && neighbor.sensedRanges[j].IsKnown)
@@ -382,7 +387,9 @@ namespace Anaglyph.XR.VisualLocalization
 				Landmark l = fitting[i];
 				float before = l.inverseDepth;
 				List<Observation> rejected = l.Apply(fits[i]);
-				if (l.established && before > 0 && math.abs(l.inverseDepth - before) > DepthMoved * before)
+				// one too far to range before has no share to move by: any depth is news
+				bool moved = before > 0 ? math.abs(l.inverseDepth - before) > DepthMoved * before : l.inverseDepth > 0;
+				if (l.established && moved)
 				{
 					Map.NoteDepthChanged(l);
 					refined++;

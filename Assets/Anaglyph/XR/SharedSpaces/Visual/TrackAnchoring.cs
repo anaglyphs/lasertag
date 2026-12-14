@@ -10,12 +10,12 @@ namespace Anaglyph.XR.SharedSpaces
 	/// <summary>
 	/// Where visual keyframes hang: the track this headset walks, cut into short segments.
 	/// Keyframes are stored in the shared frame as the alignment showed it when they were
-	/// captured; a segment records how far along the track it began, which site correction was
+	/// captured; a segment records how far along the track it began, which drift correction was
 	/// in force, and where the <see cref="KeyframeGraph"/> has since moved that frame. Two
 	/// keyframes' expected drift apart is the distance walked between them
 	/// (<see cref="WalkDrift"/>): consecutive views fall within the trust window and
 	/// triangulate together through raw tracking, and the same place after a long walk is a
-	/// revisit to measure. <see cref="Drift"/> adds the corrections stepped between them, the
+	/// revisit the graph ties on. <see cref="Drift"/> adds the corrections stepped between them, the
 	/// amount their world placements differ by until the next solve.
 	/// </summary>
 	public sealed class TrackAnchoring : IKeyframeAnchoring
@@ -57,9 +57,7 @@ namespace Anaglyph.XR.SharedSpaces
 		/// <summary>The segment keyframes are anchored to now; 0 when not aligned.</summary>
 		public ulong Current => current;
 
-		public bool IsTracking => current != 0;
-
-		/// <summary>The site correction keyframes of this segment were placed with.</summary>
+		/// <summary>The drift correction keyframes of this segment were placed with.</summary>
 		public Pose4 CorrectionOf(ulong segment) => TryGet(segment, out Segment s) ? s.correction : Pose4.Identity;
 
 		/// <summary>A pose relative to a node as its own tracking had it: whatever the graph does next.</summary>
@@ -77,17 +75,11 @@ namespace Anaglyph.XR.SharedSpaces
 
 		public bool HasOtherWorld(ulong node) => others.ContainsKey(node);
 
-		/// <summary>Raw tracking to where keyframes of this segment are in the world now.</summary>
-		public Pose4 PlacementOf(ulong segment) => TryGet(segment, out Segment s) ? s.world * s.correction : Pose4.Identity;
-
 		/// <summary>The graph's knot this segment belongs to, or -1.</summary>
 		public int KnotOf(ulong segment) => TryGet(segment, out Segment s) ? s.knot : -1;
 
 		/// <summary>Gives a new segment its knot: its generation, path, the head in raw tracking and its placement.</summary>
 		public System.Func<int, float, float3, Pose4, int> KnotFor;
-
-		/// <summary>Head travel at the start of this segment.</summary>
-		public float PathOf(ulong segment) => TryGet(segment, out Segment s) ? s.path : path;
 
 		private bool TryGet(ulong id, out Segment segment)
 		{
@@ -162,7 +154,7 @@ namespace Anaglyph.XR.SharedSpaces
 				return;
 			}
 
-			Pose4 correction = alignment.SiteCorrection;
+			Pose4 correction = alignment.DriftCorrection;
 			if (current == 0 || !TryGet(current, out Segment s) || s.generation != alignment.Generation)
 			{
 				Begin(alignment.Generation, correction, Pose4.Identity);

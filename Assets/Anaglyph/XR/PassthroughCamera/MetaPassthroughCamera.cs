@@ -4,6 +4,9 @@ using UnityEngine.XR.ARSubsystems;
 using UnityEngine;
 using UnityEngine.XR.OpenXR.Features.Meta;
 #endif
+#if UNITY_ANDROID && !UNITY_EDITOR
+using UnityEngine.Android;
+#endif
 
 namespace Anaglyph.XR.PassthroughCamera
 {
@@ -44,6 +47,10 @@ namespace Anaglyph.XR.PassthroughCamera
 #if META_OPENXR_2_6_OR_NEWER && (!UNITY_IOS && !UNITY_STANDALONE_LINUX || UNITY_EDITOR)
 			if (cameraManager == null || cameraManager.subsystem is not MetaOpenXRCameraSubsystem meta)
 				return false;
+
+#if UNITY_ANDROID && !UNITY_EDITOR
+			if (RestartIfPermissionGrantedSinceLaunch(cameraManager)) return false;
+#endif
 
 			MetaOpenXRCameraSubsystem.AvailableCameras available = meta.GetAvailableCameras();
 
@@ -91,6 +98,38 @@ namespace Anaglyph.XR.PassthroughCamera
 			return false;
 #endif
 		}
+
+#if META_OPENXR_2_6_OR_NEWER && UNITY_ANDROID && !UNITY_EDITOR
+		private const string HeadsetCameraPermission = "horizonos.permission.HEADSET_CAMERA";
+		private const float PermissionCheckIntervalSeconds = 1;
+
+		private static bool awaitingPermission;
+		private static float nextPermissionCheckTime;
+
+		[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+		private static void ReadPermissionAtLaunch()
+		{
+			awaitingPermission = !Permission.HasUserAuthorizedPermission(HeadsetCameraPermission);
+			nextPermissionCheckTime = 0;
+		}
+
+		/// <summary>
+		/// Meta's camera subsystem reads the camera permission only when it starts: one started
+		/// before the grant hands out no images until it is restarted.
+		/// </summary>
+		private static bool RestartIfPermissionGrantedSinceLaunch(ARCameraManager cameraManager)
+		{
+			if (!awaitingPermission || Time.unscaledTime < nextPermissionCheckTime) return false;
+			nextPermissionCheckTime = Time.unscaledTime + PermissionCheckIntervalSeconds;
+			if (!Permission.HasUserAuthorizedPermission(HeadsetCameraPermission)) return false;
+
+			awaitingPermission = false;
+			Debug.Log($"[{nameof(MetaPassthroughCamera)}] camera permission granted after launch: restarting the camera");
+			cameraManager.enabled = false;
+			cameraManager.enabled = true;
+			return true;
+		}
+#endif
 
 #if META_OPENXR_2_6_OR_NEWER && (!UNITY_IOS && !UNITY_STANDALONE_LINUX || UNITY_EDITOR)
 		private static XRCameraParams GetCameraParams()

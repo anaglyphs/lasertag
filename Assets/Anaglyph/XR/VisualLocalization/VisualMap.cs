@@ -34,11 +34,6 @@ namespace Anaglyph.XR.VisualLocalization
 		/// don't replace what it first saw.
 		/// </summary>
 		public bool original;
-		/// <summary>
-		/// The first view of its place and heading, at the coarser scale a revisit is measured
-		/// at: the fixed reference revisits localize against. A saved or received map's are all so.
-		/// </summary>
-		public bool locked;
 		/// <summary>The headset whose tracking made it, for telling views apart across headsets; 0 for a saved map's.</summary>
 		public uint owner;
 		/// <summary>Sent to the other headsets, or come from one: they hold it too.</summary>
@@ -114,6 +109,8 @@ namespace Anaglyph.XR.VisualLocalization
 
 		/// <summary>Bumped on every change, so consumers can tell a stale result.</summary>
 		public int Revision { get; private set; }
+		/// <summary>Bumped when views are taken out wholesale (the map cleared, a headset's removed): work begun on the map before is void.</summary>
+		public int Generation { get; private set; }
 
 		public VisualMap(int capacity = 192)
 		{
@@ -145,6 +142,7 @@ namespace Anaglyph.XR.VisualLocalization
 			pendingWrites.Clear();
 			CoverageLevel = 0;
 			Revision++;
+			Generation++;
 			Cleared.Invoke();
 		}
 
@@ -173,7 +171,7 @@ namespace Anaglyph.XR.VisualLocalization
 		/// keyframe already covers: farther than <paramref name="minDistance"/> from each,
 		/// or turned more than <paramref name="minAngleDegrees"/> from those that are near.
 		/// Keyframes beyond the drift window don't count: a revisit maps the place afresh
-		/// for its own stretch of tracking, and is tied to the old one by a loop closure.
+		/// for its own stretch of tracking, and the graph ties it to the old one.
 		/// </summary>
 		public bool IsNovel(Pose camera, ulong node, float trustDrift, float minDistance, float minAngleDegrees)
 		{
@@ -181,21 +179,6 @@ namespace Anaglyph.XR.VisualLocalization
 				if (IsTrusted(k, node, trustDrift) &&
 				    Vector3.Distance(k.camera.position, camera.position) < minDistance &&
 				    Vector3.Angle(k.camera.forward, camera.forward) < minAngleDegrees)
-					return false;
-			return true;
-		}
-
-		/// <summary>
-		/// Whether no view walked away from has seen this place and heading: within
-		/// <paramref name="radius"/> and turned less than <paramref name="angleDegrees"/>.
-		/// </summary>
-		public bool IsFirstView(Pose camera, ulong node, float minWalkDrift, float radius, float angleDegrees)
-		{
-			if (Anchoring == null) return true;
-			foreach (VisualKeyframe k in keyframes)
-				if (Vector3.Distance(k.camera.position, camera.position) < radius &&
-				    Vector3.Angle(k.camera.forward, camera.forward) < angleDegrees &&
-				    Anchoring.WalkDrift(node, k.node) >= minWalkDrift)
 					return false;
 			return true;
 		}
@@ -357,15 +340,14 @@ namespace Anaglyph.XR.VisualLocalization
 					landmarks = sighted,
 					timestampNs = k.timestampNs,
 					original = k.original,
-					locked = k.locked,
 					owner = data.owner,
 					shared = shared,
 				};
-				Add(keyframe);
 				restored.Add(keyframe);
 			}
 
-			// the sightings, from the keyframes' side
+			// the sightings, from the keyframes' side: counted before any view goes in, so a view
+			// evicted to make room releases only the landmarks nothing arriving sights
 			foreach (VisualKeyframe k in restored)
 				for (int i = 0; i < k.features.Count; i++)
 				{
@@ -389,6 +371,10 @@ namespace Anaglyph.XR.VisualLocalization
 						angularSigma = pixelSigma / k.intrinsics.fx,
 					});
 				}
+
+			foreach (VisualKeyframe k in restored) Add(k);
+			// past capacity, one of these may have made room for another
+			restored.RemoveAll(k => !Holds(k));
 
 			// a landmark no saved view sights is nothing
 			List<int> orphans = new();
@@ -589,6 +575,7 @@ namespace Anaglyph.XR.VisualLocalization
 
 			FlushWrites();
 			Revision++;
+			Generation++;
 			return removed;
 		}
 
@@ -657,6 +644,10 @@ namespace Anaglyph.XR.VisualLocalization
 				candidates.RemoveRange(maxCandidates, candidates.Count - maxCandidates);
 			}
 
+			// slots are reused while the slices run: a view evicted meanwhile is told by the view itself
+			VisualKeyframe[] scored = new VisualKeyframe[candidates.Count];
+			for (int c = 0; c < scored.Length; c++) scored[c] = keyframes[candidates[c]];
+
 			int queryCount = math.min(RetrievalFeatures, query.Count);
 			// persistent: the job may outlive the four frames a TempJob allocation is allowed
 			NativeArray<half> queryDesc = new(queryCount * D, Allocator.Persistent);
@@ -700,9 +691,8 @@ namespace Anaglyph.XR.VisualLocalization
 				order.Sort((a, b) => scores[b].CompareTo(scores[a]));
 				for (int i = 0; i < order.Count && i < count; i++)
 				{
-					// a keyframe evicted meanwhile is no longer what was scored
-					int slot = candidates[order[i]];
-					if (slot < keyframes.Count) result.Add((keyframes[slot], scores[order[i]]));
+					VisualKeyframe keyframe = scored[order[i]];
+					if (Holds(keyframe)) result.Add((keyframe, scores[order[i]]));
 				}
 
 				return result;

@@ -1,10 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Text;
-using Anaglyph.XR.DepthKit.EnvScanning.Registration;
 using Anaglyph.XR.VisualLocalization;
-using Unity.Mathematics;
 using UnityEngine;
 
 namespace Anaglyph.XR.SharedSpaces
@@ -108,42 +105,6 @@ namespace Anaglyph.XR.SharedSpaces
 			while (outcomes.Count > Length) outcomes.Dequeue();
 			// several a second while moving: no stack trace, which costs on device, and no console line in a release build
 			if (Debug.isDebugBuild) Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, context, "{0} {1}", tag, message);
-		}
-
-		/// <summary>
-		/// One greppable line per site measurement ("SiteLap"), for telling a bent map from
-		/// drift: each measurement held against the site's previous one and its first, at the
-		/// site, with the head travel between them, and against the fit the rig follows, at the
-		/// camera. A bent map's revisits repeat themselves however far the head walked between
-		/// them; drift's differences grow with it.
-		/// </summary>
-		[System.Diagnostics.Conditional("DEBUG")]
-		public void SiteLap(ConstraintSites.Site site, bool crossLink, Pose4 fit, int siteCount)
-		{
-			List<ConstraintSites.Measurement> history = site.history;
-			ConstraintSites.Measurement latest = site.Latest;
-			StringBuilder line = new();
-			line.Append($"{tag} SiteLap site={site.id} n={site.measurements} kind={(crossLink ? "CrossLink" : "Loop")} path={latest.path:F1}m " +
-			            $"from={math.distance(latest.camera, site.position):F1}m σ={latest.sigmaTranslation * 100:F1}cm/{math.degrees(latest.sigmaYaw):F2}°");
-			if (history.Count > 1)
-			{
-				ConstraintSites.Measurement previous = history[^2];
-				line.Append($" | prev walked={latest.path - previous.path:F1}m {Difference(previous.correction, latest.correction, site.position)}");
-				if (history.Count > 2)
-					line.Append($" | first walked={latest.path - history[0].path:F1}m {Difference(history[0].correction, latest.correction, site.position)}");
-			}
-
-			// the fit before this measurement takes effect, where it was measured
-			line.Append($" | fit {Difference(fit, latest.correction, latest.focus)} ({siteCount} sites)");
-			Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, context, "{0}", line);
-		}
-
-		// how far apart two corrections put a point, signed: the yaw and the horizontal offset (cm)
-		private static string Difference(Pose4 from, Pose4 to, float3 at)
-		{
-			float3 offset = to.Apply(at) - from.Apply(at);
-			float yaw = math.degrees(Pose4.WrapAngle(to.yaw - from.yaw));
-			return $"Δyaw={yaw:+0.00;-0.00}° Δxz=({offset.x * 100:+0.0;-0.0}, {offset.z * 100:+0.0;-0.0})cm |{math.length(offset.xz) * 100:F1}cm|";
 		}
 	}
 }

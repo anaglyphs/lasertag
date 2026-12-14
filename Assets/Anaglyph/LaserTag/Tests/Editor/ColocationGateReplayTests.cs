@@ -95,7 +95,7 @@ namespace Anaglyph.LaserTag.Tests
 		}
 
 		private static MeasurementGate Gate(MeasurementGate.Settings settings) =>
-			new(settings, (_, _) => 0, (_, _) => 0);
+			new(settings);
 
 		// the alignment a run's solves come to, as the provider would feed them; false when none
 		private static bool Replay(MeasurementGate gate, IEnumerable<string> lines, out MeasurementGate.Agreed agreed, float walkStart = WrongJoinWalkStart, float3? head = null)
@@ -104,7 +104,7 @@ namespace Anaglyph.LaserTag.Tests
 			foreach (string line in lines)
 			{
 				MeasurementGate.Frame frame = Frame(line, walkStart, head);
-				if (gate.Rejection(frame.solve, frame.purpose) != null) continue;
+				if (gate.Rejection(frame.solve) != null) continue;
 				if (gate.TryAgree(frame, out agreed)) return true;
 			}
 
@@ -183,16 +183,6 @@ namespace Anaglyph.LaserTag.Tests
 			string confidentMimic = "12.00 yaw=82.00°±0.30 t=(8.080, -0.709, -3.520)±2.5cm inliers=110/130 (ranged 90)";
 			Assert.That(Replay(gate, new[] { strong, confidentMimic }, out _), Is.False);
 			Assert.That(gate.HeldBack, Does.Contain("another place"));
-		}
-
-		[Test]
-		public void LoopFramesAreNotContested()
-		{
-			MeasurementGate gate = Gate(new MeasurementGate.Settings());
-			MeasurementGate.Frame first = Frame(WeakPair[0], 59.69f), second = Frame(WeakPair[1], 59.69f);
-			first.purpose = second.purpose = MeasurementPurpose.Loop;
-			Assert.That(gate.TryAgree(first, out _), Is.False);
-			Assert.That(gate.TryAgree(second, out _), Is.True);
 		}
 
 		// ---- after the join ----------------------------------------------------------
@@ -328,23 +318,23 @@ namespace Anaglyph.LaserTag.Tests
 		public void NearLandmarksKeepTheTightTranslationBound()
 		{
 			MeasurementGate gate = Gate(new MeasurementGate.Settings());
-			Assert.That(gate.Rejection(SolveWithTranslationSigma(0.15f), MeasurementPurpose.Colocate, reach: 3f), Is.Not.Null);
-			Assert.That(gate.Rejection(SolveWithTranslationSigma(0.07f), MeasurementPurpose.Colocate, reach: 3f), Is.Null);
+			Assert.That(gate.Rejection(SolveWithTranslationSigma(0.15f), reach: 3f), Is.Not.Null);
+			Assert.That(gate.Rejection(SolveWithTranslationSigma(0.07f), reach: 3f), Is.Null);
 		}
 
 		[Test]
 		public void FarLandmarksAllowALooserTranslation()
 		{
 			MeasurementGate gate = Gate(new MeasurementGate.Settings());
-			Assert.That(gate.Rejection(SolveWithTranslationSigma(0.15f), MeasurementPurpose.Colocate, reach: 15f), Is.Null);
+			Assert.That(gate.Rejection(SolveWithTranslationSigma(0.15f), reach: 15f), Is.Null);
 		}
 
 		[Test]
 		public void TheLooserTranslationBoundStopsAtThreeTimesTheTightOne()
 		{
 			MeasurementGate gate = Gate(new MeasurementGate.Settings());
-			Assert.That(gate.Rejection(SolveWithTranslationSigma(0.30f), MeasurementPurpose.Colocate, reach: 100f), Is.Not.Null);
-			Assert.That(gate.Rejection(SolveWithTranslationSigma(0.23f), MeasurementPurpose.Colocate, reach: 100f), Is.Null);
+			Assert.That(gate.Rejection(SolveWithTranslationSigma(0.30f), reach: 100f), Is.Not.Null);
+			Assert.That(gate.Rejection(SolveWithTranslationSigma(0.23f), reach: 100f), Is.Null);
 		}
 
 		[Test]
@@ -354,32 +344,32 @@ namespace Anaglyph.LaserTag.Tests
 			GravityPnPResult acrossTheRoom = SolveWithTranslationSigma(0.6f);
 			acrossTheRoom.yawSigma = math.radians(2f);
 			acrossTheRoom.rmsPixels = 7f;
-			Assert.That(gate.Rejection(acrossTheRoom, MeasurementPurpose.Colocate, reach: 6f), Is.Not.Null);
-			Assert.That(gate.Rejection(acrossTheRoom, MeasurementPurpose.Colocate, reach: 6f, rough: true), Is.Null);
+			Assert.That(gate.Rejection(acrossTheRoom, reach: 6f), Is.Not.Null);
+			Assert.That(gate.Rejection(acrossTheRoom, reach: 6f, rough: true), Is.Null);
 
-			Assert.That(gate.Rejection(SolveWithTranslationSigma(2.5f), MeasurementPurpose.Colocate, reach: 6f, rough: true), Does.Contain("translation"));
+			Assert.That(gate.Rejection(SolveWithTranslationSigma(2.5f), reach: 6f, rough: true), Does.Contain("translation"));
 			acrossTheRoom.yawSigma = math.radians(5f);
-			Assert.That(gate.Rejection(acrossTheRoom, MeasurementPurpose.Colocate, reach: 6f, rough: true), Does.Contain("yaw"));
+			Assert.That(gate.Rejection(acrossTheRoom, reach: 6f, rough: true), Does.Contain("yaw"));
 
 			// fitted by sliding landmarks along their depth: forgiven in sigmas, not in pixels
 			acrossTheRoom.yawSigma = math.radians(0.5f);
 			acrossTheRoom.rmsPixels = 400f;
 			acrossTheRoom.rangedInliers = 10;
-			Assert.That(gate.Rejection(acrossTheRoom, MeasurementPurpose.Colocate, reach: 6f, rough: true), Does.Contain("misfit"));
+			Assert.That(gate.Rejection(acrossTheRoom, reach: 6f, rough: true), Does.Contain("misfit"));
 
 			// landmarks ranged from far away miss by many pixels at the right pose; enough of them are trusted anyway
 			acrossTheRoom.rangedInliers = acrossTheRoom.inliers = 60;
 			acrossTheRoom.correspondences = 100;
-			Assert.That(gate.Rejection(acrossTheRoom, MeasurementPurpose.Colocate, reach: 6f, rough: true), Is.Null);
+			Assert.That(gate.Rejection(acrossTheRoom, reach: 6f, rough: true), Is.Null);
 			acrossTheRoom.correspondences = 200;
-			Assert.That(gate.Rejection(acrossTheRoom, MeasurementPurpose.Colocate, reach: 6f, rough: true), Does.Contain("misfit"));
+			Assert.That(gate.Rejection(acrossTheRoom, reach: 6f, rough: true), Does.Contain("misfit"));
 			acrossTheRoom.correspondences = 100;
 			acrossTheRoom.translationSigma = 0.9f;
-			Assert.That(gate.Rejection(acrossTheRoom, MeasurementPurpose.Colocate, reach: 6f, rough: true), Does.Contain("misfit"));
+			Assert.That(gate.Rejection(acrossTheRoom, reach: 6f, rough: true), Does.Contain("misfit"));
 			acrossTheRoom.translationSigma = 0.6f;
 			acrossTheRoom.inliers = 200;
 			acrossTheRoom.correspondences = 300;
-			Assert.That(gate.Rejection(acrossTheRoom, MeasurementPurpose.Colocate, reach: 6f, rough: true), Does.Contain("misfit"));
+			Assert.That(gate.Rejection(acrossTheRoom, reach: 6f, rough: true), Does.Contain("misfit"));
 		}
 
 		[Test]
@@ -438,7 +428,7 @@ namespace Anaglyph.LaserTag.Tests
 		{
 			MeasurementGate gate = Gate(new MeasurementGate.Settings());
 			foreach (string line in PhoneRefusedForTranslation)
-				Assert.That(gate.Rejection(Frame(line).solve, MeasurementPurpose.Relocalize, reach: 4f), Does.Contain("translation"), "each alone is refused");
+				Assert.That(gate.Rejection(Frame(line).solve, reach: 4f), Does.Contain("translation"), "each alone is refused");
 			Assert.That(SteadyAfter(gate, new[] { PhoneRefusedForTranslation[0], PhoneRefusedForTranslation[1] }), Is.False, "two are not enough");
 			gate.Clear();
 			Assert.That(SteadyAfter(gate, PhoneRefusedForTranslation), Is.True);
@@ -462,13 +452,6 @@ namespace Anaglyph.LaserTag.Tests
 			}
 
 			Assert.That(steady, Is.False);
-		}
-
-		[Test]
-		public void RevisitsKeepTheirTranslationBoundHoweverFarTheLandmarks()
-		{
-			MeasurementGate gate = Gate(new MeasurementGate.Settings());
-			Assert.That(gate.Rejection(SolveWithTranslationSigma(0.06f), MeasurementPurpose.Loop, reach: 30f), Does.Contain("translation"));
 		}
 
 		[Test]

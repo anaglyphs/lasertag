@@ -11,7 +11,7 @@ namespace Anaglyph.XR.VisualLocalization
 	/// <summary>
 	/// The camera and the networks, which mapping, queries and localization all take turns on.
 	/// One capture-and-extract at a time (they share the image buffer), and one LighterGlue run
-	/// at a time: separately, so mapping goes on while a loop query matches.
+	/// at a time: separately, so mapping goes on while a query matches.
 	/// </summary>
 	public sealed class InferenceQueue : IDisposable
 	{
@@ -26,7 +26,7 @@ namespace Anaglyph.XR.VisualLocalization
 			public int framesPerRun = 6;
 			[Tooltip("Frames each XFeat extraction is spread over while the headset is waiting on an alignment (relocalizing, joining): latency matters more then")]
 			public int urgentFramesPerRun = 2;
-			[Tooltip("Frames each LighterGlue match is spread over outside urgent alignments (loop closure). It is ~460 layers and the heaviest network; spreading it thin keeps background queries out of the frame time")]
+			[Tooltip("Frames each LighterGlue match is spread over outside urgent alignments. It is ~460 layers and the heaviest network; spreading it thin keeps background queries out of the frame time")]
 			public int matcherFramesPerRun = 30;
 			[Tooltip("Frames each LighterGlue match is spread over while something waits on it (a relocalization, a joiner's query): its ~460 layers in a couple of frames stall them, both in dispatching on this thread and on the GPU")]
 			public int urgentMatcherFramesPerRun = 10;
@@ -165,8 +165,8 @@ namespace Anaglyph.XR.VisualLocalization
 
 		// matching and retrieval take their pace per call: a query something waits on is urgent
 		// whatever this headset's state
-		public Awaitable<(int[] matches, float[] confidence)> MatchAsync(FeatureSet a, int maxCountA, FeatureSet b, IReadOnlyList<int> bIndices, bool urgent) =>
-			matcher.MatchAsync(a, maxCountA, b, bIndices, urgent ? settings.urgentMatcherFramesPerRun : settings.matcherFramesPerRun);
+		public Awaitable<(int[] matches, float[] confidence)> MatchAsync(FeatureSet a, FeatureSet b, IReadOnlyList<int> bIndices, bool urgent) =>
+			matcher.MatchAsync(a, 0, b, bIndices, urgent ? settings.urgentMatcherFramesPerRun : settings.matcherFramesPerRun);
 
 		public int RetrievalCandidatesPerFrame(bool urgent) => urgent ? settings.urgentRetrievalCandidatesPerFrame : settings.retrievalCandidatesPerFrame;
 	}

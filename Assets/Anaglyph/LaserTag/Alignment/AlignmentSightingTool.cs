@@ -66,7 +66,7 @@ namespace Anaglyph.LaserTag
 			public bool rawValid;
 			public float rawDegrees, rawCm, rawZeroedDegrees, rawZeroedCm;
 			public bool zeroing, showingRaw, rightEye;
-			public int sites, generation, epoch;
+			public int generation, epoch;
 			public Vector3 tracking, corrected, eyeTracking, aimTracking;
 			// tracking space → shared frame when it was taken: the correction in force, without a replay
 			public Vector3 targetPosition;
@@ -238,7 +238,7 @@ namespace Anaglyph.LaserTag
 			{
 				kind = "place", marker = marker.id, tracking = tracking, corrected = marker.corrected, walked = path,
 				targetPosition = provider.Alignment.TargetSpacePose.position, targetYawDegrees = provider.Alignment.TargetSpacePose.rotation.eulerAngles.y,
-				showingRaw = showRawTracking, rightEye = crosshairInRightEye, sites = provider.Sites.Count,
+				showingRaw = showRawTracking, rightEye = crosshairInRightEye,
 				generation = provider.Alignment.Generation, epoch = marker.epoch, time = Time.realtimeSinceStartup,
 			});
 			SetStatus($"Placed marker {marker.id}");
@@ -324,7 +324,7 @@ namespace Anaglyph.LaserTag
 				rawValid = rawValid, rawDegrees = raw, rawCm = Centimeters(raw, distance),
 				rawZeroedDegrees = rawZeroed, rawZeroedCm = Centimeters(rawZeroed, distance),
 				zeroing = zeroing, showingRaw = showRawTracking, rightEye = crosshairInRightEye,
-				sites = provider.Sites.Count, generation = provider.Alignment.Generation, epoch = provider.Alignment.FrameEpoch,
+				generation = provider.Alignment.Generation, epoch = provider.Alignment.FrameEpoch,
 				tracking = marker.tracking, corrected = marker.corrected, eyeTracking = eyeTracking, aimTracking = aimTracking,
 				targetPosition = target.position, targetYawDegrees = target.rotation.eulerAngles.y,
 			});

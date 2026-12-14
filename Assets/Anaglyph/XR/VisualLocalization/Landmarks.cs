@@ -8,7 +8,7 @@ namespace Anaglyph.XR.VisualLocalization
 	/// Where keyframes are anchored: nodes along the headset's track. Keyframes and
 	/// landmarks are stored relative to a node, and how far apart two nodes are in expected
 	/// drift decides whether their keyframes may be triangulated together (consecutive
-	/// views: yes; the same place after a long walk: no, that is a revisit to measure).
+	/// views: yes; the same place after a long walk: no, that is a revisit the graph ties on).
 	/// </summary>
 	public interface IKeyframeAnchoring
 	{

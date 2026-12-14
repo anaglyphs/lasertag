@@ -5,7 +5,7 @@ namespace Anaglyph.XR.SharedSpaces
 	/// <summary>
 	/// How fast this headset's tracking drifts: like a random walk, so its uncertainty grows
 	/// with the square root of the distance walked. The one model everything that reasons about
-	/// drift goes by: the colocator's filter, the track's trust window and the gate on revisits.
+	/// drift goes by: the colocator's filter and the track's trust window.
 	/// Measured on device at about 1.4 cm/√m and 0.05°/√m.
 	/// </summary>
 	public readonly struct DriftModel

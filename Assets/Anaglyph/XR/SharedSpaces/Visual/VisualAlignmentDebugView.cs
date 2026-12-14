@@ -9,14 +9,14 @@ namespace Anaglyph.XR.SharedSpaces
 {
 	/// <summary>
 	/// What visual alignment is working from, drawn in debug mode. White rays from the newest
-	/// view through its features. Dots: yellow for locked keyframes' landmarks around the head,
+	/// view through its features. Dots: yellow for the landmarks of first views around the head,
 	/// green for those a new view has just tracked, cyan for those of any view it has just
 	/// aligned to. Lines: white for the graph's knots and the walk
 	/// between them, green for matches between knots.
 	/// </summary>
 	public sealed class VisualAlignmentDebugView : IDisposable
 	{
-		private const float RefreshSeconds = 0.25f, LockedRadius = 6f, MatchedSeconds = 2f;
+		private const float RefreshSeconds = 0.25f, NearbyRadius = 6f, MatchedSeconds = 2f;
 		private const float DotSize = 0.02f, KnotAxisLength = 0.2f, FeatureRayLength = 3f;
 		// all the rays meet at the camera, where they'd cover the wearer's eye
 		private const float FeatureRayStart = 0.3f;
@@ -24,9 +24,9 @@ namespace Anaglyph.XR.SharedSpaces
 		private readonly VisualLocalizer localizer;
 		private readonly KeyframeGraph graph;
 		private readonly Dictionary<int, float> matchedAt = new(), alignedAt = new();
-		private readonly HashSet<int> placedLocked = new();
+		private readonly HashSet<int> placed = new();
 		private readonly List<int> expired = new();
-		private readonly List<Vector3> lockedDots = new(), matchedDots = new(), alignedDots = new();
+		private readonly List<Vector3> nearbyDots = new(), matchedDots = new(), alignedDots = new();
 		private readonly List<Vector3> featureRays = new(), walkLines = new(), matchLines = new();
 		private VisualKeyframe newest;
 		private float nextRefresh;
@@ -61,7 +61,7 @@ namespace Anaglyph.XR.SharedSpaces
 			XRGizmos.DrawLineSegments(walkLines, Color.white);
 			XRGizmos.DrawLineSegments(matchLines, Color.green);
 			XRGizmos.DrawLineSegments(featureRays, Color.white);
-			XRGizmos.DrawPointSet(lockedDots, Color.yellow, DotSize);
+			XRGizmos.DrawPointSet(nearbyDots, Color.yellow, DotSize);
 			XRGizmos.DrawPointSet(matchedDots, Color.green, DotSize);
 			XRGizmos.DrawPointSet(alignedDots, Color.cyan, DotSize);
 		}
@@ -94,7 +94,7 @@ namespace Anaglyph.XR.SharedSpaces
 
 			ForgetExpired(matchedAt);
 			ForgetExpired(alignedAt);
-			RefreshLocked(head);
+			RefreshNearby(head);
 			RefreshAligned();
 			// RefreshNewest();
 		}
@@ -116,19 +116,19 @@ namespace Anaglyph.XR.SharedSpaces
 					alignedDots.Add(point);
 		}
 
-		private void RefreshLocked(Vector3 head)
+		private void RefreshNearby(Vector3 head)
 		{
-			lockedDots.Clear();
+			nearbyDots.Clear();
 			matchedDots.Clear();
-			placedLocked.Clear();
+			placed.Clear();
 			VisualMap map = localizer.Map;
 			foreach (VisualKeyframe keyframe in map.Keyframes)
 			{
-				if (!keyframe.locked || Vector3.Distance(keyframe.camera.position, head) > LockedRadius) continue;
+				if (!keyframe.original || Vector3.Distance(keyframe.camera.position, head) > NearbyRadius) continue;
 				foreach (int id in keyframe.landmarks)
 				{
-					if (!map.TryGetLandmark(id, out Landmark landmark) || !graph.IsRanged(landmark) || !TryPlace(landmark, out Vector3 point) || !placedLocked.Add(id)) continue;
-					if (!alignedAt.ContainsKey(id)) (matchedAt.ContainsKey(id) ? matchedDots : lockedDots).Add(point);
+					if (!map.TryGetLandmark(id, out Landmark landmark) || !graph.IsRanged(landmark) || !TryPlace(landmark, out Vector3 point) || !placed.Add(id)) continue;
+					if (!alignedAt.ContainsKey(id)) (matchedAt.ContainsKey(id) ? matchedDots : nearbyDots).Add(point);
 				}
 			}
 		}

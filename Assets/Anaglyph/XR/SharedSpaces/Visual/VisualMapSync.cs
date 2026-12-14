@@ -128,6 +128,8 @@ namespace Anaglyph.XR.SharedSpaces
 			idsByOwner.Clear();
 			views.Clear();
 			nextRequest = 0;
+			asked = false;
+			graph.ForgetSolvedAhead();
 		}
 
 		private void OnAuthorityChanged(bool _) => Reset();
@@ -232,6 +234,13 @@ namespace Anaglyph.XR.SharedSpaces
 		{
 			ushort sentEpoch = CurrentEpoch;
 			VisualMapData data = VisualMapFile.Snapshot(localizer.Map, pose => pose, Quaternion.identity, sending, Raw, graph.WireNode);
+			// this headset's own, which it names by its own ids: what the others hold of them from here on
+			foreach (VisualMapData.Landmark l in data.landmarks)
+			{
+				if (l.owner != graph.Owner || !localizer.Map.TryGetLandmark(l.id, out Landmark own)) continue;
+				own.sentInverseDepth = SentDepth(l.inverseDepth);
+				own.sentUnestablished = !own.established;
+			}
 
 			HashSet<ulong> named = new();
 			List<PoseMessage> knots = new();
@@ -280,6 +289,9 @@ namespace Anaglyph.XR.SharedSpaces
 		private int depthsSent, depthsReceived;
 		private float nextDepthReport;
 
+		// the depth a landmark is marked sent at: above 0, which reads as not sent yet
+		private static float SentDepth(float inverseDepth) => math.max(inverseDepth, 1e-6f);
+
 		private void OnLandmarkDepthChanged(Landmark landmark)
 		{
 			if (landmark.owner == graph.Owner) refined.Add(landmark);
@@ -316,7 +328,7 @@ namespace Anaglyph.XR.SharedSpaces
 				SyncBytes.Write(message, at, l.ownerId);
 				SyncBytes.Write(message, at + sizeof(int), ((half)l.inverseDepth).value);
 				SyncBytes.Write(message, at + sizeof(int) + sizeof(ushort), ((half)math.min(l.SharedInverseDepthSigma, 65000f)).value);
-				l.sentInverseDepth = l.inverseDepth;
+				l.sentInverseDepth = SentDepth(l.inverseDepth);
 				l.sentUnestablished = !l.established;
 			}
 
@@ -352,7 +364,6 @@ namespace Anaglyph.XR.SharedSpaces
 		private sealed class Subscriber
 		{
 			public float heardAt;
-			public float snapshotAt = float.NegativeInfinity;
 			// the snapshot being encoded for it: only the latest asked for is sent
 			public int snapshot;
 		}
@@ -387,8 +398,6 @@ namespace Anaglyph.XR.SharedSpaces
 			if (!known) subscribers[sender] = s = new Subscriber();
 			s.heardAt = Time.unscaledTime;
 			if (payload.Length > 0 && payload[0] == RequestKeepAlive && known) return;
-			// one already on its way is still coming: a retry while it drains would send it twice
-			if (Time.unscaledTime - s.snapshotAt < RequestRetry) return;
 			SendSnapshot(sender, s);
 		}
 
@@ -439,7 +448,6 @@ namespace Anaglyph.XR.SharedSpaces
 		// one message per owner: a landmark's id means something only within its owner's
 		private async void SendSnapshot(ulong client, Subscriber s)
 		{
-			s.snapshotAt = Time.unscaledTime;
 			int version = ++s.snapshot;
 			ushort sentEpoch = epoch;
 
@@ -494,6 +502,8 @@ namespace Anaglyph.XR.SharedSpaces
 		private float nextRequest;
 		private float nextKeepAlive;
 		private bool applying;
+		// this joiner has asked for the authority's map this session
+		private bool asked;
 
 		private void UpdateJoiner()
 		{
@@ -501,6 +511,7 @@ namespace Anaglyph.XR.SharedSpaces
 			{
 				nextRequest = Time.unscaledTime + RequestRetry;
 				nextKeepAlive = Time.unscaledTime + KeepAliveSeconds;
+				asked = true;
 				requestEvent.Raise(new[] { RequestSnapshot });
 			}
 			else if (Time.unscaledTime >= nextKeepAlive)
@@ -524,6 +535,8 @@ namespace Anaglyph.XR.SharedSpaces
 			if (!SyncBus.Active || message.Length < HeaderBytes || SyncBytes.Read<uint>(message, 0) != Magic) return;
 			// the bus delivers a headset's own back to it
 			if (sender == SyncBus.LocalClientId) return;
+			// a joiner that never asked for the map (it has no camera to match with) holds nothing these add to
+			if (IsJoiner && !asked && message[KindOffset] is KindViews or KindDepths) return;
 			arrived.Enqueue(message);
 			if (!decoding) DecodeArrived();
 		}
@@ -609,9 +622,13 @@ namespace Anaglyph.XR.SharedSpaces
 			if (kind == KindSnapshot)
 			{
 				if (!IsJoiner) return;
+				// still arriving: it isn't asked for again meanwhile
+				nextRequest = Time.unscaledTime + RequestRetry;
 				int part = SyncBytes.Read<ushort>(message, PartOffset);
 				if (part == 0)
 				{
+					// whatever was held is replaced, and this one isn't whole until its graph lands
+					HasHostMap = false;
 					applying = true;
 					try
 					{

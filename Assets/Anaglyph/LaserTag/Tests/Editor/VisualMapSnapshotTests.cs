@@ -271,6 +271,31 @@ namespace Anaglyph.LaserTag.Tests
 			}
 		}
 
+		[Test]
+		public void Merge_IntoAFullMap_KeepsALandmarkTheEvictedViewAlsoSighted()
+		{
+			VisualMap source = MapWithSharedLandmark(out VisualKeyframe a, out VisualKeyframe b, out Landmark shared);
+			VisualMap full = new(1) { Anchoring = new AnchoredAtOrigin() };
+			try
+			{
+				source.Establish(shared);
+				Dictionary<int, int> ids = new();
+				VisualMapData first = VisualMapFile.Snapshot(source, pose => pose, Quaternion.identity, new[] { a }, Raw, Wire);
+				VisualMapData second = VisualMapFile.Snapshot(source, pose => pose, Quaternion.identity, new[] { b }, Raw, Wire);
+				full.Merge(first, pose => pose, Quaternion.identity, 1.5f, ids, true);
+				List<VisualKeyframe> added = full.Merge(second, pose => pose, Quaternion.identity, 1.5f, ids, true);
+
+				Assert.AreEqual(1, added.Count);
+				Assert.AreEqual(1, full.LandmarkCount);
+				Assert.IsTrue(System.Array.Exists(added[0].landmarks, id => id >= 0));
+			}
+			finally
+			{
+				source.Dispose();
+				full.Dispose();
+			}
+		}
+
 		private static Landmark First(VisualMap map)
 		{
 			foreach (Landmark landmark in map.Landmarks) return landmark;
@@ -404,7 +429,6 @@ namespace Anaglyph.LaserTag.Tests
 			{
 				map.Establish(shared);
 				VisualMapFile.Snapshot(map, pose => pose, Quaternion.identity, null, Raw, Wire);
-				Assert.AreEqual(0.25f, shared.sentInverseDepth);
 
 				int revision = map.DepthRevision;
 				Landmark told = null;
@@ -415,7 +439,6 @@ namespace Anaglyph.LaserTag.Tests
 
 				VisualMapData data = VisualMapFile.Snapshot(map, pose => pose, Quaternion.identity, null, Raw, Wire);
 				Assert.AreEqual(0.1f, data.landmarks[0].inverseDepth);
-				Assert.AreEqual(0.1f, shared.sentInverseDepth);
 			}
 			finally
 			{

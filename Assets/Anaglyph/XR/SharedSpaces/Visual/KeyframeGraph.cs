@@ -28,12 +28,12 @@ namespace Anaglyph.XR.SharedSpaces
 
 	/// <summary>
 	/// Corrects the map itself, across every headset. Raw tracking walks a place a little
-	/// differently each lap, and revisits alone hold every lap to the first, error and all. Each
+	/// differently each lap. Each
 	/// new view is matched against every earlier pass of its place, this headset's and everyone's
 	/// it holds, the nearby views of a pass pooled in one solve (<see cref="KeyframeEdgeJob"/>),
 	/// so that view ties those passes to each other, and a graph over everyone's tracks
 	/// (<see cref="KeyframeGraphSolveJob"/>) averages the walks: every segment's node, and with it
-	/// its keyframes, landmarks and any site anchored there, moves to where the laps agree. The
+	/// its keyframes and landmarks, moves to where the laps agree. The
 	/// scan doesn't follow: it stays where it was integrated.
 	///
 	/// There is one graph, and everyone holds all of it: a saved map carries its knots and edges
@@ -127,7 +127,7 @@ namespace Anaglyph.XR.SharedSpaces
 			[Tooltip("Sigmas past which an edge's pull stops growing")]
 			public float huber = 0.5f;
 			public int maxEdges = 8192;
-			[Tooltip("How well a solve is taken to place this headset's tracking, meters: as a constraint beside the sites")]
+			[Tooltip("How well a solve is taken to place this headset's tracking, meters: as the constraint the rig follows")]
 			public float tipSigma = 0.05f;
 			[Tooltip("Likewise in yaw, degrees")]
 			public float tipYawSigmaDegrees = 0.15f;
@@ -172,6 +172,11 @@ namespace Anaglyph.XR.SharedSpaces
 		private const int LocallyPlacedKnots = 6, MostOwnUntoldEdges = 64;
 		private int localTipKnot = -1, localTipGeneration = -1;
 		private double4 localTip;
+		// edges have come since the tip was last placed
+		private bool tipIsStale;
+		// where the authority's solves have knots this headset has yet to hear of. It outlives Clear:
+		// a joiner's map is cleared as the authority's starts to arrive, and its graph comes last
+		private readonly Dictionary<ulong, float4> solvedAhead = new();
 		// this headset's edges the authority has yet to tell everyone of
 		private readonly List<EdgeMessage> ownUntoldEdges = new();
 		private readonly HashSet<uint> forgottenOwners = new();
@@ -189,6 +194,9 @@ namespace Anaglyph.XR.SharedSpaces
 
 		private readonly List<(VisualKeyframe keyframe, float at)> waiting = new();
 		private readonly Dictionary<VisualKeyframe, OlderView> olderViews = new();
+		// an older view's ranged features as they are gathered
+		private readonly List<int> olderFeatures = new(), olderLandmarks = new();
+		private readonly List<float3> olderPoints = new(), olderDoubts = new();
 		private readonly List<(float likeness, VisualKeyframe keyframe)> candidates = new();
 		private readonly Dictionary<long, OlderPass> passByKey = new();
 		private readonly List<OlderPass> passes = new();
@@ -332,6 +340,9 @@ namespace Anaglyph.XR.SharedSpaces
 			edgesSinceSolve = 0;
 			track.ForgetKnots();
 		}
+
+		/// <summary>The session whose authority solved them is over: what it told of knots that never came is dropped.</summary>
+		public void ForgetSolvedAhead() => solvedAhead.Clear();
 
 		/// <summary>Whether a headset's knots and edges have been taken back: anything still on its way from it is ignored.</summary>
 		public bool IsForgotten(uint owner) => forgottenOwners.Contains(owner);
@@ -480,7 +491,7 @@ namespace Anaglyph.XR.SharedSpaces
 		private bool foundsFrame;
 
 		private const int LinkInliers = -1;
-		// at or below this, an edge is no pair of views' and carries its own information: a link, or a revisit's single measurement
+		// at or below this, an edge is no pair of views' and carries its own information: a link
 		private const int MeasuredTie = 1;
 
 		/// <summary>Tracking is lost or recentered: what was waiting to be matched is dropped, and nothing more is contributed until a new alignment.</summary>
@@ -523,6 +534,7 @@ namespace Anaglyph.XR.SharedSpaces
 		/// <summary>A knot walked elsewhere, or earlier: come from the authority, a headset, or a saved map.</summary>
 		public void AddOtherKnot(in KnotMessage knot)
 		{
+			solvedAhead.Remove(knot.key);
 			if (knotByKey.ContainsKey(knot.key) || IsForgotten(KnotKeys.Owner(knot.key))) return;
 			int previous = knot.previous != 0 && knotByKey.TryGetValue(knot.previous, out int found) ? found : -1;
 			AddKnot(knot.key, knot.origin, knot.path, previous, knot.transform, knot.isFixed != 0);
@@ -550,14 +562,14 @@ namespace Anaglyph.XR.SharedSpaces
 				if (!own) return;
 				if (ownUntoldEdges.Count >= MostOwnUntoldEdges) ownUntoldEdges.RemoveAt(0);
 				ownUntoldEdges.Add(message);
-				PlaceTipLocally();
+				tipIsStale = true;
 				return;
 			}
 
 			if (TryAddSolvable(a, b, edge))
 			{
 				if (SyncBus.Active) edgesToSend.Add(message);
-				if (own) PlaceTipLocally();
+				if (own) tipIsStale = true;
 			}
 			// its knots are on their way: everyone's come in order, but not everyone's together
 			else if (waitingEdges.Count < settings.maxEdges / 4) waitingEdges.Add(message);
@@ -648,7 +660,12 @@ namespace Anaglyph.XR.SharedSpaces
 			offset += sizeof(uint) + 2 * sizeof(int);
 			if (knotCount < 0 || edgeCount < 0 || bytes.Length - offset != knotCount * knotSize + edgeCount * edgeSize) return false;
 			for (int k = 0; k < knotCount; k++, offset += knotSize)
-				AddOtherKnot(SyncBytes.Read<KnotMessage>(bytes, offset));
+			{
+				KnotMessage knot = SyncBytes.Read<KnotMessage>(bytes, offset);
+				// a solve told of since these bytes were made has it somewhere newer
+				if (solvedAhead.Remove(knot.key, out float4 solved)) knot.transform = solved;
+				AddOtherKnot(knot);
+			}
 			for (int e = 0; e < edgeCount; e++, offset += edgeSize)
 			{
 				EdgeMessage message = SyncBytes.Read<EdgeMessage>(bytes, offset);
@@ -658,32 +675,21 @@ namespace Anaglyph.XR.SharedSpaces
 			return true;
 		}
 
-		/// <summary>
-		/// A revisit that passed the gates, between the views it stood on and the frame it was
-		/// made from: fewer rays' worth of agreement than a pair of views if not for its several
-		/// frames and tighter gates, so it counts by its own sigmas.
-		/// </summary>
-		public void AddMeasurement(ulong queryNode, ulong anchorNode, Pose4 correction, float3 focus, float sigmaTranslation, float sigmaYaw)
-		{
-			if (!settings.enabled || !TryKey(queryNode, out ulong b) || !TryKey(anchorNode, out ulong a) || a == b) return;
-			Pose4 anchorWorld = track.WorldOf(anchorNode);
-			Pose4 toAnchor = Pose4.Between(anchorWorld, correction);
-			float3 point = anchorWorld.ApplyInverse(focus);
-			Pose4 anchorCorrection = track.CorrectionOf(anchorNode);
-			AddEdge(a, b, new KeyframeEdge
-			{
-				pointA = anchorCorrection.ApplyInverse(point),
-				pointB = toAnchor.ApplyInverse(point),
-				yaw = Pose4.WrapAngle(toAnchor.yaw - anchorCorrection.yaw),
-				positionInformation = 1f / (sigmaTranslation * sigmaTranslation),
-				yawInformation = 1f / (sigmaYaw * sigmaYaw),
-				inliers = 1,
-			});
-		}
-
 		/// <summary>What has yet to be passed on: every knot, since the edges that tie them on follow, and at most this many edges.</summary>
 		public void TakeToSend(List<KnotMessage> knotsOut, List<EdgeMessage> edgesOut, int maxEdges)
 		{
+			// the authority tells a knot where its solve has it by now: a solved pose sent before
+			// a headset heard of the knot was dropped there, and is not sent again until it moves
+			if (SyncBus.IsAuthority)
+				for (int i = 0; i < knotsToSend.Count; i++)
+				{
+					KnotMessage knot = knotsToSend[i];
+					if (!knotByKey.TryGetValue(knot.key, out int index)) continue;
+					knot.transform = (float4)state[index];
+					sentPoses[index] = knot.transform;
+					knotsToSend[i] = knot;
+				}
+
 			knotsOut.AddRange(knotsToSend);
 			knotsToSend.Clear();
 			int edgeCount = math.min(edgesToSend.Count, maxEdges);
@@ -704,15 +710,19 @@ namespace Anaglyph.XR.SharedSpaces
 			bool ownMoved = false;
 			foreach (PoseMessage pose in poses)
 			{
-				if (knotByKey.TryGetValue(pose.key, out int index)) state[index] = pose.transform;
+				bool held = knotByKey.TryGetValue(pose.key, out int index);
+				if (held) state[index] = pose.transform;
+				else if (!IsForgotten(KnotKeys.Owner(pose.key))) solvedAhead[pose.key] = pose.transform;
 				if (KnotKeys.Owner(pose.key) != Owner)
 				{
 					track.SetOtherWorld(KnotKeys.Node(pose.key), new Pose4(pose.transform.xyz, pose.transform.w));
 					continue;
 				}
 
+				if (!held) continue;
 				ownMoved = true;
-				if (index > tipKnot)
+				// a knot of an earlier walk says nothing of where this one's tracking is
+				if (index > tipKnot && lastOwnKnot >= 0 && walkOfKnot[index] == walkOfKnot[lastOwnKnot])
 				{
 					tipKnot = index;
 					tipGeneration = lastKnotGeneration;
@@ -749,8 +759,8 @@ namespace Anaglyph.XR.SharedSpaces
 		}
 
 		/// <summary>
-		/// Where the latest solve puts this headset's tracking, as a constraint like a site's: the
-		/// laps of everyone's map say where it belongs even where no revisit has passed its gates.
+		/// Where the latest solve puts this headset's tracking, as a constraint: the laps of
+		/// everyone's map say where it belongs.
 		/// False before a solve has measured this headset's knots, or once it has been recentered.
 		/// </summary>
 		public bool TryTipConstraint(in Matrix4x4 worldFromPlaced, out ColocationConstraint constraint)
@@ -785,6 +795,7 @@ namespace Anaglyph.XR.SharedSpaces
 		/// </summary>
 		private void PlaceTipLocally()
 		{
+			tipIsStale = false;
 			localTipKnot = -1;
 			if (!settings.enabled || lastOwnKnot < 0) return;
 
@@ -949,6 +960,8 @@ namespace Anaglyph.XR.SharedSpaces
 			if (!settings.enabled) return;
 			UpdatePairs();
 			if (solving || SyncBus.IsAuthority) UpdateSolve();
+			// once for all the edges a frame brought: an upload can hold hundreds
+			if (tipIsStale) PlaceTipLocally();
 		}
 
 		// ---- pairs ---------------------------------------------------------------
@@ -1092,10 +1105,11 @@ namespace Anaglyph.XR.SharedSpaces
 			passes.RemoveRange(kept, passes.Count - kept);
 		}
 
-		// how many of an older view's ranged landmarks fall in the newer view's image: drift is small against the room
+		// how many of an older view's ranged landmarks fall in the newer view's image: drift is small against the room,
+		// and so are the depth refits made since the view was loaded
 		private int Overlap(VisualKeyframe newer, VisualKeyframe older)
 		{
-			float3[] points = LoadOlder(older).points;
+			float3[] points = LoadOlder(older, acceptOldDepths: true).points;
 			PinholeCamera camera = newer.intrinsics;
 			float width = 2 * camera.cx, height = 2 * camera.cy;
 			Pose4 toOlder = PriorToOlder(older.node);
@@ -1165,22 +1179,24 @@ namespace Anaglyph.XR.SharedSpaces
 			return true;
 		}
 
-		private OlderView LoadOlder(VisualKeyframe keyframe)
+		private OlderView LoadOlder(VisualKeyframe keyframe, bool acceptOldDepths = false)
 		{
-			if (olderViews.TryGetValue(keyframe, out OlderView view) && view.depthRevision == localizer.Map.DepthRevision) return view;
-			List<int> features = new(), landmarks = new();
-			List<float3> points = new(), doubts = new();
+			if (olderViews.TryGetValue(keyframe, out OlderView view) && (acceptOldDepths || view.depthRevision == localizer.Map.DepthRevision)) return view;
+			olderFeatures.Clear();
+			olderLandmarks.Clear();
+			olderPoints.Clear();
+			olderDoubts.Clear();
 			VisualMap map = localizer.Map;
-			for (int j = 0; j < keyframe.features.Count && features.Count < pointsA.Length; j++)
+			for (int j = 0; j < keyframe.features.Count && olderFeatures.Count < pointsA.Length; j++)
 			{
 				if (!map.TryGetLandmark(keyframe.landmarks[j], out Landmark l) || !IsRanged(l)) continue;
-				features.Add(j);
-				landmarks.Add(keyframe.landmarks[j]);
-				points.Add(RawPoint(l));
-				doubts.Add(RawDoubt(l));
+				olderFeatures.Add(j);
+				olderLandmarks.Add(keyframe.landmarks[j]);
+				olderPoints.Add(RawPoint(l));
+				olderDoubts.Add(RawDoubt(l));
 			}
 
-			view = new OlderView { features = features.ToArray(), landmarks = landmarks.ToArray(), points = points.ToArray(), doubts = doubts.ToArray(), depthRevision = map.DepthRevision };
+			view = new OlderView { features = olderFeatures.ToArray(), landmarks = olderLandmarks.ToArray(), points = olderPoints.ToArray(), doubts = olderDoubts.ToArray(), depthRevision = map.DepthRevision };
 			olderViews[keyframe] = view;
 			return view;
 		}

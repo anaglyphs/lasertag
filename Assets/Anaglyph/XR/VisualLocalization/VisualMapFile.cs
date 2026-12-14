@@ -21,8 +21,6 @@ namespace Anaglyph.XR.VisualLocalization
 			public PinholeCamera intrinsics;
 			public long timestampNs;
 			public bool original;
-			/// <summary>Sent between headsets, not saved: see <see cref="VisualKeyframe.locked"/>.</summary>
-			public bool locked;
 			/// <summary>The knot it hangs off, under its name on every headset.</summary>
 			public ulong node;
 			/// <summary>The headset whose tracking made it.</summary>
@@ -133,7 +131,6 @@ namespace Anaglyph.XR.VisualLocalization
 					intrinsics = k.intrinsics,
 					timestampNs = k.timestampNs,
 					original = k.original,
-					locked = k.locked,
 					node = wireNode?.Invoke(k.node) ?? 0,
 					owner = k.owner,
 					count = count,
@@ -171,8 +168,6 @@ namespace Anaglyph.XR.VisualLocalization
 					l.hasWire = l.established && map.freezeEstablished;
 				}
 
-				l.sentInverseDepth = l.wire.inverseDepth;
-				l.sentUnestablished = !l.established;
 				data.landmarks.Add(l.wire);
 				return l.ownerId;
 			}

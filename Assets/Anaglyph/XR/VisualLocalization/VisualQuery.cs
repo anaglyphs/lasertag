@@ -77,59 +77,17 @@ namespace Anaglyph.XR.VisualLocalization
 
 	public struct LocalizeOptions
 	{
-		/// <summary>The query is solved with the frames here, and joins them. Not for a guided query.</summary>
+		/// <summary>The query is solved with the frames here, and joins them.</summary>
 		public QueryPool pool;
-
-		/// <summary>Only keyframes within <see cref="nearDistance"/> of this camera are tried.</summary>
-		public Pose? near;
-		public float nearDistance;
-		/// <summary>
-		/// Keyframes whose node is within the trust window of this node are skipped: a loop
-		/// closure is against views from another stretch of tracking only. 0 for none.
-		/// </summary>
-		public ulong untrustedFrom;
-		/// <summary>
-		/// With <see cref="untrustedFrom"/>, keyframes whose walk-only drift from that node
-		/// (<see cref="IKeyframeAnchoring.WalkDrift"/>) is below this are skipped too: a
-		/// correction step alone puts the views of a moment ago beyond the trust window, and
-		/// matching them only measures the correction they were placed with. 0 for none.
-		/// </summary>
-		public float minLoopWalkDrift;
 		/// <summary>Views matched, best ranked first and passing over those sighting few landmarks, until enough correspondences have come; 0 for the localizer's usual few.</summary>
 		public int maxViews;
-		/// <summary>Only <see cref="VisualKeyframe.locked"/> views are tried: a revisit's reference doesn't follow later laps.</summary>
-		public bool lockedOnly;
 		/// <summary>Only other headsets' views are tried: this headset's own are placed by the very alignment being tested.</summary>
 		public bool skipOwnViews;
-		/// <summary>Keyframes facing more than this many degrees away from the query camera are skipped; 0 for any.</summary>
-		public float maxViewAngle;
-		/// <summary>
-		/// How well the query camera's position in the map frame is known beforehand,
-		/// meters; 0 for the solver's default (loose). A far landmark pins yaw only as well
-		/// as the camera's position: a tight prior lets it.
-		/// </summary>
-		public float centerPriorSigma;
-		/// <summary>
-		/// Features per side LighterGlue attends over, strongest first; 0 for all. Its cost
-		/// grows with the square of the count, so a background query halving it costs a quarter.
-		/// </summary>
-		public int maxMatchFeatures;
-		/// <summary>Keyframes retrieval ranks below this many shared features are not worth a LighterGlue run; 0 for the retrieval floor.</summary>
-		public int minMutualToMatch;
 		/// <summary>
 		/// Something waits on the answer (a joiner's query, served by the authority): retrieval
 		/// and matching run at the urgent pace whatever the localizer's own state.
 		/// </summary>
 		public bool urgent;
-		/// <summary>
-		/// Match by projecting the landmarks of the views near <see cref="near"/> through it
-		/// into the query image (<see cref="GuidedMatcher"/>) rather than with LighterGlue:
-		/// for a query whose camera prior is good to within <see cref="guidedTranslation"/>
-		/// and a few degrees. Needs <see cref="near"/>.
-		/// </summary>
-		public bool guided;
-		/// <summary>Meters the prior's position may be off, widening each landmark's window by its depth; 0 for the localizer's default.</summary>
-		public float guidedTranslation;
 	}
 
 	/// <summary>What a solve stood on, kept when <see cref="VisualLocalizer.KeepSolveInputs"/> asks: for tests that know the truth.</summary>

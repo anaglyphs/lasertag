@@ -218,7 +218,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			if (!mesher.TryGetChunk(chunkIndex, out Chunk chunk) || !chunk.voxelSignBits.IsCreated) return -1;
 
 			float3 corner = scanner.ChunkCoordToCornerWorldPos(coord);
-			int3 voxel = math.clamp((int3)math.round((pos - corner) / scanner.VoxSize), 1, ChunkPortals.Span);
+			int3 voxel = math.clamp((int3)math.floor((pos - corner) / scanner.VoxSize), 1, ChunkPortals.Span);
 
 			new ChunkPortals.ContainingComponentJob
 			{

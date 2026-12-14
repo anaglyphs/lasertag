@@ -1,15 +1,13 @@
 using System;
 using System.Collections.Generic;
-using Unity.Collections;
 using Unity.Mathematics;
-using Unity.Profiling;
 using UnityEngine;
 using UnityEngine.XR.ARFoundation;
 
 namespace Anaglyph.XR.VisualLocalization
 {
 	/// <summary>
-	/// Visual relocalization and loop closure against a map of tracked landmarks.
+	/// Visual relocalization against a map of tracked landmarks.
 	///
 	/// Mapping is <see cref="VisualMapper"/>'s, and the camera and networks are
 	/// <see cref="InferenceQueue"/>'s.
@@ -39,28 +37,10 @@ namespace Anaglyph.XR.VisualLocalization
 		private const int EnoughCorrespondences = 50, MinSightingsWhenSearching = 20;
 
 		[Header("Localization")]
-		[Tooltip("Views LighterGlue matches a query with no camera prior against, best shared features first")]
+		[Tooltip("Views LighterGlue matches a query against, best shared features first")]
 		[SerializeField] private int keyframesPerQuery = 2;
 		[SerializeField] private int minMutual = 12;
 		[SerializeField] private GravityPnP.Settings pnp = GravityPnP.Settings.Default;
-
-		[Header("Guided matching")]
-		[Tooltip("A query with a camera prior (a revisit, a cross-link) is matched by projecting the landmarks near it into its image and taking mutual nearest descriptors within a window, in a Burst job: LighterGlue is kept for queries with no prior")]
-		[SerializeField] private bool guidedMatching = true;
-		[Tooltip("Views matched: of the nearest to the prior, those whose landmarks the prior projects into the image most")]
-		[SerializeField] private int guidedKeyframes = 10;
-		[Tooltip("Pixels a landmark may lie from where the prior projects it before its depth counts: the prior's yaw error (32 px is about 6°) and feature noise")]
-		[SerializeField] private float guidedWindowPixels = 32f;
-		[Tooltip("Meters the prior's position may be off unless the query says: a point at depth d gets f·e/d more pixels of window, one at infinity none")]
-		[SerializeField] private float guidedTranslation = 0.5f;
-		[Tooltip("Lowest descriptor cosine a guided match may have")]
-		[SerializeField] private float guidedMinCosine = 0.78f;
-		[Tooltip("A landmark's best match must beat the runner-up in its window by this much cosine: repeated structure gives near ties, and a mutual check alone can't tell them apart")]
-		[SerializeField] private float guidedMinMargin = 0.03f;
-		[Tooltip("A view sharing fewer guided matches than this with the query contributes none: so few are chance")]
-		[SerializeField] private int guidedMinMatches = 8;
-		[Tooltip("Milliseconds a frame may spend projecting the nearby views' landmarks through the prior before the rest waits for the next frame: tens of thousands of them, on this thread")]
-		[SerializeField] private float guidedProjectionBudgetMs = 1.5f;
 
 		[Header("Diagnosis")]
 		[Tooltip("Keep the frames behind the map (and recent ones besides) for AlignmentDiagnosis to save. Editor and development builds only")]
@@ -92,7 +72,6 @@ namespace Anaglyph.XR.VisualLocalization
 		public bool IsAvailable => queue.IsAvailable;
 		/// <inheritdoc cref="InferenceQueue.CameraDelivers"/>
 		public bool CameraDelivers => queue.CameraDelivers;
-		public float TrustDrift => mapperSettings.trustDrift;
 		/// <summary>Feature localization noise, pixels: what a sighting's angular sigma is made of.</summary>
 		public float PixelSigma => pnp.pixelSigma;
 
@@ -203,7 +182,6 @@ namespace Anaglyph.XR.VisualLocalization
 		{
 			queue?.Dispose();
 			Map?.Dispose();
-			while (idleGuidedBuffers.Count > 0) idleGuidedBuffers.Pop().Dispose();
 			if (Instance == this) Instance = null;
 		}
 
@@ -286,33 +264,17 @@ namespace Anaglyph.XR.VisualLocalization
 		/// <summary>
 		/// Where the query camera is in this map's frame, as the gravity-aligned transform
 		/// from the query's world (the pose in <see cref="VisualQuery.camera"/>) to the map's.
-		/// A query with a camera prior (<see cref="LocalizeOptions.guided"/>) is matched by
-		/// projection in a Burst job; one without runs LighterGlue against the views retrieval
-		/// ranks as sharing the most with it.
 		/// </summary>
-		public Awaitable<VisualLocalizationResult> LocalizeAsync(VisualQuery query, LocalizeOptions options = default) =>
-			LocalizeAsync(new[] { query }, options);
-
-		/// <summary>
-		/// <see cref="LocalizeAsync(VisualQuery, LocalizeOptions)"/> over several frames of one
-		/// stretch of tracking, each with its camera in the same query world, the first the one
-		/// the prior and the result's center describe: matched by projection through each
-		/// camera and solved together, so the baseline between them pins translation as one
-		/// view can't. Without a prior only the first frame is used.
-		/// </summary>
-		public async Awaitable<VisualLocalizationResult> LocalizeAsync(IReadOnlyList<VisualQuery> frames, LocalizeOptions options = default)
+		public async Awaitable<VisualLocalizationResult> LocalizeAsync(VisualQuery query, LocalizeOptions options = default)
 		{
 			VisualLocalizationResult result = default;
-			VisualQuery query = frames != null && frames.Count > 0 ? frames[0] : null;
 			if (!queue.IsAvailable || query?.features == null || Anchoring == null)
 			{
 				result.failure = "unavailable";
 				return result;
 			}
 
-			// only the attention path takes the matcher: a guided query runs beside one
-			bool guided = guidedMatching && options.guided && options.near.HasValue;
-			if (!guided && !await queue.AcquireMatcher())
+			if (!await queue.AcquireMatcher())
 			{
 				result.failure = "destroyed";
 				return result;
@@ -323,47 +285,7 @@ namespace Anaglyph.XR.VisualLocalization
 				IKeyframeAnchoring anchoring = Anchoring;
 				Map.RefreshPlacement();
 
-				Matching matching;
-				int cameraCount = 1;
-				if (guided)
-				{
-					matching = new();
-					HashSet<VisualKeyframe> contributing = new();
-					GuidedBuffers buffers = idleGuidedBuffers.Count > 0 ? idleGuidedBuffers.Pop() : new();
-					try
-					{
-						for (int c = 0; c < frames.Count; c++)
-						{
-							VisualQuery frame = frames[c];
-							if (frame?.features == null) continue;
-							Matching one = await MatchGuided(frame, c == 0 ? options.near.Value : frame.camera, c, options, anchoring, contributing, buffers);
-							if (!this)
-							{
-								result.failure = "destroyed";
-								return result;
-							}
-
-							matching.correspondences.AddRange(one.correspondences);
-							matching.bestMutual = math.max(matching.bestMutual, one.bestMutual);
-							if (c == 0) matching.failure = one.failure;
-							else Frames.Note(frame.frame, $"frame {c + 1} of {frames.Count} in one solve: {one.correspondences.Count} matches{(one.failure != null ? $" ({one.failure})" : "")}");
-						}
-					}
-					finally
-					{
-						// idle buffers hold no keyframes, which would keep evicted ones alive
-						buffers.Clear();
-						if (this) idleGuidedBuffers.Push(buffers);
-						else buffers.Dispose();
-					}
-
-					matching.keyframesMatched = contributing.Count;
-					// the later frames can carry a solve the first found too little for
-					if (matching.correspondences.Count >= 6) matching.failure = null;
-					else matching.failure ??= "too few matches";
-					cameraCount = frames.Count;
-				}
-				else matching = await MatchAttention(query, options, anchoring);
+				Matching matching = await Match(query, options, anchoring);
 
 				result.keyframesMatched = matching.keyframesMatched;
 				result.bestMutual = matching.bestMutual;
@@ -374,19 +296,16 @@ namespace Anaglyph.XR.VisualLocalization
 					return result;
 				}
 
-				Pose[] cameras = new Pose[cameraCount];
-				for (int c = 0; c < cameraCount; c++) cameras[c] = frames[c]?.camera ?? query.camera;
+				Pose[] cameras = { query.camera };
 				List<Correspondence> matched = matching.correspondences;
-				if (!guided && options.pool != null)
+				if (options.pool != null)
 				{
 					(cameras, matched) = options.pool.With(query, matching.correspondences);
 					options.pool.Add(query, matching.correspondences);
-					cameraCount = cameras.Length;
 				}
 
 				List<Correspondence> correspondences = Consistent(matched, anchoring, out result.anchorNode);
 				GravityPnP.Settings settings = pnp;
-				if (options.centerPriorSigma > 0) settings.centerPriorSigma = options.centerPriorSigma;
 				// RANSAC and Gauss-Newton over a few hundred correspondences: pure math, on a worker
 				PinholeCamera intrinsics = query.intrinsics;
 				int seed = (int)(query.timestampNs & 0x7fffffff);
@@ -403,7 +322,7 @@ namespace Anaglyph.XR.VisualLocalization
 				{
 					await Awaitable.MainThreadAsync();
 				}
-				result.frames = cameraCount;
+				result.frames = cameras.Length;
 				if (KeepSolveInputs)
 					result.inputs = new SolveInputs { correspondences = correspondences, cameras = cameras, intrinsics = intrinsics, settings = settings, trackingSpace = query.trackingSpace };
 				if (result.pose.success && result.pose.inlierIndices != null)
@@ -418,7 +337,7 @@ namespace Anaglyph.XR.VisualLocalization
 					result.inlierPoints = points.ToArray();
 				}
 
-				Frames.Note(query.frame, $"localized{(guided ? " (guided)" : "")}{(cameraCount > 1 ? $" ({cameraCount} frames)" : "")}{(options.untrustedFrom != 0 ? " (loop)" : "")}: {result} anchor={result.anchorNode:X16}");
+				Frames.Note(query.frame, $"localized{(cameras.Length > 1 ? $" ({cameras.Length} frames)" : "")}: {result} anchor={result.anchorNode:X16}");
 				return result;
 			}
 			catch (Exception e)
@@ -429,26 +348,21 @@ namespace Anaglyph.XR.VisualLocalization
 			}
 			finally
 			{
-				if (!guided) queue.ReleaseMatcher();
+				queue.ReleaseMatcher();
 			}
 		}
 
 		/// <summary>
 		/// LighterGlue against the views retrieval ranks as sharing the most features with the
-		/// query: the whole view against the whole view, for a query with no prior to go by.
+		/// query: the whole view against the whole view.
 		/// </summary>
-		private async Awaitable<Matching> MatchAttention(VisualQuery query, LocalizeOptions options, IKeyframeAnchoring anchoring)
+		private async Awaitable<Matching> Match(VisualQuery query, LocalizeOptions options, IKeyframeAnchoring anchoring)
 		{
 			Matching m = new();
 			bool urgent = options.urgent || queue.Urgent;
-			Vector3 queryForward = query.camera.forward;
-			Func<VisualKeyframe, bool> filter = k =>
-				(options.untrustedFrom == 0 || IsLoopTarget(k, options.untrustedFrom, options.minLoopWalkDrift)) &&
-				(!options.lockedOnly || k.locked) &&
-				(!options.skipOwnViews || k.owner != Map.LocalOwner) &&
-				(options.maxViewAngle <= 0 || Vector3.Angle(k.camera.forward, queryForward) <= options.maxViewAngle);
+			Func<VisualKeyframe, bool> filter = options.skipOwnViews ? k => k.owner != Map.LocalOwner : null;
 			List<(VisualKeyframe keyframe, int mutual)> candidates = await Map.RetrieveAsync(query.features, options.maxViews > 0 ? VisualMap.MaxRetrievalCandidates : keyframesPerQuery, minMutual, filter,
-				options.near, options.nearDistance > 0 ? options.nearDistance : float.PositiveInfinity, candidatesPerFrame: queue.RetrievalCandidatesPerFrame(urgent));
+				candidatesPerFrame: queue.RetrievalCandidatesPerFrame(urgent));
 			if (!this)
 			{
 				m.failure = "destroyed";
@@ -461,12 +375,6 @@ namespace Anaglyph.XR.VisualLocalization
 			}
 
 			m.bestMutual = candidates[0].mutual;
-			if (options.minMutualToMatch > 0) candidates.RemoveAll(c => c.mutual < options.minMutualToMatch);
-			if (candidates.Count == 0)
-			{
-				m.failure = $"no keyframe shares {options.minMutualToMatch} features (best {m.bestMutual})";
-				return m;
-			}
 
 			// one correspondence per query feature and per landmark, the most confident
 			Dictionary<int, int> byFeature = new(), byLandmark = new();
@@ -479,13 +387,10 @@ namespace Anaglyph.XR.VisualLocalization
 				// correspondences: the rest would only take the matcher's time and slots
 				sighting.Clear();
 				for (int j = 0; j < keyframe.features.Count; j++)
-				{
-					if (options.maxMatchFeatures > 0 && sighting.Count >= options.maxMatchFeatures) break;
 					if (Map.TryGetLandmark(keyframe.landmarks[j], out Landmark l) && l.IsUsable) sighting.Add(j);
-				}
 				if (sighting.Count < (options.maxViews > 0 ? MinSightingsWhenSearching : 6)) continue;
 
-				(int[] matches, float[] confidence) = await queue.MatchAsync(query.features, options.maxMatchFeatures, keyframe.features, sighting, urgent);
+				(int[] matches, float[] confidence) = await queue.MatchAsync(query.features, keyframe.features, sighting, urgent);
 				if (matches == null || !this) continue;
 				m.keyframesMatched++;
 
@@ -526,251 +431,6 @@ namespace Anaglyph.XR.VisualLocalization
 			return m;
 		}
 
-		// a landmark of a nearby view, projected through the prior: what a guided match looks for
-		private struct Target
-		{
-			public VisualKeyframe keyframe;
-			public int feature, landmark;
-			public float2 pixel;
-			public float window;
-			public float3 origin, direction;
-			public float inverseDepth, inverseDepthSigma;
-			public ulong node;
-		}
-
-		// a guided match's working lists, reused so a match allocates only its result. One set per
-		// query in flight
-		private sealed class GuidedBuffers : IDisposable
-		{
-			public readonly List<(float likeness, VisualKeyframe view)> near = new();
-			// every near view's targets, each view's together
-			public readonly List<Target> inView = new();
-			public readonly List<(VisualKeyframe view, int start, int count)> views = new();
-			public readonly List<Target> targets = new();
-			public readonly HashSet<int> seen = new();
-			public readonly Dictionary<VisualKeyframe, int> perView = new();
-			public readonly System.Diagnostics.Stopwatch slice = new();
-			public readonly GuidedMatcher.Buffers matcher = new();
-
-			public void Clear()
-			{
-				near.Clear();
-				inView.Clear();
-				views.Clear();
-				targets.Clear();
-				seen.Clear();
-				perView.Clear();
-				matcher.Clear();
-			}
-
-			public void Dispose() => matcher.Dispose();
-		}
-
-		private readonly Stack<GuidedBuffers> idleGuidedBuffers = new();
-
-		private static readonly ProfilerMarker GuidedSetupMarker = new("VisualLocalizer.Guided setup");
-		private static readonly ProfilerMarker GuidedProjectionMarker = new("VisualLocalizer.Guided projection");
-
-		/// <summary>
-		/// The landmarks of the views that see most of what the prior sees, projected through
-		/// it into the query image and matched within the window each may fall in
-		/// (<see cref="GuidedMatcher"/>). No retrieval and no network: the prior says which
-		/// views can share the scene, and projecting their landmarks says which do. The
-		/// correspondences name <paramref name="camera"/>, and the views that contributed join
-		/// <paramref name="contributing"/>.
-		/// </summary>
-		private async Awaitable<Matching> MatchGuided(VisualQuery query, Pose prior, int camera, LocalizeOptions options, IKeyframeAnchoring anchoring,
-			HashSet<VisualKeyframe> contributing, GuidedBuffers buffers)
-		{
-			buffers.Clear();
-			Matching m = new();
-			float nearDistance = options.nearDistance > 0 ? options.nearDistance : float.PositiveInfinity;
-			Vector3 forward = prior.forward;
-
-			// the views nearest the prior and most alike in heading may have seen what it sees
-			List<(float likeness, VisualKeyframe view)> near = buffers.near;
-			using (GuidedSetupMarker.Auto())
-			{
-				foreach (VisualKeyframe k in Map.Keyframes)
-				{
-					float distance = Vector3.Distance(k.camera.position, prior.position);
-					if (distance > nearDistance) continue;
-					if (options.untrustedFrom != 0 && !IsLoopTarget(k, options.untrustedFrom, options.minLoopWalkDrift)) continue;
-					if (options.lockedOnly && !k.locked) continue;
-					float angle = Vector3.Angle(k.camera.forward, forward);
-					if (options.maxViewAngle > 0 && angle > options.maxViewAngle) continue;
-					near.Add((distance + angle / 30f, k));
-				}
-
-				near.Sort((a, b) => a.likeness.CompareTo(b.likeness));
-				if (near.Count > VisualMap.MaxRetrievalCandidates) near.RemoveRange(VisualMap.MaxRetrievalCandidates, near.Count - VisualMap.MaxRetrievalCandidates);
-			}
-
-			if (near.Count == 0)
-			{
-				m.failure = $"no view within {nearDistance:F0} m faces this way ({Quality})";
-				return m;
-			}
-
-			// which of them did: every usable landmark each sights, where the prior projects it
-			// into the image, with the window its true position may fall in: the base window for
-			// the prior's yaw error and feature noise, plus how far the prior's position error
-			// moves a point at its depth (nothing, at infinity), plus how far the landmark's own
-			// depth uncertainty moves it, seen from this far off its reference view (parallax)
-			quaternion inversePrior = math.conjugate(prior.rotation);
-			float3 center = prior.position;
-			float translation = options.guidedTranslation > 0 ? options.guidedTranslation : guidedTranslation;
-			float maxWindow = XFeatExtractor.Width * 0.5f;
-			List<Target> inView = buffers.inView;
-			List<(VisualKeyframe view, int start, int count)> views = buffers.views;
-			System.Diagnostics.Stopwatch slice = buffers.slice;
-			slice.Restart();
-			foreach ((float _, VisualKeyframe k) in near)
-			{
-				// spread over frames past the budget: what the views sight is read afresh by id,
-				// so a landmark released meanwhile is only skipped
-				if (slice.Elapsed.TotalMilliseconds > guidedProjectionBudgetMs)
-				{
-					await Awaitable.NextFrameAsync();
-					if (!this)
-					{
-						m.failure = "destroyed";
-						return m;
-					}
-
-					slice.Restart();
-				}
-
-				int start = inView.Count;
-				using (GuidedProjectionMarker.Auto())
-				{
-					// a view's landmarks mostly share a node. Looked up afresh each view: the graph
-					// can move nodes between slices
-					ulong lastNode = 0;
-					bool hasLastNode = false, lastNodePlaced = false;
-					Pose lastNodeWorld = default;
-					for (int j = 0; j < k.features.Count; j++)
-					{
-						int id = k.landmarks[j];
-						if (id < 0 || !Map.TryGetLandmark(id, out Landmark l) || !l.IsUsable) continue;
-						if (!hasLastNode || l.node != lastNode)
-						{
-							lastNode = l.node;
-							hasLastNode = true;
-							lastNodePlaced = anchoring != null && anchoring.TryGetNodeWorld(l.node, out lastNodeWorld);
-						}
-
-						if (!lastNodePlaced) continue;
-						l.PlaceThrough(lastNodeWorld, out float3 origin, out float3 direction);
-
-						// the landmark's direction from the prior camera, homogeneous: exact for a
-						// point, the bare direction at infinity; its depth is h.z / ρ
-						float3 h = math.mul(inversePrior, l.inverseDepth * (origin - center) + direction);
-						if (h.z <= 1e-4f * math.length(h) || !query.intrinsics.Project(h, out float2 pixel)) continue;
-						float baseline = math.length(origin - center);
-						float window = math.min(maxWindow, guidedWindowPixels +
-							query.intrinsics.fx * (translation * l.inverseDepth + baseline * l.inverseDepthSigma) / h.z);
-						if (pixel.x < -window || pixel.y < -window || pixel.x >= XFeatExtractor.Width + window || pixel.y >= XFeatExtractor.Height + window) continue;
-
-						inView.Add(new Target
-						{
-							keyframe = k, feature = j, landmark = id, pixel = pixel, window = window,
-							origin = origin, direction = direction,
-							inverseDepth = l.inverseDepth, inverseDepthSigma = l.inverseDepthSigma, node = l.node,
-						});
-					}
-				}
-
-				if (inView.Count > start) views.Add((k, start, inView.Count - start));
-			}
-
-			if (views.Count == 0)
-			{
-				m.failure = $"none of the {near.Count} nearest views' landmarks project into the view";
-				return m;
-			}
-
-			// the views that see most of the scene; every landmark once, in their order
-			List<Target> targets = buffers.targets;
-			GuidedMatcher.Buffers matcher = buffers.matcher;
-			using (GuidedSetupMarker.Auto())
-			{
-				views.Sort((a, b) => b.count.CompareTo(a.count));
-				if (views.Count > guidedKeyframes) views.RemoveRange(guidedKeyframes, views.Count - guidedKeyframes);
-				foreach ((VisualKeyframe _, int start, int count) in views)
-					for (int v = start; v < start + count; v++)
-					{
-						Target t = inView[v];
-						if (!buffers.seen.Add(t.landmark)) continue;
-						targets.Add(t);
-						matcher.projected.Add(t.pixel);
-						matcher.windows.Add(t.window);
-					}
-
-				const int d = FeatureSet.DescriptorSize;
-				matcher.descriptors.ResizeUninitialized(targets.Count * d);
-				NativeArray<half> descriptors = matcher.descriptors.AsArray();
-				for (int t = 0; t < targets.Count; t++)
-					NativeArray<half>.Copy(targets[t].keyframe.features.descriptors, targets[t].feature * d, descriptors, t * d, d);
-			}
-
-			await GuidedMatcher.MatchAsync(query.features, matcher, guidedMinCosine, guidedMinMargin);
-			if (!this)
-			{
-				m.failure = "destroyed";
-				return m;
-			}
-
-			NativeList<int> matches = matcher.matches;
-			NativeList<float> confidence = matcher.confidence;
-
-			// a view sharing only a few matches shares them by chance: it contributes none
-			Dictionary<VisualKeyframe, int> perView = buffers.perView;
-			for (int t = 0; t < targets.Count; t++)
-			{
-				if (matches[t] < 0) continue;
-				perView.TryGetValue(targets[t].keyframe, out int n);
-				perView[targets[t].keyframe] = n + 1;
-			}
-
-			foreach ((VisualKeyframe view, int n) in perView)
-			{
-				m.bestMutual = math.max(m.bestMutual, n);
-				if (n < guidedMinMatches) continue;
-				m.keyframesMatched++;
-				contributing?.Add(view);
-			}
-
-			if (m.keyframesMatched == 0)
-			{
-				m.failure = $"the {views.Count} views seeing most of the scene share too few features (best {m.bestMutual} of {targets.Count} landmarks in view)";
-				return m;
-			}
-
-			// mutual matches: one per query feature and per landmark already
-			for (int t = 0; t < targets.Count; t++)
-			{
-				int i = matches[t];
-				Target target = targets[t];
-				if (i < 0 || perView[target.keyframe] < guidedMinMatches) continue;
-				float2 pixel = query.features.keypoints[i];
-				m.correspondences.Add(new Correspondence
-				{
-					pixel = pixel,
-					ray = query.intrinsics.Ray(pixel),
-					origin = target.origin,
-					direction = target.direction,
-					inverseDepth = target.inverseDepth,
-					inverseDepthSigma = target.inverseDepthSigma,
-					confidence = confidence[t],
-					node = target.node,
-					camera = camera,
-				});
-			}
-
-			return m;
-		}
-
 		/// <inheritdoc cref="VisualMapExport.ExportAsync"/>
 		public Awaitable ExportAsync(string folder) => VisualMapExport.ExportAsync(Map, Quality, Frames, JsonUtility.ToJson(this, true), folder);
 
@@ -800,27 +460,5 @@ namespace Anaglyph.XR.VisualLocalization
 			ulong a = anchor;
 			return correspondences.FindAll(c => c.node == a || anchoring.Drift(a, c.node) <= mapperSettings.trustDrift);
 		}
-
-		/// <summary>
-		/// Whether a keyframe from another stretch of tracking (beyond the trust window of
-		/// <paramref name="node"/>) lies within <paramref name="distance"/> of the camera: the
-		/// only time a loop closure query can find anything. With <paramref name="minWalkDrift"/>,
-		/// as <see cref="LocalizeOptions.minLoopWalkDrift"/>.
-		/// </summary>
-		public bool HasUntrustedKeyframeNear(Vector3 camera, ulong node, float distance, float minWalkDrift = 0, bool lockedOnly = false)
-		{
-			if (Anchoring == null) return false;
-			Map.RefreshPlacement();
-			foreach (VisualKeyframe k in Map.Keyframes)
-				if ((!lockedOnly || k.locked) && Vector3.Distance(k.camera.position, camera) <= distance && IsLoopTarget(k, node, minWalkDrift))
-					return true;
-			return false;
-		}
-
-		// another stretch of tracking: beyond the trust window, and walked away from rather
-		// than only stepped away from by a correction
-		private bool IsLoopTarget(VisualKeyframe k, ulong node, float minWalkDrift) =>
-			Anchoring != null && !Map.IsTrusted(k, node, mapperSettings.trustDrift) && (minWalkDrift <= 0 || Anchoring.WalkDrift(node, k.node) >= minWalkDrift);
-
 	}
 }

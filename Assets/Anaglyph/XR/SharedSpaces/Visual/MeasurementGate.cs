@@ -9,11 +9,9 @@ namespace Anaglyph.XR.SharedSpaces
 {
 	/// <summary>
 	/// Colocate: aligning against the authority's map. Relocalize: against this headset's own.
-	/// Loop: a revisit of this headset's map (the authority's views merged into it count as
-	/// cross-links), which measures drift and becomes a site. Check: a joiner's applied alignment
-	/// against other headsets' views (<see cref="AlignmentWatch"/>).
+	/// Check: a joiner's applied alignment against other headsets' views (<see cref="AlignmentWatch"/>).
 	/// </summary>
-	public enum MeasurementPurpose { Colocate, Relocalize, Loop, Check }
+	public enum MeasurementPurpose { Colocate, Relocalize, Check }
 
 	/// <summary>
 	/// Whether a solved localization is good enough to act on. Every result is gated on how
@@ -61,13 +59,6 @@ namespace Anaglyph.XR.SharedSpaces
 				confidentYawSigmaDegrees = 0.4f, confidentTranslationSigma = 0.03f, confidentInliers = 100, confidentInlierShare = 0.6f,
 			};
 
-			[Tooltip("Revisits. One frame is enough with fewer inliers: the search is already confined to old views near where the graph puts the camera, and a moving player rarely gives a second frame of the same views in time")]
-			public Thresholds drift = new()
-			{
-				minInliers = 30, maxNormalizedRms = 2f, maxYawSigmaDegrees = 0.5f, minRangedInliers = 20, maxTranslationSigma = 0.04f,
-				confidentYawSigmaDegrees = 0.25f, confidentTranslationSigma = 0.02f, confidentInliers = 80, confidentInlierShare = 0.75f,
-			};
-
 			[Tooltip("A joiner's first alignment, when what comes after refines it: good enough to show where the others are, long before a view pins it to centimeters")]
 			public Thresholds rough = new() { minInliers = 25, maxNormalizedRms = 2f, maxRmsPixels = 15f, rangedInliersTrustedPastMaxRmsPixels = 50, maxYawSigmaDegrees = 3f, maxTranslationSigma = 1.5f };
 
@@ -78,7 +69,7 @@ namespace Anaglyph.XR.SharedSpaces
 			public float looseAgreeDegrees = 5f;
 			public float looseAgreeMeters = 0.5f;
 
-			[Tooltip("Relocalizing against a saved map: a result too loose alone is enough when several in a row put the camera at one place. Revisits tighten it afterwards, so it only has to land within what a revisit may correct (Plausible Meters, Plausible Degrees)")]
+			[Tooltip("Relocalizing against a saved map: a result too loose alone is enough when several in a row put the camera at one place. The graph tightens it afterwards")]
 			public Thresholds steady = new() { minInliers = 30, minRangedInliers = 15, maxNormalizedRms = 2f, maxRmsPixels = 15f, maxYawSigmaDegrees = 1.5f, maxTranslationSigma = 0.2f };
 			public int steadyResultsToAgree = 3;
 			public float steadyAgreeSeconds = 3f;
@@ -91,18 +82,9 @@ namespace Anaglyph.XR.SharedSpaces
 			[Header("Agreement")]
 			public float agreeTranslation = 0.05f;
 			public float agreeYawDegrees = 1f;
-			[Tooltip("Loop closures measured this far apart along the path (m) can still agree; between them, tracking drifts on and the correction with it")]
-			public float agreePath = 30f;
-			[Tooltip("Two revisit results may lean on different old segments, as long as those are this close (m of expected drift): the correction agreeing is the real test")]
-			public float anchorTolerance = 0.07f;
 
 			[Header("Competing places")]
 			public PlaceVotes.Settings places = new();
-
-			[Header("Plausibility")]
-			[Tooltip("A revisit corrects the drift walked since the last measurement: one moving the camera by more than this plus the drift model's allowance found the wrong place, such as the far end of a symmetric hallway")]
-			public float plausibleMeters = 0.5f;
-			public float plausibleDegrees = 5f;
 		}
 
 		/// <summary>One solved query, as the gate weighs it.</summary>
@@ -110,14 +92,12 @@ namespace Anaglyph.XR.SharedSpaces
 		{
 			public MeasurementPurpose purpose;
 			public int generation, epoch;
-			/// <summary>The track segment the query was captured on, and the one the map's views it matched hang off.</summary>
-			public ulong node, anchor;
 			/// <summary>The query camera, where its segment's correction placed it.</summary>
 			public float3 camera;
 			public Pose4 correction;
 			/// <summary>
-			/// Colocating, relocalizing and checking: the same result in terms that survive the rig
-			/// moving: where it puts the tracking space, and the camera within that space.
+			/// The same result in terms that survive the rig moving: where it puts the tracking
+			/// space, and the camera within that space.
 			/// </summary>
 			public Pose4 spaceInMap;
 			public float3 cameraInSpace, forwardInSpace;
@@ -144,12 +124,11 @@ namespace Anaglyph.XR.SharedSpaces
 			public bool alone;
 			/// <summary>One frame, not certain alone: applied for what comes after to confirm or undo.</summary>
 			public bool provisional;
-			/// <summary>An alignment: every recent result, for what comes after it to weigh it against.</summary>
+			/// <summary>Every recent result, for what comes after the alignment to weigh it against.</summary>
 			public List<Frame> witnesses;
 		}
 
 		private readonly Settings settings;
-		private readonly Func<ulong, ulong, float> drift, walkedBetween;
 
 		// results waiting for one to agree with: a wrong one doesn't push out a right one
 		private readonly List<Frame> candidates = new();
@@ -158,18 +137,11 @@ namespace Anaglyph.XR.SharedSpaces
 		private readonly List<(Pose4 correction, int epoch, float time)> looseResults = new(), steadyResults = new();
 
 		/// <param name="settings">Read live, so they can be tuned while running.</param>
-		/// <param name="drift">How far tracking may have drifted between two track segments, meters.</param>
-		/// <param name="walkedBetween">How far the head walked between two track segments, meters.</param>
-		public MeasurementGate(Settings settings, Func<ulong, ulong, float> drift, Func<ulong, ulong, float> walkedBetween)
+		public MeasurementGate(Settings settings)
 		{
 			this.settings = settings;
-			this.drift = drift;
-			this.walkedBetween = walkedBetween;
 			votes = new PlaceVotes(settings.places);
 		}
-
-		/// <summary>How fast tracking drifts: what the allowances for a walk come from.</summary>
-		public DriftModel Model { get; set; } = DriftModel.Default;
 
 		/// <summary>Forgets the results waiting on a second frame.</summary>
 		public void Clear()
@@ -191,7 +163,7 @@ namespace Anaglyph.XR.SharedSpaces
 		/// <summary>
 		/// Whether a relocalizing result is, with those just before it, enough to align on: each alone may be
 		/// too loose, or a weak frame of the view the others showed, but several in a row at one place are
-		/// taken, for revisits to tighten.
+		/// taken, for the graph to tighten.
 		/// </summary>
 		public bool SteadyResultsAgree(in GravityPnPResult pose, Pose4 correction, float3 camera, int epoch, float time) =>
 			Within(settings.steady, pose) &&
@@ -225,12 +197,6 @@ namespace Anaglyph.XR.SharedSpaces
 		/// <summary>Why the latest result that agreed wasn't let through, or null.</summary>
 		public string HeldBack { get; private set; }
 
-		private ref readonly Thresholds For(MeasurementPurpose purpose)
-		{
-			if (purpose == MeasurementPurpose.Loop) return ref settings.drift;
-			return ref settings.alignment;
-		}
-
 		/// <summary>How far the landmarks a solve stood on are from its camera, meters: the middle one's distance.</summary>
 		public static float Reach(float3 camera, Vector3[] landmarks)
 		{
@@ -249,9 +215,9 @@ namespace Anaglyph.XR.SharedSpaces
 		/// Why a solve is too loose to use, or null. <paramref name="reach"/> is <see cref="Reach"/> of its
 		/// landmarks. With <paramref name="rough"/>, too loose even for a first alignment that will be refined.
 		/// </summary>
-		public string Rejection(in GravityPnPResult pose, MeasurementPurpose purpose, float reach = 0, bool rough = false)
+		public string Rejection(in GravityPnPResult pose, float reach = 0, bool rough = false)
 		{
-			ref readonly Thresholds t = ref rough ? ref settings.rough : ref For(purpose);
+			ref readonly Thresholds t = ref rough ? ref settings.rough : ref settings.alignment;
 			if (!pose.success) return pose.failure ?? "no pose";
 			if (pose.inliers < t.minInliers) return $"{pose.inliers} inliers < {t.minInliers}";
 			if (pose.normalizedRms > t.maxNormalizedRms) return $"residuals {pose.normalizedRms:F2}σ > {t.maxNormalizedRms}σ";
@@ -268,38 +234,21 @@ namespace Anaglyph.XR.SharedSpaces
 		}
 
 		/// <summary>
-		/// Why a drift measurement can't be the drift <paramref name="walked"/> since the
-		/// correction it is relative to was measured, or null: tracking drifts a little per
-		/// meter, so a step much larger found the wrong place.
-		/// </summary>
-		public string Implausible(Pose4 step, float3 camera, float walked)
-		{
-			float maxMove = settings.plausibleMeters + Model.PositionAllowance(walked);
-			float moved = math.distance(step.Apply(camera), camera);
-			float turned = math.degrees(math.abs(Pose4.WrapAngle(step.yaw)));
-			float maxTurn = settings.plausibleDegrees + math.degrees(Model.YawAllowance(walked));
-			if (moved > maxMove) return $"moves the camera {moved:F2} m after {walked:F0} m walked (≤ {maxMove:F2} m)";
-			if (turned > maxTurn) return $"turns the camera {turned:F1}° after {walked:F0} m walked (≤ {maxTurn:F1}°)";
-			return null;
-		}
-
-		/// <summary>
 		/// Whether this result is enough to act on: two independent frames must agree, unless
 		/// one is certain enough on its own. One that doesn't agree joins the candidates, and
 		/// the caller should ask for the confirming frame at once, while the old views are still
 		/// in sight. A frame that fails the gate says nothing against the candidates, and doesn't
-		/// come here: it stays for the next good one. An alignment also has to survive
+		/// come here: it stays for the next good one. It also has to survive
 		/// <see cref="Contest"/>.
 		/// </summary>
 		/// <param name="provisional">One frame is enough: the caller watches the alignment and can undo it, or has seen several results agree.</param>
 		public bool TryAgree(Frame frame, out Agreed agreed, bool provisional = false)
 		{
 			agreed = default;
-			bool alignment = frame.purpose != MeasurementPurpose.Loop;
-			if (alignment) votes.Add(frame);
-			bool confident = Confident(frame.solve, frame.purpose);
+			votes.Add(frame);
+			bool confident = Confident(frame.solve);
 			Frame agreeing = confident || provisional ? frame : Agreeing(frame);
-			HeldBack = agreeing != null && alignment ? Contest(agreeing, frame) : null;
+			HeldBack = agreeing != null ? Contest(agreeing, frame) : null;
 			if (agreeing == null || HeldBack != null)
 			{
 				if (candidates.Count == MaxCandidates) candidates.RemoveAt(0);
@@ -311,7 +260,7 @@ namespace Anaglyph.XR.SharedSpaces
 			agreed = Combine(agreeing, frame);
 			agreed.alone = confident;
 			agreed.provisional = provisional && !confident;
-			if (alignment) agreed.witnesses = new List<Frame>(votes.Frames);
+			agreed.witnesses = new List<Frame>(votes.Frames);
 			Clear();
 			return true;
 		}
@@ -323,7 +272,7 @@ namespace Anaglyph.XR.SharedSpaces
 			foreach (Frame candidate in candidates)
 			{
 				if (!Agrees(candidate, frame)) continue;
-				if (frame.purpose == MeasurementPurpose.Loop || !votes.SameView(candidate, frame)) return candidate;
+				if (!votes.SameView(candidate, frame)) return candidate;
 				sameView ??= candidate;
 			}
 
@@ -349,9 +298,9 @@ namespace Anaglyph.XR.SharedSpaces
 		}
 
 		// certain enough to act on from one frame
-		private bool Confident(in GravityPnPResult pose, MeasurementPurpose purpose)
+		private bool Confident(in GravityPnPResult pose)
 		{
-			ref readonly Thresholds t = ref For(purpose);
+			ref readonly Thresholds t = ref settings.alignment;
 			return settings.acceptConfidentSingleFrames &&
 			       math.degrees(pose.yawSigma) <= t.confidentYawSigmaDegrees &&
 			       pose.translationSigma <= t.confidentTranslationSigma &&
@@ -363,35 +312,23 @@ namespace Anaglyph.XR.SharedSpaces
 		{
 			if (candidate.purpose != frame.purpose || candidate.generation != frame.generation || candidate.epoch != frame.epoch) return false;
 
-			// a moving player's two loop measurements come seconds and meters apart, and tracking
-			// drifts on between them: they may differ by as much as it could have drifted
-			float walked = 0;
-			if (frame.purpose == MeasurementPurpose.Loop)
-			{
-				// the old segments matched may differ (a revisit's), but must be one region of the old map
-				walked = walkedBetween(candidate.node, frame.node);
-				if (!(walked <= settings.agreePath)) return false;
-				if (drift(candidate.anchor, frame.anchor) > settings.anchorTolerance) return false;
-			}
-
 			float yawDifference = math.abs(Pose4.WrapAngle(frame.correction.yaw - candidate.correction.yaw));
 			float candidateYawSigma = candidate.solve.yawSigma, yawSigma = frame.solve.yawSigma;
 			float yawTolerance = math.max(math.radians(settings.agreeYawDegrees), 3 * math.sqrt(candidateYawSigma * candidateYawSigma + yawSigma * yawSigma));
-			if (yawDifference > yawTolerance + Model.YawAllowance(walked)) return false;
+			if (yawDifference > yawTolerance) return false;
 
 			// where the two put the camera: their translations alone differ by the yaw
 			// difference times the camera's distance from the world origin
 			float apart = math.distance(candidate.correction.Apply(frame.camera), frame.correction.Apply(frame.camera));
 			float candidateSigma = candidate.solve.translationSigma, sigma = frame.solve.translationSigma;
 			float tolerance = math.max(settings.agreeTranslation, 3 * math.sqrt(candidateSigma * candidateSigma + sigma * sigma));
-			return apart <= tolerance + Model.PositionAllowance(walked);
+			return apart <= tolerance;
 		}
 
 		/// <summary>
 		/// The two results' correction, measured where the map has the features the frames
 		/// stood on, not at the camera: the solves pin the correction best there (the yaw's
-		/// error at the camera rides its lever arm to them), and a revisit of the same features
-		/// lands there again wherever the head stands. Averaged about it too, not the world
+		/// error at the camera rides its lever arm to them). Averaged about it too, not the world
 		/// origin, which may be tens of meters away and turns a hundredth of a degree into
 		/// centimeters there.
 		/// </summary>

@@ -26,7 +26,7 @@ namespace Anaglyph.XR.VisualLocalization
 		public const int RetrievalDimensions = 16;
 
 		private const uint Magic = 0x434E4D56; // VMNC
-		private const byte Version = 2;
+		private const byte Version = 3;
 		private const float PixelScale = 50f;
 		private const int D = FeatureSet.DescriptorSize;
 		// the largest view the extractor makes, so a count fits a ushort
@@ -104,7 +104,6 @@ namespace Anaglyph.XR.VisualLocalization
 					w.Write(k.intrinsics.cy);
 					w.Write(k.timestampNs);
 					w.Write(k.original);
-					w.Write(k.locked);
 					WriteVarint(w, nodes[k.node]);
 					w.Write((ushort)count);
 					for (int i = 0; i < count; i++)
@@ -223,7 +222,6 @@ namespace Anaglyph.XR.VisualLocalization
 					intrinsics = new PinholeCamera(r.ReadSingle(), r.ReadSingle(), r.ReadSingle(), r.ReadSingle()),
 					timestampNs = r.ReadInt64(),
 					original = r.ReadBoolean(),
-					locked = r.ReadBoolean(),
 					node = nodes[ReadVarint(r)],
 				};
 				int count = r.ReadUInt16();

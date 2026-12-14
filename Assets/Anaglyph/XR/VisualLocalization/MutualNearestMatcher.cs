@@ -10,7 +10,7 @@ namespace Anaglyph.XR.VisualLocalization
 	/// XFeat's own matcher: mutual nearest neighbors by descriptor cosine, in a Burst job
 	/// on worker threads. Enough between nearby views of one stretch of tracking, which is
 	/// all track building asks for; LighterGlue is kept for the wide-baseline matches of
-	/// relocalization and loop closure. Bad matches that slip through are dropped by each
+	/// relocalization. Bad matches that slip through are dropped by each
 	/// landmark's triangulation.
 	/// </summary>
 	public static class MutualNearestMatcher

@@ -10,7 +10,7 @@ namespace Anaglyph.XR.SharedSpaces
 	/// An alignment against the session authority's frame that was measured once, not a
 	/// reference the runtime keeps tracking as it does an anchor or a tag: this holds what was
 	/// found as the single constraint the <see cref="Colocator"/> aligns the rig with, exactly
-	/// as an anchor would be, moved by whatever <see cref="SiteCorrection"/> has been measured
+	/// as an anchor would be, moved by whatever <see cref="DriftCorrection"/> has been measured
 	/// since. Its owner finds the alignments (<see cref="VisualColocationConstraintProvider"/>
 	/// from camera landmarks) and hands them to <see cref="Apply"/>.
 	///
@@ -87,14 +87,14 @@ namespace Anaglyph.XR.SharedSpaces
 
 		/// <summary>
 		/// The drift correction the rig is aligned by, on top of the found alignment: the
-		/// tracking space stands at SiteCorrection ∘ <see cref="CanonSpacePose"/>. Set from the
-		/// colocator's fit once there are sites; reset whenever a new alignment is found, which
+		/// tracking space stands at DriftCorrection ∘ <see cref="CanonSpacePose"/>. Set from the
+		/// colocator's fit once the graph places this headset's tracking; reset whenever a new alignment is found, which
 		/// is found against the map as it is
 		/// </summary>
-		public Pose4 SiteCorrection { get; set; } = Pose4.Identity;
+		public Pose4 DriftCorrection { get; set; } = Pose4.Identity;
 
 		/// <summary>Where the tracking space belongs now: the alignment, corrected.</summary>
-		public Pose TargetSpacePose => SiteCorrection.Apply(canonSpacePose);
+		public Pose TargetSpacePose => DriftCorrection.Apply(canonSpacePose);
 
 		public void Start()
 		{
@@ -142,7 +142,7 @@ namespace Anaglyph.XR.SharedSpaces
 		{
 			canonSpacePose = canon;
 			Generation++;
-			SiteCorrection = Pose4.Identity;
+			DriftCorrection = Pose4.Identity;
 			alignmentApplied = false;
 			CurrentPhase = Phase.Aligned;
 		}
@@ -154,8 +154,8 @@ namespace Anaglyph.XR.SharedSpaces
 		private void OnAuthorityChanged(bool _) => OnRoleEvent("authority changed");
 
 		// an authority already aligned keeps its frame: it is canon as it stands, with the map
-		// and every site measured in it. Taking the tracking space as canon again would throw
-		// the sites away and fix whatever correction the rig was still easing toward
+		// built in it. Taking the tracking space as canon again would fix whatever correction
+		// the rig was still easing toward
 		private void OnRoleEvent(string why)
 		{
 			if (!IsRunning) return;

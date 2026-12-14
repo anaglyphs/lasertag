@@ -38,7 +38,6 @@ namespace Anaglyph.XR.VisualLocalization
 				j.Field("camera", k.camera);
 				j.Field("intrinsics", k.intrinsics);
 				j.Field("timestampNs", k.timestampNs);
-				j.Field("locked", k.locked);
 				j.Field("featureCount", k.features.Count);
 				j.Key("landmarks");
 				j.BeginArray();

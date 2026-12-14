@@ -247,7 +247,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			}
 
 			float3 corner = scanner.ChunkCoordToCornerWorldPos(coord);
-			int3 voxel = math.clamp((int3)math.round((eye - corner) / scanner.VoxSize), 1, ChunkPortals.Span);
+			int3 voxel = math.clamp((int3)math.floor((eye - corner) / scanner.VoxSize), 1, ChunkPortals.Span);
 
 			if (chunk == startChunk && math.all(voxel == startVoxel) && chunk.portalRevision == startRevision)
 				return startValid;

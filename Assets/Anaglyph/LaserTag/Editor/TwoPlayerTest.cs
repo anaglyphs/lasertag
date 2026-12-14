@@ -124,7 +124,7 @@ namespace Anaglyph.LaserTag.Editor
 			public Vector3 driftPosition;
 			public float driftYaw;
 			public float walked;
-			public int sites, crossLinks, ownViews, otherViews, sharedViews, lockedViews;
+			public int ownViews, otherViews, sharedViews;
 			public int knots, edges, pairs, solves;
 			public float lastSolveSeconds, lastSolveMoved;
 			// raw tracking, the frame the graph measures in: the head and the room in it, and the rig's place for it and the graph's
@@ -669,7 +669,6 @@ namespace Anaglyph.LaserTag.Editor
 				walker = SimWalker.Instance ? $"{SimWalker.Instance.name}: {SimWalker.Instance.Status}{(SimWalker.Instance.IsMoving ? ", moving" : "")}" : "none",
 				graph = provider.Graph.Summary,
 				walked = provider.Track.Path,
-				sites = provider.Sites.Count,
 				knots = provider.Graph.KnotCount,
 				edges = provider.Graph.EdgeCount,
 				pairs = provider.Graph.PairsTried,
@@ -708,12 +707,7 @@ namespace Anaglyph.LaserTag.Editor
 				if (provider.Track.IsOwn(k.node)) s.ownViews++;
 				else s.otherViews++;
 				if (k.shared) s.sharedViews++;
-				if (k.locked) s.lockedViews++;
 			}
-
-			foreach (ConstraintSites.Site site in provider.Sites.Sites)
-				if (site.crossLink)
-					s.crossLinks++;
 
 			if (IsLead)
 			{
@@ -1025,8 +1019,8 @@ namespace Anaglyph.LaserTag.Editor
 			text.Append($"; {DriftSummary(host)}");
 
 			Sample lastHost = host[^1], lastPlayer = player[^1];
-			text.Append($"; host walked {lastHost.walked:F0} m, {lastHost.ownViews} own views + {lastHost.otherViews} others, {lastHost.sites} sites ({lastHost.crossLinks} cross-links), graph {lastHost.knots} knots, {lastHost.edges} edges from {lastHost.pairs} pairs, {lastHost.solves} solves (last {lastHost.lastSolveSeconds * 1000:F0} ms, moved {lastHost.lastSolveMoved * 100:F1} cm)");
-			text.Append($"; Player 2 walked {lastPlayer.walked:F0} m, {lastPlayer.ownViews} own views + {lastPlayer.otherViews} others, {lastPlayer.sites} sites ({lastPlayer.crossLinks} cross-links), {lastPlayer.pairs} pairs tried, heard {lastPlayer.solves} solves");
+			text.Append($"; host walked {lastHost.walked:F0} m, {lastHost.ownViews} own views + {lastHost.otherViews} others, graph {lastHost.knots} knots, {lastHost.edges} edges from {lastHost.pairs} pairs, {lastHost.solves} solves (last {lastHost.lastSolveSeconds * 1000:F0} ms, moved {lastHost.lastSolveMoved * 100:F1} cm)");
+			text.Append($"; Player 2 walked {lastPlayer.walked:F0} m, {lastPlayer.ownViews} own views + {lastPlayer.otherViews} others, {lastPlayer.pairs} pairs tried, heard {lastPlayer.solves} solves");
 			return text.ToString();
 		}
 	}

@@ -357,7 +357,7 @@ namespace Anaglyph.XR
 
 			XrResult result = originalDestroyLayer(layer);
 			FreeColorLutMap(layerState);
-			if (layerState?.colorLut != 0 && destroyColorLut != null)
+			if (layerState != null && layerState.colorLut != 0 && destroyColorLut != null)
 				destroyColorLut(layerState.colorLut);
 
 			return result;
