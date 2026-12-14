@@ -1,32 +1,38 @@
 using System;
 using System.Runtime.InteropServices;
-using System.Threading;
 using Anaglyph.Audio;
 using Anaglyph.Debugging;
+using Anaglyph.LaserTag.Player;
 using Anaglyph.Netcode;
-using Unity.Netcode;
+using Anaglyph.Netcode.SyncVariables;
 using UnityEngine;
+using UnityEngine.Serialization;
 using Utilities.XR;
 
 namespace Anaglyph.LaserTag.Weapons.Bullets
 {
-	public class Bullet : NetworkBehaviour
+	/// <summary>
+	/// A local bullet from the <see cref="BulletPool"/>. Every headset flies its own copy along the shot's ray
+	/// and shows where it lands; only the shooter's copy deals damage.
+	/// </summary>
+	public class Bullet : MonoBehaviour
 	{
 		private const float MaxTravelDist = 100;
-		private static float ServerTime => SharedNetworkTime.TimeAsFloat;
+		private static float SharedTime => SharedNetworkTime.TimeAsFloat;
 
 		[SerializeField] private float metersPerSecond;
 		[SerializeField, Min(0)] private float collisionRadius;
 		[SerializeField] private AnimationCurve damageOverDistance = AnimationCurve.Constant(0, MaxTravelDist, 50f);
 
-		[SerializeField] private int despawnDelay = 1;
-		private CancellationTokenSource despawnCancelSrc;
+		[FormerlySerializedAs("despawnDelay")]
+		[SerializeField, Min(0), Tooltip("Lets the impact effect finish before the bullet returns to the pool.")]
+		private float secondsShownAfterImpact = 1;
 
 		[SerializeField] private AudioClip collideSFX;
 		[SerializeField, Min(0.01f)] private float collideSFXFullVolumeDistance = 1;
 
 		[Serializable, StructLayout(LayoutKind.Sequential)]
-		public struct ShotData : INetworkSerializeByMemcpy
+		public struct ShotData
 		{
 			public Ray ray;
 			public float serverTimeShot;
@@ -38,13 +44,15 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 
 			public float GetFlightTime()
 			{
-				return ServerTime - serverTimeShot;
+				return SharedTime - serverTimeShot;
 			}
 		}
 
-		private NetworkVariable<ShotData> shotSync = new();
-		public ShotData Shot => shotSync.Value;
+		public ShotData Shot { get; private set; }
+		public ulong OwnerClientId { get; private set; }
+		public ushort ShotId { get; private set; }
 		public float MetersPerSecond => metersPerSecond;
+		internal int PrefabIndex { get; set; }
 
 		private bool isAlive;
 		private bool hasCollided;
@@ -54,65 +62,21 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 
 		public event Action OnFire = delegate { };
 		public event Action OnCollide = delegate { };
+		public event Action OnReleased = delegate { };
 
-		public event Action OnDespawned = delegate { };
+		private bool IsShooters => OwnerClientId == SyncBus.LocalClientId;
 
-		private IDamageable.Data damageData;
-
-		private ushort assignedGroupId;
-		private ushort assignedGroupSize;
-
-		// call before spawning; bullets sharing an id and owner share one light
-		public void AssignGroup(ushort groupId, ushort groupSize)
+		internal void Launch(ulong owner, ushort shotId, ShotData shot)
 		{
-			assignedGroupId = groupId;
-			assignedGroupSize = groupSize;
-		}
-
-		private bool assignedHitsShooter;
-
-		/// <summary>Call before spawning, for shots fired by something other than the shooter's body, such as a turret.</summary>
-		public void AllowHittingShooter() => assignedHitsShooter = true;
-
-		private void Awake()
-		{
-			shotSync.OnValueChanged += OnShot;
-		}
-
-		public override void OnNetworkSpawn()
-		{
+			OwnerClientId = owner;
+			ShotId = shotId;
+			Shot = shot;
 			isAlive = true;
 			hasCollided = false;
 
-			if (IsOwner)
-			{
-				ShotData shotData = new()
-				{
-					ray = new Ray(transform.position, transform.forward),
-					serverTimeShot = ServerTime,
-					groupId = assignedGroupId,
-					groupSize = assignedGroupSize,
-					hitsShooter = assignedHitsShooter,
-				};
-				// pooled bullets are reused
-				assignedHitsShooter = false;
-				shotSync.Value = shotData;
-			}
-			else
-			{
-				// start at the muzzle so the first Update casts the whole path flown before this peer heard of the shot
-				UpdatePosition(new Pose(Shot.ray.origin, Quaternion.LookRotation(Shot.ray.direction)));
-			}
-
+			// start at the muzzle so the first Update casts the whole path flown before this headset heard of the shot
+			UpdatePosition(new Pose(shot.ray.origin, Quaternion.LookRotation(shot.ray.direction)));
 			OnFire.Invoke();
-		}
-
-		private void OnShot(ShotData prev, ShotData curr)
-		{
-			Quaternion rot = Quaternion.LookRotation(curr.ray.direction);
-			Pose p = new(curr.ray.origin, rot);
-			
-			UpdatePosition(p);
 		}
 
 		private void UpdatePosition(ShotData shot)
@@ -120,10 +84,8 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 			Quaternion rot = Quaternion.LookRotation(shot.ray.direction);
 			travelDist = metersPerSecond * shot.GetFlightTime();
 			Vector3 pos = shot.ray.GetPoint(travelDist);
-			
-			Pose p = new(pos, rot);
-			
-			UpdatePosition(p);
+
+			UpdatePosition(new Pose(pos, rot));
 		}
 
 		private void UpdatePosition(Pose pose)
@@ -136,25 +98,21 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 			if (AnaglyphDebugging.DebugMode) DrawDebug();
 
 			if (!isAlive) return;
-			
+
 			Vector3 prevPos = transform.position;
 			UpdatePosition(Shot);
 			SyncCollidersOncePerFrame();
 
 			if (TryCastAlongFlight(prevPos, transform.position, out RaycastHit physHit))
 			{
-				if (IsOwner)
-					ApplyHit(physHit);
-				else
-					Collide(physHit.point, physHit.normal); // predicted: visuals only, the owner's HitRpc decides damage
+				// on other headsets this is a prediction: the shooter's hit message moves a hit on something damageable
+				if (IsShooters) ApplyHit(physHit);
+				Collide(physHit.point, physHit.normal);
 				return;
 			}
 
-			if (IsOwner && travelDist > MaxTravelDist)
-			{
-				isAlive = false;
-				DelayedDespawn().RunUntilCancelled();
-			}
+			if (travelDist > MaxTravelDist)
+				Release();
 		}
 
 		// physics otherwise sees moved colliders only after a fixed step
@@ -180,7 +138,9 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 				: Physics.RaycastNonAlloc(from, direction, castHits, distance,
 					Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
 
-			Transform shooter = Shot.hitsShooter ? null : NetworkManager.SpawnManager.GetPlayerNetworkObject(OwnerClientId)?.transform;
+			Transform shooter = !Shot.hitsShooter && PlayerAvatar.All.TryGetValue(OwnerClientId, out PlayerAvatar avatar) && avatar != null
+				? avatar.transform
+				: null;
 			bool found = false;
 			for (int i = 0; i < hitCount; i++)
 			{
@@ -200,20 +160,27 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 
 		private void ApplyHit(RaycastHit physHit)
 		{
+			Collider target = physHit.collider;
+			if (target.GetComponentInParent<IProjectileDamageReceiver>() == null && target.GetComponentInParent<IDamageable>() == null)
+				return;
+
 			float dist = Vector3.Distance(Shot.ray.origin, physHit.point);
-
-			damageData = new IDamageable.Data
+			ProjectileHit.Deliver(target, new ProjectileHit
 			{
-				playerID = OwnerClientId,
-				damage = damageOverDistance.Evaluate(dist)
-			};
-
-			HitRpc(physHit.point, physHit.normal);
-			ProjectileHit.Deliver(physHit.collider, new ProjectileHit
-			{
-				damage = damageData,
+				damage = new IDamageable.Data
+				{
+					playerID = OwnerClientId,
+					damage = damageOverDistance.Evaluate(dist)
+				},
 				position = physHit.point
 			});
+			BulletPool.Instance.SendHit(ShotId, physHit.point, physHit.normal);
+		}
+
+		/// <summary>The shooter's headset saw this shot hit something damageable here.</summary>
+		internal void ShowHitFromShooter(Vector3 point, Vector3 normal)
+		{
+			if (!hasCollided) Collide(point, normal);
 		}
 
 		private void DrawDebug()
@@ -222,16 +189,6 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 
 			XRGizmos.DrawWireSphere(transform.position, transform.rotation, 0.1f, color);
 			XRGizmos.DrawArrow(transform.position, transform.rotation, color);
-		}
-
-		[Rpc(SendTo.Everyone, InvokePermission = RpcInvokePermission.Owner)]
-		private void HitRpc(Vector3 pos, Vector3 norm)
-		{
-			if (!hasCollided)
-				Collide(pos, norm);
-
-			if (IsOwner)
-				DelayedDespawn().RunUntilCancelled();
 		}
 
 		private void Collide(Vector3 pos, Vector3 norm)
@@ -243,20 +200,20 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 
 			OnCollide.Invoke();
 			AudioPool.Play(collideSFX, transform.position, 1, collideSFXFullVolumeDistance);
+			ReleaseAfterImpact().RunUntilCancelled();
 		}
 
-		private Awaitable DelayedDespawn()
+		private async Awaitable ReleaseAfterImpact()
 		{
-			despawnCancelSrc?.Dispose();
-			despawnCancelSrc = new CancellationTokenSource();
-			return NetworkObject.DespawnAfterSeconds(despawnDelay, despawnCancelSrc.Token);
+			await Awaitable.WaitForSecondsAsync(secondsShownAfterImpact, destroyCancellationToken);
+			Release();
 		}
 
-		public override void OnNetworkDespawn()
+		private void Release()
 		{
 			isAlive = false;
-			despawnCancelSrc?.Cancel();
-			OnDespawned.Invoke();
+			OnReleased.Invoke();
+			BulletPool.Instance.Release(this);
 		}
 	}
 }

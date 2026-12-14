@@ -17,6 +17,7 @@ GameObject:
   - component: {fileID: 6530011707509666880}
   - component: {fileID: 9205506002514383648}
   - component: {fileID: 7535290144271967310}
+  - component: {fileID: 1694976743415710585}
   m_Layer: 0
   m_Name: Networking
   m_TagString: Untagged
@@ -53,7 +54,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   NetworkManagerExpanded: 0
   NetworkConfig:
-    ProtocolVersion: 14
+    ProtocolVersion: 15
     NetworkTransport: {fileID: 6448117670786824747}
     PlayerPrefab: {fileID: 0}
     Prefabs:
@@ -156,14 +157,8 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   PooledPrefabsList:
-  - Prefab: {fileID: 1486168899473020810, guid: 24fe9491462961f4091217e62ff6ff84, type: 3}
-    PrewarmCount: 20
-  - Prefab: {fileID: 6335627118381249066, guid: adc581b48dccfb24ebccf6aaa9b8df75, type: 3}
-    PrewarmCount: 50
   - Prefab: {fileID: 2461548798482640612, guid: cdbc5f88494804658a46486164414247, type: 3}
     PrewarmCount: 20
-  - Prefab: {fileID: 6335627118381249066, guid: 1044dfb14e2dc460fa988ddc9fafe43f, type: 3}
-    PrewarmCount: 50
   - Prefab: {fileID: 793076488038798558, guid: 2af74696a5ee54ae6ad7fd276f039cfe, type: 3}
     PrewarmCount: 4
   - Prefab: {fileID: 7931300315933637578, guid: d36bdde39c51d49bb8815195931bc0a4, type: 3}
@@ -220,3 +215,20 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Anaglyph.Netcode::Anaglyph.Netcode.LeaveSessionWhenAsleep
   secondsAsleepBeforeLeaving: 60
+--- !u!114 &1694976743415710585
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2459965662535751644}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ef183e298f72545af886ab038a11556e, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Anaglyph.Lasertag::Anaglyph.LaserTag.Weapons.Bullets.BulletPool
+  prefabs:
+  - {fileID: 6606369252371184621, guid: 24fe9491462961f4091217e62ff6ff84, type: 3}
+  - {fileID: 1791812680202657357, guid: adc581b48dccfb24ebccf6aaa9b8df75, type: 3}
+  - {fileID: 1791812680202657357, guid: 1044dfb14e2dc460fa988ddc9fafe43f, type: 3}
+  prewarmPerPrefab: 20

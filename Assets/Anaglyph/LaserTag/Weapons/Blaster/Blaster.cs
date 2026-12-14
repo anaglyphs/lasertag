@@ -1,7 +1,6 @@
 using Anaglyph.LaserTag.Player;
-using Anaglyph.Netcode;
+using Anaglyph.LaserTag.Weapons.Bullets;
 using Anaglyph.XR.Input;
-using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.InputSystem;
@@ -25,6 +24,13 @@ namespace Anaglyph.LaserTag.Weapons.Blaster
 		[SerializeField, Range(0, 1)] private float rearmThreshold = 0.2f;
 		private InputControl heldTrigger;
 		private bool fireRequested;
+
+		private BulletPool bulletPool;
+
+		private void Start()
+		{
+			bulletPool = BulletPool.Instance;
+		}
 
 		private void Awake()
 		{
@@ -69,9 +75,7 @@ namespace Anaglyph.LaserTag.Weapons.Blaster
 			if (!MainPlayer.Instance.CanFire)
 				return;
 
-			NetworkObject n = NetworkObjectPool.Instance.GetNetworkObject(boltPrefab, muzzle.position, muzzle.rotation);
-
-			n.SpawnWithOwnership(NetworkManager.Singleton.LocalClientId);
+			bulletPool.Fire(boltPrefab, new Ray(muzzle.position, muzzle.forward));
 
 			visual.PlayFire();
 			onFire.Invoke();

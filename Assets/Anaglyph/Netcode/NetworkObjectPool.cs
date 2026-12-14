@@ -16,7 +16,6 @@ namespace Anaglyph.Netcode
 		private HashSet<GameObject> m_Prefabs = new();
 
 		private Dictionary<GameObject, ObjectPool<NetworkObject>> m_PooledObjects = new();
-		private bool m_isShuttingDown = false;
 
 		private void Awake()
 		{
@@ -25,40 +24,18 @@ namespace Anaglyph.Netcode
 
 		private void Start()
 		{
-			NetworkManager.Singleton.OnClientStarted += OnSessionStart;
-			NetworkManager.Singleton.OnClientStopped += OnSessionStopped;
-		}
-
-		private void OnDestroy()
-		{
-			if (NetworkManager.Singleton == null)
-				return;
-
-			NetworkManager.Singleton.OnClientStarted -= OnSessionStart;
-			NetworkManager.Singleton.OnClientStopped -= OnSessionStopped;
-		}
-
-		private void OnSessionStart()
-		{
-			// Registers all objects in PooledPrefabsList to the cache.
 			foreach (var configObject in PooledPrefabsList)
 				RegisterPrefabInternal(configObject.Prefab, configObject.PrewarmCount);
 		}
 
-		private void OnSessionStopped(bool b)
+		private void OnDestroy()
 		{
-			m_isShuttingDown = true;
+			if (NetworkManager.Singleton != null)
+				foreach (var prefab in m_Prefabs)
+					NetworkManager.Singleton.PrefabHandler.RemoveHandler(prefab);
 
-			foreach (var prefab in m_Prefabs)
-			{
-				NetworkManager.Singleton.PrefabHandler.RemoveHandler(prefab);
-				m_PooledObjects[prefab].Clear();
-			}
-
-			m_PooledObjects.Clear();
-			m_Prefabs.Clear();
-
-			m_isShuttingDown = false;
+			foreach (var pool in m_PooledObjects.Values)
+				pool.Clear();
 		}
 
 		public void OnValidate()
@@ -103,12 +80,6 @@ namespace Anaglyph.Netcode
 			if (networkObject == null || prefab == null)
 				return;
 
-			if (m_isShuttingDown || NetworkManager.Singleton == null || !NetworkManager.Singleton.IsListening)
-			{
-				Destroy(networkObject.gameObject);
-				return;
-			}
-
 			m_PooledObjects[prefab].Release(networkObject);
 		}
 
@@ -134,7 +105,8 @@ namespace Anaglyph.Netcode
 
 			void ActionOnDestroy(NetworkObject networkObject)
 			{
-				Destroy(networkObject.gameObject);
+				if (networkObject)
+					Destroy(networkObject.gameObject);
 			}
 
 			m_Prefabs.Add(prefab);

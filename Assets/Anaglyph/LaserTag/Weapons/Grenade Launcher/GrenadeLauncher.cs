@@ -1,5 +1,6 @@
 using Anaglyph.LaserTag.Player;
 using Anaglyph.Netcode;
+using Anaglyph.VariableObjects;
 using Anaglyph.XR.Input;
 using Unity.Netcode;
 using UnityEngine;
@@ -26,6 +27,7 @@ namespace Anaglyph.LaserTag.Weapons.Grenades
 		[SerializeField, Min(1)] private int roundsPerLife = 2;
 		[SerializeField, Tooltip("Shown while that many rounds or more are left, one per round.")]
 		private GameObject[] roundIndicators = { };
+		[SerializeField] private BoolObject infiniteGrenadesSetting;
 
 		// see Blaster: the trigger must fall below this before the next shot
 		[SerializeField, Range(0, 1)] private float rearmThreshold = 0.2f;
@@ -102,7 +104,8 @@ namespace Anaglyph.LaserTag.Weapons.Grenades
 
 		public void Fire()
 		{
-			if (Rounds <= 0 || !MainPlayer.Instance.CanFire)
+			bool infiniteGrenades = infiniteGrenadesSetting.Value;
+			if ((Rounds <= 0 && !infiniteGrenades) || !MainPlayer.Instance.CanFire)
 				return;
 
 			NetworkObject n = NetworkObjectPool.Instance.GetNetworkObject(
@@ -110,7 +113,7 @@ namespace Anaglyph.LaserTag.Weapons.Grenades
 
 			n.SpawnWithOwnership(NetworkManager.Singleton.LocalClientId);
 
-			Rounds--;
+			Rounds = infiniteGrenades ? roundsPerLife : Rounds - 1;
 			visual.PlayFire();
 			onFire.Invoke();
 		}

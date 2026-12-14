@@ -68,11 +68,18 @@ namespace Anaglyph.Netcode
 			else receivers.Remove(receiver);
 		}
 
+		// the delay backs off over failed joins only: a session reached, joined or hosted, starts it over
+		[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+		private static void ResetReconnectDelayOnceConnected() =>
+			NetcodeManagement.StateChanged += state =>
+			{
+				if (state == NetcodeState.Connected) reconnectDelay = MinReconnectDelay;
+			};
+
 		public static void SetActivity(SessionDiscoveryActivity next)
 		{
 			if (next == Activity) return;
 
-			if (next == SessionDiscoveryActivity.Advertising) reconnectDelay = MinReconnectDelay;
 			if (next == SessionDiscoveryActivity.Listening)
 			{
 				announcementJoinedLast = null;

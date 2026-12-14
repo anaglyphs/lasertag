@@ -166,6 +166,8 @@ namespace Anaglyph.LaserTag.Matches
 		private static readonly SyncEvent<ScoreMsg> scoreEvent = new("match.score", EventRoute.ToAuthority);
 
 		public static MatchState State => stateSync.Value;
+		/// <summary>Whether shots may be fired: in a round, or with no match on.</summary>
+		public static bool WeaponsAreLive => State is MatchState.NotPlaying or MatchState.Playing;
 		public static MatchSettings Settings => settingsSync.Value;
 		public static float TimeRoundStarted => startTimeSync.Value;
 		public static int RoundsPlayed => roundsPlayedSync.Value;

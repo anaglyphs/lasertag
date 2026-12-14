@@ -1,9 +1,7 @@
 using Anaglyph.LaserTag.Player;
 using Anaglyph.LaserTag.Weapons;
 using Anaglyph.LaserTag.Weapons.Bullets;
-using Anaglyph.Netcode;
 using Anaglyph.XR.Input;
-using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.InputSystem;
@@ -24,6 +22,13 @@ public class Shotgun : MonoBehaviour, IWeapon
 
 	private static ushort nextGroupId;
 	private bool fireRequested;
+
+	private BulletPool bulletPool;
+
+	private void Start()
+	{
+		bulletPool = BulletPool.Instance;
+	}
 
 	private void Awake()
 	{
@@ -74,13 +79,7 @@ public class Shotgun : MonoBehaviour, IWeapon
 			Vector3 offs = (muzzle.up * s + muzzle.right * c) * spread;
 			Vector3 v = muzzle.forward + offs;
 			
-			Quaternion rot = Quaternion.LookRotation(v);
-			
-			NetworkObject n = NetworkObjectPool.Instance.GetNetworkObject(
-				boltPrefab, muzzle.position, rot);
-			
-			n.GetComponent<Bullet>().AssignGroup(groupId, (ushort)numBullets);
-			n.SpawnWithOwnership(NetworkManager.Singleton.LocalClientId);
+			bulletPool.Fire(boltPrefab, new Ray(muzzle.position, v), groupId, (ushort)numBullets);
 		}
 
 		visual.PlayFire();

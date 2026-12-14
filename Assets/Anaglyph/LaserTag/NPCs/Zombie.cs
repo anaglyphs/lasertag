@@ -21,6 +21,8 @@ namespace Anaglyph.LaserTag.NPCs
 		private float nextTargetRefreshTime;
 		private Vector3 lastRepathStartPosition;
 		private ulong lastPathTargetId = ulong.MaxValue;
+		// no client's id, so a zombie's kill is credited to nobody
+		private const ulong NoPlayerId = ulong.MaxValue;
 
 		private readonly NetworkVariable<ulong> targetIdSync = new(ulong.MaxValue);
 		private readonly NetworkVariable<float> healthSync = new(MatchSettings.MaxHealth);
@@ -170,7 +172,7 @@ namespace Anaglyph.LaserTag.NPCs
 
 			PlayerAvatar player = other.GetComponentInParent<PlayerAvatar>();
 			if (player && player.CanInteract)
-				player.DamageRpc(101, 0);
+				player.DamageRpc(101, NoPlayerId);
 		}
 
 		private void LateUpdate()

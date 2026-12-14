@@ -45,6 +45,8 @@ namespace Anaglyph.LaserTag.Interface
 		[SerializeField] private UIToolkitPanelXRSetup secretsPanel;
 		[SerializeField] private float secretsPanelGapBehindGamePanelInMeters = 0.1f;
 		[SerializeField] private BoolObject hostPrototypeZombiesSetting;
+		[SerializeField] private BoolObject infiniteGrenadesSetting;
+		[SerializeField] private BoolObject hostExperimentalFeaturesSetting;
 
 		[SerializeField] private UIToolkitPanelXRSetup statusBar;
 		[SerializeField] private float barGapInMeters = 0.02f;
@@ -84,6 +86,8 @@ namespace Anaglyph.LaserTag.Interface
 		private bool initializedVisibility;
 		private readonly UIEventBindings secretsBindings = new();
 		private Toggle hostPrototypeZombiesToggle;
+		private Toggle infiniteGrenadesToggle;
+		private Toggle hostExperimentalFeaturesToggle;
 		private int protectedMenuPressCount;
 		private float firstProtectedMenuPressTime = float.NegativeInfinity;
 
@@ -290,6 +294,8 @@ namespace Anaglyph.LaserTag.Interface
 		{
 			secretsBindings.Dispose();
 			if (hostPrototypeZombiesToggle != null) hostPrototypeZombiesSetting.Changed -= OnHostPrototypeZombiesChanged;
+			if (infiniteGrenadesToggle != null) infiniteGrenadesSetting.Changed -= OnInfiniteGrenadesChanged;
+			if (hostExperimentalFeaturesToggle != null) hostExperimentalFeaturesSetting.Changed -= OnHostExperimentalFeaturesChanged;
 			showMenuAction.performed -= OnShowMenuPerformed;
 			showMenuAction.Disable();
 		}
@@ -321,9 +327,23 @@ namespace Anaglyph.LaserTag.Interface
 			secretsBindings.Value(hostPrototypeZombiesToggle, change => hostPrototypeZombiesSetting.Value = change.newValue);
 			hostPrototypeZombiesSetting.Changed += OnHostPrototypeZombiesChanged;
 			OnHostPrototypeZombiesChanged(hostPrototypeZombiesSetting.Value);
+
+			infiniteGrenadesToggle = Require<Toggle>(root, "infinite-grenades-toggle");
+			secretsBindings.Value(infiniteGrenadesToggle, change => infiniteGrenadesSetting.Value = change.newValue);
+			infiniteGrenadesSetting.Changed += OnInfiniteGrenadesChanged;
+			OnInfiniteGrenadesChanged(infiniteGrenadesSetting.Value);
+
+			hostExperimentalFeaturesToggle = Require<Toggle>(root, "host-experimental-features-toggle");
+			secretsBindings.Value(hostExperimentalFeaturesToggle, change => hostExperimentalFeaturesSetting.Value = change.newValue);
+			hostExperimentalFeaturesSetting.Changed += OnHostExperimentalFeaturesChanged;
+			OnHostExperimentalFeaturesChanged(hostExperimentalFeaturesSetting.Value);
 		}
 
 		private void OnHostPrototypeZombiesChanged(bool enabled) => hostPrototypeZombiesToggle.SetValueWithoutNotify(enabled);
+
+		private void OnInfiniteGrenadesChanged(bool enabled) => infiniteGrenadesToggle.SetValueWithoutNotify(enabled);
+
+		private void OnHostExperimentalFeaturesChanged(bool enabled) => hostExperimentalFeaturesToggle.SetValueWithoutNotify(enabled);
 
 		private bool IsCameraBehindGamePanel()
 		{

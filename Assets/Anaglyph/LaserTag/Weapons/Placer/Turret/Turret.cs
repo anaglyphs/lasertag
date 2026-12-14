@@ -24,7 +24,7 @@ namespace Anaglyph.LaserTag.Weapons.Placers
 		[Tooltip("Turns freely on top of the fixed base; its forward is the aim.")]
 		[SerializeField] private Transform head;
 		[SerializeField] private Transform muzzle;
-		[Tooltip("A networked bullet prefab, listed in the network object pool.")]
+		[Tooltip("A bullet prefab listed in the BulletPool.")]
 		[SerializeField] private GameObject boltPrefab;
 		[SerializeField] private LineRenderer laserSight;
 
@@ -68,6 +68,13 @@ namespace Anaglyph.LaserTag.Weapons.Placers
 
 		private float BuildProgress => buildSeconds <= 0 ? 1 :
 			Mathf.Clamp01((SharedNetworkTime.TimeAsFloat - buildStartSync.Value) / buildSeconds);
+
+		private BulletPool bulletPool;
+
+		private void Start()
+		{
+			bulletPool = BulletPool.Instance;
+		}
 
 		private void Awake()
 		{
@@ -149,7 +156,7 @@ namespace Anaglyph.LaserTag.Weapons.Placers
 				if (!IsEnemy(player)) continue;
 				Vector3 aimPoint = AimPointOn(player);
 				float distance = Vector3.Distance(head.position, aimPoint);
-				if (distance > nearestDistance || !CanSee(player, aimPoint)) continue;
+				if (distance > nearestDistance || !CanTiltTo(aimPoint) || !CanSee(player, aimPoint)) continue;
 				nearest = player.OwnerClientId;
 				nearestDistance = distance;
 			}
@@ -162,6 +169,13 @@ namespace Anaglyph.LaserTag.Weapons.Placers
 			if (player == null || !player.CanInteract || structure.IsFriendlyTo(player.OwnerClientId)) return false;
 			// players without a team during a team match are onlookers
 			return structure.Team == 0 || player.Team != 0;
+		}
+
+		// a target too steeply above or below can never be fired at, and would keep the others from being chosen
+		private bool CanTiltTo(Vector3 aimPoint)
+		{
+			float pitchDown = -Mathf.Asin((aimPoint - head.position).normalized.y) * Mathf.Rad2Deg;
+			return pitchDown >= -maxPitchUp - fireWithinDegrees && pitchDown <= maxPitchDown + fireWithinDegrees;
 		}
 
 		private bool CanSee(PlayerAvatar player, Vector3 aimPoint)
@@ -215,13 +229,11 @@ namespace Anaglyph.LaserTag.Weapons.Placers
 
 		private void TryFire()
 		{
-			if (Time.time < nextShot || MatchReferee.State == MatchState.Mustering) return;
+			if (Time.time < nextShot || !MatchReferee.WeaponsAreLive) return;
 			nextShot = Time.time + secondsBetweenShots;
 
-			NetworkObject bolt = NetworkObjectPool.Instance.GetNetworkObject(boltPrefab, muzzle.position, muzzle.rotation);
 			// its placer may have switched to the other team
-			if (bolt.TryGetComponent(out Bullet bullet)) bullet.AllowHittingShooter();
-			bolt.SpawnWithOwnership(NetworkManager.LocalClientId);
+			bulletPool.Fire(boltPrefab, new Ray(muzzle.position, muzzle.forward), hitsShooter: true);
 			FireRpc();
 		}
 

@@ -24,6 +24,7 @@ namespace Anaglyph.LaserTag.Weapons
 
 		private class ShownWeapon
 		{
+			public GameObject slot;
 			public Transform view;
 			public Vector3 fullScale;
 			public float takenTime = float.NegativeInfinity;
@@ -46,18 +47,40 @@ namespace Anaglyph.LaserTag.Weapons
 
 		private void Start()
 		{
+			ExperimentalFeatures.Changed += OnExperimentalFeaturesChanged;
+			LayOutWeapons();
+		}
+
+		private void OnDestroy()
+		{
+			ExperimentalFeatures.Changed -= OnExperimentalFeaturesChanged;
+		}
+
+		private void OnExperimentalFeaturesChanged(bool enabled) => LayOutWeapons();
+
+		private void LayOutWeapons()
+		{
+			foreach (ShownWeapon shown in shownWeapons)
+				Destroy(shown.slot);
+			shownWeapons.Clear();
+
 			if (database == null)
 				return;
 
-			int weaponCount = database.Count;
+			List<int> offeredIds = new();
+			for (int id = 0; id < database.Count; id++)
+				if (ExperimentalFeatures.Enabled || !database.IsExperimental(id))
+					offeredIds.Add(id);
+
+			int weaponCount = offeredIds.Count;
 			int rowCount = Mathf.CeilToInt(weaponCount / (float)maxWeaponsPerRow);
 			float weaponRadius = wallRadius - distanceFromWall;
 			float degreesBetweenWeapons = rowAngleDegrees / Mathf.Max(1, maxWeaponsPerRow - 1);
 
-			for (int id = 0; id < weaponCount; id++)
+			for (int index = 0; index < weaponCount; index++)
 			{
-				int row = id / maxWeaponsPerRow;
-				int column = id % maxWeaponsPerRow;
+				int row = index / maxWeaponsPerRow;
+				int column = index % maxWeaponsPerRow;
 				int weaponsInRow = Mathf.Min(maxWeaponsPerRow, weaponCount - row * maxWeaponsPerRow);
 
 				float degrees = (column - (weaponsInRow - 1) / 2f) * degreesBetweenWeapons;
@@ -65,7 +88,7 @@ namespace Anaglyph.LaserTag.Weapons
 				Vector3 towardWall = Quaternion.AngleAxis(degrees, Vector3.up) * Vector3.forward;
 				Vector3 alongWall = Vector3.Cross(Vector3.up, towardWall);
 
-				CreateSlot(id, towardWall * weaponRadius + Vector3.up * height,
+				CreateSlot(offeredIds[index], towardWall * weaponRadius + Vector3.up * height,
 					Quaternion.LookRotation(alongWall, Vector3.up));
 			}
 		}
@@ -100,7 +123,7 @@ namespace Anaglyph.LaserTag.Weapons
 			pickup.selectOnPress = true;
 			pickup.shownWeapon = view.transform;
 
-			ShownWeapon shown = new() { view = view.transform, fullScale = view.transform.localScale };
+			ShownWeapon shown = new() { slot = slot, view = view.transform, fullScale = view.transform.localScale };
 			shownWeapons.Add(shown);
 			pickup.Taken += () => shown.takenTime = Time.time;
 			pickup.HoveredChanged += hovered =>

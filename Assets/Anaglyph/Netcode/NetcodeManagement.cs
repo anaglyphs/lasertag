@@ -243,6 +243,8 @@ namespace Anaglyph.Netcode
 
 			LeaveDirectGroup();
 			State = NetcodeState.Disconnected;
+			// a room whose network dropped by itself still counts this device as a member
+			LeaveCurrentSession();
 
 			if (failedToJoin)
 				RaiseJoinFailureError();
@@ -340,6 +342,9 @@ namespace Anaglyph.Netcode
 					await StartDirectSession(OwnDirectSessionToken(), true);
 					break;
 			}
+
+			// the attempt never started
+			if (State == NetcodeState.Disconnected) IsHosting = false;
 		}
 
 		/// <summary>
@@ -436,6 +441,8 @@ namespace Anaglyph.Netcode
 					else transport.SetConnectionData(directGroup.OwnerAddress, port);
 					manager.StartClient();
 				}
+
+				EndSessionWhenDirectGroupFails(ct);
 			}
 			catch (OperationCanceledException)
 			{
@@ -466,6 +473,22 @@ namespace Anaglyph.Netcode
 			{
 				await Awaitable.NextFrameAsync(ct);
 				seconds -= Mathf.Min(Time.unscaledDeltaTime, MaxCountedFrameSeconds);
+			}
+		}
+
+		/// <summary>Nothing else reports a group lost mid-session: its owner would go on hosting a session nobody can reach.</summary>
+		private static async void EndSessionWhenDirectGroupFails(CancellationToken ct)
+		{
+			while (!ct.IsCancellationRequested && State != NetcodeState.Disconnected)
+			{
+				if (directGroup.State == WifiDirectGroupState.Failed)
+				{
+					Log("Wi-Fi Direct group lost, ending the session", LogType.Warning);
+					Disconnect();
+					return;
+				}
+
+				await Awaitable.WaitForSecondsAsync(1);
 			}
 		}
 
@@ -638,7 +661,6 @@ namespace Anaglyph.Netcode
 
 			ConfigureConnectionApproval(false);
 
-			CurrentSession = null;
 			CurrentSessionName = roomCodeToJoin ?? "";
 			State = NetcodeState.Connecting;
 			isAttemptingConnection = true;
@@ -741,11 +763,18 @@ namespace Anaglyph.Netcode
 			LeaveDirectGroup();
 			State = NetcodeState.Disconnected;
 
-			if (CurrentSession != null)
-				sessionLeave = LeaveIgnoringErrors(CurrentSession);
+			LeaveCurrentSession();
 			await sessionLeave;
 
 			manager.Shutdown();
+		}
+
+		private static void LeaveCurrentSession()
+		{
+			if (CurrentSession == null) return;
+
+			sessionLeave = LeaveIgnoringErrors(CurrentSession);
+			CurrentSession = null;
 		}
 
 		private static async Task LeaveIgnoringErrors(ISession session)

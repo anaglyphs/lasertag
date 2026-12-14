@@ -1,8 +1,5 @@
-using System;
-using System.Threading;
 using Anaglyph.LaserTag.Player;
 using Anaglyph.LaserTag.Player.Teams;
-using Unity.Netcode;
 using UnityEngine;
 
 namespace Anaglyph.LaserTag.Weapons.Bullets
@@ -35,7 +32,7 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 
 			bullet.OnFire += HandleFire;
 			bullet.OnCollide += HandleCollision;
-			bullet.OnDespawned += LeaveGroupLight;
+			bullet.OnReleased += LeaveGroupLight;
 		}
 
 		private void OnDestroy()
@@ -66,10 +63,10 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 			pointLight.transform.position = prevBulletPosition;
 			UpdateLaserBody(DistanceAlongShot(prevBulletPosition));
 
-			NetworkManager manager = NetworkManager.Singleton;
-			NetworkObject playerObject = manager.ConnectedClients[bullet.OwnerClientId].PlayerObject;
-			TeamOwner teamOwner = playerObject.GetComponent<PlayerAvatar>().TeamOwner;
-			byte team = teamOwner.Team;
+			// a shooter who has since left fires in red
+			byte team = PlayerAvatar.All.TryGetValue(bullet.OwnerClientId, out PlayerAvatar shooter) && shooter != null
+				? shooter.Team
+				: (byte)0;
 
 			Color color = Teams.Colors[team == 0 ? Teams.Red : team];
 
@@ -90,7 +87,7 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 
 		private async Awaitable ShowImpact()
 		{
-			// HitRpc has already moved the bullet onto the hit point
+			// the bullet already sits on the hit point
 			hitDistance = DistanceAlongShot(bullet.transform.position);
 			impactEffect.Play();
 

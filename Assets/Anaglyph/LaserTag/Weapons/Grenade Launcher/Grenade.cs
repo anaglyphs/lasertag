@@ -5,6 +5,7 @@ using Anaglyph.LaserTag.Player;
 using Anaglyph.LaserTag.Player.Teams;
 using Anaglyph.LaserTag.Weapons.Explosions;
 using Anaglyph.Netcode;
+using Anaglyph.XR.DepthKit.EnvScanning;
 using Unity.Netcode;
 using Unity.Netcode.Components;
 using UnityEngine;
@@ -37,6 +38,8 @@ namespace Anaglyph.LaserTag.Weapons.Grenades
 
 		private static readonly Collider[] blastOverlaps = new Collider[64];
 		private static readonly Dictionary<Component, Vector3> nearestPointPerTarget = new();
+		// scanned room chunks are no target, and near walls would crowd targets out of blastOverlaps
+		private int blastTargets;
 
 		private Rigidbody body;
 		private NetworkTransform networkTransform;
@@ -56,6 +59,7 @@ namespace Anaglyph.LaserTag.Weapons.Grenades
 			networkTransform = GetComponent<NetworkTransform>();
 			colliders = GetComponentsInChildren<Collider>(true);
 			renderers = GetComponentsInChildren<Renderer>(true);
+			blastTargets = Physics.DefaultRaycastLayers & ~LayerMask.GetMask(EnvMesher.EnvironmentMeshLayerName);
 		}
 
 		public override void OnNetworkSpawn()
@@ -138,7 +142,7 @@ namespace Anaglyph.LaserTag.Weapons.Grenades
 		{
 			nearestPointPerTarget.Clear();
 			int count = Physics.OverlapSphereNonAlloc(center, blastRadius, blastOverlaps,
-				Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+				blastTargets, QueryTriggerInteraction.Ignore);
 
 			for (int i = 0; i < count; i++)
 			{

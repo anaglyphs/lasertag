@@ -127,6 +127,7 @@ MonoBehaviour:
   roundIndicators:
   - {fileID: 5979334696320675100}
   - {fileID: 476240688729992567}
+  infiniteGrenadesSetting: {fileID: 11400000, guid: 2218fcd9c078f4a419f2c35d321efb05, type: 2}
   rearmThreshold: 0.2
 --- !u!1 &8282284271619053601
 GameObject:

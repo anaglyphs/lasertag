@@ -20,6 +20,7 @@ namespace Anaglyph.LaserTag.Interface
 		private readonly VisualElement root;
 		private readonly ScrollView grid;
 		private readonly Dictionary<Button, GameObject> weaponByTile = new();
+		private readonly HashSet<Button> experimentalTiles = new();
 
 		public HandheldWeaponPicker(VisualElement parent, IEnumerable<StyleSheet> paletteStyleSheets)
 		{
@@ -63,6 +64,7 @@ namespace Anaglyph.LaserTag.Interface
 				tile.Add(label);
 				grid.Add(tile);
 				weaponByTile.Add(tile, weapon);
+				if (database.IsExperimental(id)) experimentalTiles.Add(tile);
 			}
 		}
 
@@ -86,7 +88,11 @@ namespace Anaglyph.LaserTag.Interface
 
 			GameObject held = switcher.GetSelected(Handedness.Right);
 			foreach ((Button tile, GameObject weapon) in weaponByTile)
+			{
 				tile.EnableInClassList("selected", weapon == held);
+				bool offered = ExperimentalFeatures.Enabled || !experimentalTiles.Contains(tile);
+				tile.style.display = offered ? DisplayStyle.Flex : DisplayStyle.None;
+			}
 		}
 
 		/// <summary>As tall as its tiles, along the screen's bottom between the insets.</summary>

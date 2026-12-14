@@ -100,10 +100,6 @@ PrefabInstance:
       propertyPath: damageOverDistance.m_Curve.Array.data[0].outSlope
       value: -14.8
       objectReference: {fileID: 0}
-    - target: {fileID: 6747195467610947331, guid: 24fe9491462961f4091217e62ff6ff84, type: 3}
-      propertyPath: GlobalObjectIdHash
-      value: 3749631861
-      objectReference: {fileID: 0}
     - target: {fileID: 8300938572300836486, guid: 24fe9491462961f4091217e62ff6ff84, type: 3}
       propertyPath: m_LocalEulerAnglesHint.x
       value: 0

@@ -197,7 +197,7 @@ MonoBehaviour:
     serializedVersion: 2
     m_Bits: 4294967291
   explosionPrefab: {fileID: 751370077775210966, guid: af1917a990a704261b21c0669d900f35, type: 3}
-  explodeSFX: {fileID: 8300000, guid: 4083a17f54a820948bb1db48ce9920ed, type: 3}
+  explodeSFX: {fileID: 8300000, guid: f719b1b9d844c4cb9ab5aaf697bb41a6, type: 3}
   despawnDelay: 1
 --- !u!1 &6626559301836804463
 GameObject:

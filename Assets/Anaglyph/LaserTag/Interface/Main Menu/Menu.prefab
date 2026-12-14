@@ -14,6 +14,7 @@ GameObject:
   - component: {fileID: 7301948502376401123}
   - component: {fileID: 2048803180295955677}
   - component: {fileID: 5130976763133992676}
+  - component: {fileID: 6502211901461751473}
   m_Layer: 5
   m_Name: Menu
   m_TagString: Untagged
@@ -129,6 +130,8 @@ MonoBehaviour:
   secretsPanel: {fileID: 4584396281080603223}
   secretsPanelGapBehindGamePanelInMeters: 0.01
   hostPrototypeZombiesSetting: {fileID: 11400000, guid: 4fbff79f284a84521a5192562a1b40cb, type: 2}
+  infiniteGrenadesSetting: {fileID: 11400000, guid: 2218fcd9c078f4a419f2c35d321efb05, type: 2}
+  hostExperimentalFeaturesSetting: {fileID: 11400000, guid: e7931fff5bb734fbc94e9b4a8cceb36a, type: 2}
   statusBar: {fileID: 6658489587478642456}
   barGapInMeters: 0.02
   passthroughBrightnessWhileOpen: 0.5
@@ -136,7 +139,6 @@ MonoBehaviour:
   audioSource: {fileID: 2048803180295955677}
   openSound: {fileID: 8300000, guid: 4bb7e059b00814db99438a4fea047ad4, type: 3}
   closeSound: {fileID: 8300000, guid: bd50b9c9b85d947f381a57ebad12c84a, type: 3}
-  gamePanelShownSound: {fileID: 8300000, guid: 3eb129681469d4b92acb9645fdb404ac, type: 3}
   paletteTransitionSound: {fileID: 8300000, guid: da56fd0178e1f4caf9ec0c90d181eb1d, type: 3}
 --- !u!114 &7168057922247978476
 MonoBehaviour:
@@ -273,6 +275,19 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Anaglyph.Menu::Anaglyph.Menu.UISounds
   sounds: {fileID: 11400000, guid: be0e60537d4eb4b3c8743a1c2da32cec, type: 2}
+--- !u!114 &6502211901461751473
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 344261913376298918}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d0677c8bec5fb4925964282d001224f5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Anaglyph.Lasertag::Anaglyph.LaserTag.ExperimentalFeatures
+  hostSetting: {fileID: 11400000, guid: e7931fff5bb734fbc94e9b4a8cceb36a, type: 2}
 --- !u!1 &1493847234382081523
 GameObject:
   m_ObjectHideFlags: 0
