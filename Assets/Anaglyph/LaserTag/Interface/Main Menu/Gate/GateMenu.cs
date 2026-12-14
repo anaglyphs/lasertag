@@ -21,8 +21,9 @@ namespace Anaglyph.LaserTag.Interface
 		public event Action AccessChanged = delegate { };
 		private bool passwordUnlocked;
 		private bool requiredPermissionsGranted;
-		private bool sceneRequestInFlight;
-		private bool cameraRequestInFlight;
+		private const string OptionalPermissionsSkippedKey = "GateMenu.OptionalPermissionsSkipped";
+		// a permission dialog took the app's focus: a denial came from the user rather than from the system refusing to ask
+		private bool focusLostDuringRequest;
 		private bool limitedSupportAcknowledged;
 		private string statusKey;
 		private SessionDiscoveryController sessionDiscoveryController;
@@ -32,9 +33,13 @@ namespace Anaglyph.LaserTag.Interface
 		private readonly AlertPresenter alerts = new();
 		private Alert limitedSupportAlert;
 		private NavPage passwordPage;
-		private Toggle scenePermissionToggle;
-		private Toggle cameraPermissionToggle;
+		private PermissionToggle scenePermission;
+		private PermissionToggle cameraPermission;
+		private PermissionToggle locationPermission;
+		private PermissionToggle nearbyDevicesPermission;
+		private PermissionToggle[] permissions;
 		private Label statusLabel;
+		private Button continueButton;
 		private TextField passwordField;
 		private Label passwordError;
 		private Button unlockButton;
@@ -79,44 +84,71 @@ namespace Anaglyph.LaserTag.Interface
 
 		private void OnApplicationFocus(bool hasFocus)
 		{
-			if (hasFocus && isActiveAndEnabled)
-				RefreshGate();
+			if (!hasFocus) focusLostDuringRequest = true;
+			else if (isActiveAndEnabled) RefreshGate();
 		}
 
 		private void OnApplicationPause(bool isPaused)
 		{
-			if (!isPaused && isActiveAndEnabled)
-				RefreshGate();
+			if (isPaused) focusLostDuringRequest = true;
+			else if (isActiveAndEnabled) RefreshGate();
 		}
 
 		private void RefreshGate()
 		{
-			// these are Quest's permissions; a phone's AR runtime asks for its camera itself
-			bool handheld = Anaglyph.XR.HandheldAR.IsActive;
-			// a headset that can read neither depth nor camera has no use for either permission
-			bool asksForNothing = handheld || CameraLessHeadset.IsThisDevice;
-			PermissionAuthorization sceneAuthorization = asksForNothing
+			// scene and camera are headset permissions: a phone's AR runtime asks for its camera itself,
+			// and a headset that can read neither depth nor camera has no use for either
+			bool asksForNothing = Anaglyph.XR.HandheldAR.IsActive || CameraLessHeadset.IsThisDevice;
+			scenePermission.authorization = asksForNothing
 				? PermissionAuthorization.NotRequired
 				: MetaPermissionChecks.CheckScene().authorization;
-			PermissionAuthorization cameraAuthorization = asksForNothing
+			cameraPermission.authorization = asksForNothing
 				? PermissionAuthorization.NotRequired
 				: MetaPermissionChecks.CheckPassthroughCamera().authorization;
+			nearbyDevicesPermission.authorization = NetworkPermissionChecks.CheckNearbyDevices();
+			RefreshLocation();
 
-			bool permissionsSatisfied =
-				IsSatisfied(sceneAuthorization) && IsSatisfied(cameraAuthorization);
+			bool mandatorySatisfied = true, optionalSatisfied = true;
+			foreach (PermissionToggle permission in permissions)
+			{
+				if (permission.optional) optionalSatisfied &= IsSatisfied(permission.authorization);
+				else mandatorySatisfied &= IsSatisfied(permission.authorization);
+			}
+			bool permissionsSatisfied = mandatorySatisfied &&
+				(optionalSatisfied || PlayerPrefs.GetInt(OptionalPermissionsSkippedKey, 0) == 1);
 			bool warnLimitedSupport = permissionsSatisfied && NeedsLimitedSupportWarning();
 			bool firstCheck = !HasCheckedPermissions;
 			requiredPermissionsGranted = permissionsSatisfied && !warnLimitedSupport;
+			continueButton.style.display = mandatorySatisfied && !permissionsSatisfied ? DisplayStyle.Flex : DisplayStyle.None;
 			if (!requiredPermissionsGranted) passwordUnlocked = false;
 			HasCheckedPermissions = true;
 
-			UpdatePermissionToggle(scenePermissionToggle, sceneAuthorization, sceneRequestInFlight);
-			scenePermissionToggle.style.display = handheld ? DisplayStyle.None : DisplayStyle.Flex;
-			UpdatePermissionToggle(cameraPermissionToggle, cameraAuthorization, cameraRequestInFlight);
+			foreach (PermissionToggle permission in permissions)
+				permission.Refresh();
 			UpdateStatus();
 			alerts.SetShown(limitedSupportAlert, warnLimitedSupport);
 			sessionDiscoveryController.SetRequiredPermissionsGranted(requiredPermissionsGranted);
 			RefreshAccess(firstCheck);
+		}
+
+		// with the system's location switch off the permission alone reads no access point
+		private void RefreshLocation()
+		{
+			PermissionAuthorization authorization = NetworkPermissionChecks.CheckLocation();
+			bool serviceOff = authorization == PermissionAuthorization.Granted && !NetworkPermissionChecks.IsLocationServiceOn();
+			locationPermission.authorization = serviceOff ? PermissionAuthorization.Denied : authorization;
+			locationPermission.openSettings = serviceOff ? NetworkPermissionChecks.OpenLocationSettings : null;
+			if (serviceOff && statusKey == null) statusKey = LocationOffStatusKey;
+			else if (!serviceOff && statusKey == LocationOffStatusKey) statusKey = null;
+		}
+
+		private const string LocationOffStatusKey = "permission.location-off";
+
+		private void ContinueWithoutOptionalPermissions()
+		{
+			PlayerPrefs.SetInt(OptionalPermissionsSkippedKey, 1);
+			PlayerPrefs.Save();
+			RefreshGate();
 		}
 
 		/// <summary>Closing the menu or changing policy ends the password grant.</summary>
@@ -201,39 +233,48 @@ namespace Anaglyph.LaserTag.Interface
 			};
 			alerts.Bind(navView);
 
-			scenePermissionToggle =
-				Require<Toggle>(root, "scene-permission-toggle");
-			cameraPermissionToggle =
-				Require<Toggle>(root, "camera-permission-toggle");
+			scenePermission = new PermissionToggle(
+				Require<Toggle>(root, "scene-permission-toggle"),
+				"permission.request-room", MetaPermissionChecks.RequestScenePermission, OnPermissionToggleChanged);
+			cameraPermission = new PermissionToggle(
+				Require<Toggle>(root, "camera-permission-toggle"),
+				"permission.request-camera", MetaPermissionChecks.RequestPassthroughCameraPermission, OnPermissionToggleChanged);
+			locationPermission = new PermissionToggle(
+				Require<Toggle>(root, "location-permission-toggle"),
+				"permission.request-location", NetworkPermissionChecks.RequestLocation, OnPermissionToggleChanged,
+				optional: true);
+			nearbyDevicesPermission = new PermissionToggle(
+				Require<Toggle>(root, "nearby-devices-permission-toggle"),
+				"permission.request-nearby-devices", NetworkPermissionChecks.RequestNearbyDevices, OnPermissionToggleChanged);
+			permissions = new[] { scenePermission, cameraPermission, locationPermission, nearbyDevicesPermission };
 			statusLabel = Require<Label>(root, "permission-status");
 			passwordField = Require<TextField>(root, "menu-password-field");
 			passwordField.isPasswordField = true;
 			passwordError = Require<Label>(root, "menu-password-error");
 			unlockButton = Require<Button>(root, "unlock-menu-button");
 			unlockButton.clicked += SubmitPassword;
-
-			scenePermissionToggle.RegisterValueChangedCallback(
-				OnScenePermissionToggleChanged);
-			cameraPermissionToggle.RegisterValueChangedCallback(
-				OnCameraPermissionToggleChanged);
+			continueButton = Require<Button>(root, "continue-permissions-button");
+			continueButton.clicked += ContinueWithoutOptionalPermissions;
 		}
 
 		private void DisposeUI()
 		{
 			if (unlockButton != null) unlockButton.clicked -= SubmitPassword;
+			if (continueButton != null) continueButton.clicked -= ContinueWithoutOptionalPermissions;
+			continueButton = null;
 			alerts.Unbind();
 			unlockButton = null;
-			if (scenePermissionToggle != null)
-				scenePermissionToggle.UnregisterValueChangedCallback(
-					OnScenePermissionToggleChanged);
-			if (cameraPermissionToggle != null)
-				cameraPermissionToggle.UnregisterValueChangedCallback(
-					OnCameraPermissionToggleChanged);
+			if (permissions != null)
+				foreach (PermissionToggle permission in permissions)
+					permission.Unbind();
 
 			navView = null;
 			passwordPage = null;
-			scenePermissionToggle = null;
-			cameraPermissionToggle = null;
+			scenePermission = null;
+			cameraPermission = null;
+			locationPermission = null;
+			nearbyDevicesPermission = null;
+			permissions = null;
 			statusLabel = null;
 			passwordField = null;
 			passwordError = null;
@@ -257,44 +298,36 @@ namespace Anaglyph.LaserTag.Interface
 			RefreshAccess();
 		}
 
-		private void OnScenePermissionToggleChanged(ChangeEvent<bool> change)
+		private void OnPermissionToggleChanged(PermissionToggle permission)
 		{
-			if (!change.newValue || sceneRequestInFlight)
+			if (permission.openSettings != null)
+			{
+				permission.openSettings();
 				return;
+			}
+			if (permission.onlyInSettings)
+			{
+				AndroidPermissionChecks.OpenAppSettings();
+				return;
+			}
 
-			scenePermissionToggle.SetValueWithoutNotify(false);
-			sceneRequestInFlight = true;
-			statusKey = "permission.request-room";
+			permission.requestInFlight = true;
+			focusLostDuringRequest = false;
+			statusKey = permission.requestingStatusKey;
 			RefreshGate();
-			MetaPermissionChecks.RequestScenePermission(
-				result => OnPermissionRequestCompleted(result, true));
+			permission.request(result => OnPermissionRequestCompleted(permission, result));
 		}
 
-		private void OnCameraPermissionToggleChanged(ChangeEvent<bool> change)
+		private void OnPermissionRequestCompleted(PermissionToggle permission, PermissionRequestResult result)
 		{
-			if (!change.newValue || cameraRequestInFlight)
-				return;
-
-			cameraPermissionToggle.SetValueWithoutNotify(false);
-			cameraRequestInFlight = true;
-			statusKey = "permission.request-camera";
-			RefreshGate();
-			MetaPermissionChecks.RequestPassthroughCameraPermission(
-				result => OnPermissionRequestCompleted(result, false));
-		}
-
-		private void OnPermissionRequestCompleted(
-			PermissionRequestResult result,
-			bool wasSceneRequest)
-		{
-			if (wasSceneRequest)
-				sceneRequestInFlight = false;
-			else
-				cameraRequestInFlight = false;
-
+			permission.requestInFlight = false;
+			permission.onlyInSettings = result.outcome == PermissionRequestOutcome.SystemNoLongerAsks;
 			statusKey = MessageFor(result);
+			// refused without showing a dialog: only its settings page can grant it now
+			if (permission.onlyInSettings && !focusLostDuringRequest)
+				AndroidPermissionChecks.OpenAppSettings();
 
-			if (isActiveAndEnabled)
+			if (isActiveAndEnabled && permissions != null)
 				RefreshGate();
 		}
 
@@ -310,22 +343,55 @@ namespace Anaglyph.LaserTag.Interface
 					: DisplayStyle.Flex;
 		}
 
-		private static void UpdatePermissionToggle(
-			Toggle toggle,
-			PermissionAuthorization authorization,
-			bool requestInFlight)
-		{
-			bool satisfied = IsSatisfied(authorization);
-			toggle.SetValueWithoutNotify(satisfied);
-			toggle.SetEnabled(!satisfied && !requestInFlight);
-			toggle.EnableInClassList("permission-granted", satisfied);
-		}
-
 		private static bool IsSatisfied(PermissionAuthorization authorization)
 		{
 			return authorization is
 				PermissionAuthorization.Granted or
 				PermissionAuthorization.NotRequired;
+		}
+
+		private sealed class PermissionToggle
+		{
+			public readonly Toggle toggle;
+			public readonly string requestingStatusKey;
+			public readonly Action<Action<PermissionRequestResult>> request;
+			public readonly bool optional;
+			// where the toggle leads instead of a permission request
+			public Action openSettings;
+			private readonly Action<PermissionToggle> changed;
+			public PermissionAuthorization authorization;
+			public bool requestInFlight;
+			// the system stopped asking about it: its toggle opens the app's system settings instead
+			public bool onlyInSettings;
+
+			public PermissionToggle(Toggle toggle, string requestingStatusKey,
+				Action<Action<PermissionRequestResult>> request, Action<PermissionToggle> changed, bool optional = false)
+			{
+				this.optional = optional;
+				this.toggle = toggle;
+				this.requestingStatusKey = requestingStatusKey;
+				this.request = request;
+				this.changed = changed;
+				toggle.RegisterValueChangedCallback(OnValueChanged);
+			}
+
+			public void Unbind() => toggle.UnregisterValueChangedCallback(OnValueChanged);
+
+			private void OnValueChanged(ChangeEvent<bool> change)
+			{
+				if (!change.newValue || requestInFlight) return;
+				toggle.SetValueWithoutNotify(false);
+				changed(this);
+			}
+
+			public void Refresh()
+			{
+				bool satisfied = IsSatisfied(authorization);
+				toggle.SetValueWithoutNotify(satisfied);
+				toggle.SetEnabled(!satisfied && !requestInFlight);
+				toggle.EnableInClassList("permission-granted", satisfied);
+				toggle.style.display = authorization == PermissionAuthorization.NotRequired ? DisplayStyle.None : DisplayStyle.Flex;
+			}
 		}
 
 		private static string MessageFor(PermissionRequestResult result)
@@ -335,6 +401,8 @@ namespace Anaglyph.LaserTag.Interface
 				PermissionRequestOutcome.Denied or
 					PermissionRequestOutcome.Dismissed =>
 					"permission.denied",
+				PermissionRequestOutcome.SystemNoLongerAsks =>
+					"permission.settings",
 				PermissionRequestOutcome.Unavailable =>
 					"permission.unavailable",
 				PermissionRequestOutcome.AvailabilityUnknown =>

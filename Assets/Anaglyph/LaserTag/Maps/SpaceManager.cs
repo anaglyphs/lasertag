@@ -830,7 +830,6 @@ namespace Anaglyph.LaserTag.Maps
 		private async Awaitable ProbeAndLoad(CancellationToken token)
 		{
 			if (Role == SpaceRole.Client || space != null || !ColocationManager.TrackingReady) return;
-			ConnectedAccessPoint.RequestAccess();
 			ProbeResult result = await Discovery.ProbeAsync(spaces, token);
 			SpacesChanged.Invoke();
 			if (token.IsCancellationRequested || Role == SpaceRole.Client || space != null) return;

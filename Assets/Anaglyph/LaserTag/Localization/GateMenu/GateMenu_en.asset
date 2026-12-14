@@ -90,6 +90,34 @@ MonoBehaviour:
     m_Localized: Passthrough camera
     m_Metadata:
       m_Items: []
+  - m_Id: 565174289
+    m_Localized: Permission was denied. Tap again to turn it on in Settings.
+    m_Metadata:
+      m_Items: []
+  - m_Id: 565174290
+    m_Localized: Location (optional)
+    m_Metadata:
+      m_Items: []
+  - m_Id: 565174291
+    m_Localized: Nearby devices
+    m_Metadata:
+      m_Items: []
+  - m_Id: 565174292
+    m_Localized: Requesting location permission...
+    m_Metadata:
+      m_Items: []
+  - m_Id: 565174293
+    m_Localized: Requesting nearby-devices permission...
+    m_Metadata:
+      m_Items: []
+  - m_Id: 565174294
+    m_Localized: Continue
+    m_Metadata:
+      m_Items: []
+  - m_Id: 565174295
+    m_Localized: Location is off. Tap Location to turn it on.
+    m_Metadata:
+      m_Items: []
   references:
     version: 2
     RefIds: []

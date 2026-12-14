@@ -87,6 +87,34 @@ MonoBehaviour:
     m_Key: GatePermissionPage.camera-permission-toggle.text
     m_Metadata:
       m_Items: []
+  - m_Id: 565174289
+    m_Key: permission.settings
+    m_Metadata:
+      m_Items: []
+  - m_Id: 565174290
+    m_Key: GatePermissionPage.location-permission-toggle.text
+    m_Metadata:
+      m_Items: []
+  - m_Id: 565174291
+    m_Key: GatePermissionPage.nearby-devices-permission-toggle.text
+    m_Metadata:
+      m_Items: []
+  - m_Id: 565174292
+    m_Key: permission.request-location
+    m_Metadata:
+      m_Items: []
+  - m_Id: 565174293
+    m_Key: permission.request-nearby-devices
+    m_Metadata:
+      m_Items: []
+  - m_Id: 565174294
+    m_Key: GatePermissionPage.continue-permissions-button.text
+    m_Metadata:
+      m_Items: []
+  - m_Id: 565174295
+    m_Key: permission.location-off
+    m_Metadata:
+      m_Items: []
   m_Metadata:
     m_Items: []
   m_KeyGenerator:

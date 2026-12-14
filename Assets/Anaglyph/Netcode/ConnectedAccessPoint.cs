@@ -20,19 +20,6 @@ namespace Anaglyph.Netcode
 
 		private static string lastRead;
 		private static float lastReadAt = float.NegativeInfinity;
-#if UNITY_ANDROID && !UNITY_EDITOR
-		private static bool accessRequested;
-#endif
-
-		/// <summary>Asks for the permission the id needs, once a launch; a refusal leaves <see cref="Id"/> null.</summary>
-		public static void RequestAccess()
-		{
-#if UNITY_ANDROID && !UNITY_EDITOR
-			if (accessRequested || Permission.HasUserAuthorizedPermission(LocationPermission)) return;
-			accessRequested = true;
-			Permission.RequestUserPermission(LocationPermission);
-#endif
-		}
 
 		/// <summary>The access point's hardware address in lower case, or null when there is none to tell.</summary>
 		public static string Id

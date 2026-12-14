@@ -168,7 +168,9 @@ namespace Anaglyph.LaserTag.Editor
 			new("Scene", MetaPermissionChecks.ScenePermission),
 			new("Scene (Android XR)", MetaPermissionChecks.AndroidXRScenePermission),
 			new("Headset camera", MetaPermissionChecks.HeadsetCameraPermission),
-			new("Android camera fallback", MetaPermissionChecks.AndroidCameraPermission)
+			new("Android camera fallback", MetaPermissionChecks.AndroidCameraPermission),
+			new("Location", NetworkPermissionChecks.LocationPermission),
+			new("Nearby devices", NetworkPermissionChecks.NearbyDevicesPermission)
 		};
 
 		private const string KeyRoot = "Anaglyph.Lasertag.SimulatedPermissions.";

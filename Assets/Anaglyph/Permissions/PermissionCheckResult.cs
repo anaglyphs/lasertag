@@ -50,7 +50,9 @@ namespace Anaglyph.Permissions
 		Denied,
 		Dismissed,
 		Unavailable,
-		AvailabilityUnknown
+		AvailabilityUnknown,
+		/// <summary>Denied without the system asking the user: after repeated denials only its settings can grant it.</summary>
+		SystemNoLongerAsks
 	}
 
 	public enum CapabilityConfiguration
@@ -104,7 +106,8 @@ namespace Anaglyph.Permissions
 				PermissionRequestOutcome.AlreadyGranted or
 					PermissionRequestOutcome.Granted => PermissionAuthorization.Granted,
 				PermissionRequestOutcome.Denied or
-					PermissionRequestOutcome.Dismissed => PermissionAuthorization.Denied,
+					PermissionRequestOutcome.Dismissed or
+					PermissionRequestOutcome.SystemNoLongerAsks => PermissionAuthorization.Denied,
 				_ => PermissionAuthorization.Unknown
 			};
 

@@ -22,6 +22,21 @@
                 <UnityEngine.Localization.LocalizedString property="text" table="GateMenu" entry="GatePermissionPage.camera-permission-toggle.text" />
             </Bindings>
         </ui:Toggle>
+        <ui:Toggle name="location-permission-toggle" class="permission-toggle">
+            <Bindings>
+                <UnityEngine.Localization.LocalizedString property="text" table="GateMenu" entry="GatePermissionPage.location-permission-toggle.text" />
+            </Bindings>
+        </ui:Toggle>
+        <ui:Toggle name="nearby-devices-permission-toggle" class="permission-toggle">
+            <Bindings>
+                <UnityEngine.Localization.LocalizedString property="text" table="GateMenu" entry="GatePermissionPage.nearby-devices-permission-toggle.text" />
+            </Bindings>
+        </ui:Toggle>
         <ui:Label name="permission-status" class="warning body-copy" style="display: none;" />
+        <ui:Button name="continue-permissions-button" style="display: none;">
+            <Bindings>
+                <UnityEngine.Localization.LocalizedString property="text" table="GateMenu" entry="GatePermissionPage.continue-permissions-button.text" />
+            </Bindings>
+        </ui:Button>
     </ui:VisualElement>
 </ui:UXML>

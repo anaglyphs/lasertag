@@ -115,6 +115,30 @@ namespace Anaglyph.Permissions
 			RequestCheckedPermission(CheckPreferredPermission(orderedCandidates), completed);
 		}
 
+		/// <summary>Opens this app's page in the system settings, where its permissions can be granted.</summary>
+		public static void OpenAppSettings()
+		{
+#if UNITY_ANDROID && !UNITY_EDITOR
+			try
+			{
+				using AndroidJavaClass unityPlayer = new("com.unity3d.player.UnityPlayer");
+				using AndroidJavaObject activity = unityPlayer.GetStatic<AndroidJavaObject>("currentActivity");
+				using AndroidJavaClass uriClass = new("android.net.Uri");
+				using AndroidJavaObject appUri =
+					uriClass.CallStatic<AndroidJavaObject>("parse", "package:" + Application.identifier);
+				using AndroidJavaObject intent =
+					new("android.content.Intent", "android.settings.APPLICATION_DETAILS_SETTINGS", appUri);
+				activity.Call("startActivity", intent);
+			}
+			catch (AndroidJavaException exception)
+			{
+				Debug.LogException(exception);
+			}
+#else
+			Debug.LogWarning("App settings can only be opened from an Android player.");
+#endif
+		}
+
 		public static void ClearAvailabilityCache()
 		{
 			permissionAvailabilityCache.Clear();
@@ -185,8 +209,11 @@ namespace Anaglyph.Permissions
 			PermissionCallbacks callbacks = new();
 			callbacks.PermissionGranted +=
 				permission => Complete(permission, PermissionRequestOutcome.Granted);
+			// after a denial Android offers its dialog again only while it would show a rationale
 			callbacks.PermissionDenied +=
-				permission => Complete(permission, PermissionRequestOutcome.Denied);
+				permission => Complete(permission, Permission.ShouldShowRequestPermissionRationale(permission)
+					? PermissionRequestOutcome.Denied
+					: PermissionRequestOutcome.SystemNoLongerAsks);
 			callbacks.PermissionRequestDismissed +=
 				permission => Complete(permission, PermissionRequestOutcome.Dismissed);
 
