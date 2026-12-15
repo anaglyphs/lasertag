@@ -68,7 +68,7 @@ namespace Anaglyph.LaserTag.Operator
 		}
 
 		/// <summary>
-		/// Waits for the networking prefabs to spawn, then hosts on the last supported map.
+		/// Waits for the networking prefabs to spawn, then hosts.
 		/// Returns the reason hosting failed, or an empty string.
 		/// </summary>
 		public static async Awaitable<LocalizedString> StartSessionAsync(CancellationToken cancellationToken)
@@ -77,7 +77,6 @@ namespace Anaglyph.LaserTag.Operator
 			       SpaceManager.Instance == null)
 				await Awaitable.NextFrameAsync(cancellationToken);
 
-			LoadLastSupportedMap();
 			TryStartHosting(out LocalizedString error);
 
 			EnvMesher.Instance.SetChunksVisible(true);
@@ -121,14 +120,6 @@ namespace Anaglyph.LaserTag.Operator
 				Debug.LogException(exception);
 				return false;
 			}
-		}
-
-		/// <summary>The most recently used space, with its most recent map, when nothing is shown yet.</summary>
-		private static void LoadLastSupportedMap()
-		{
-			SpaceManager manager = SpaceManager.Instance;
-			if (manager.Space == null && manager.Spaces.Count > 0)
-				manager.LoadSpace(manager.Spaces[0].id);
 		}
 
 		/// <summary>Empty while not hosting.</summary>

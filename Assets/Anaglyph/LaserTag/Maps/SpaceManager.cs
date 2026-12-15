@@ -801,7 +801,7 @@ namespace Anaglyph.LaserTag.Maps
 		{
 			if (HeadsetConfiguration.IsOperatorDevice)
 			{
-				if (space == null && Role != SpaceRole.Client && spaces.Count > 0) LoadSpace(spaces[0].id);
+				if (space == null && Role != SpaceRole.Client) ShowLastOrNewSpace();
 				return;
 			}
 #if UNITY_EDITOR
@@ -823,9 +823,11 @@ namespace Anaglyph.LaserTag.Maps
 		public bool RestoreLastSpaceForSimulation()
 		{
 			if (!MainXRRig.Instance || XRSettings.enabled || SyncBus.Active || space != null) return true;
-			return spaces.Count > 0 ? LoadSpace(spaces[0].id) : NewSpace();
+			return ShowLastOrNewSpace();
 		}
 #endif
+
+		private bool ShowLastOrNewSpace() => spaces.Count > 0 ? LoadSpace(spaces[0].id) : NewSpace();
 
 		private async Awaitable ProbeAndLoad(CancellationToken token)
 		{
