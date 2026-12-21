@@ -180,7 +180,7 @@
                 </ui:VisualElement>
             </ui:TwoPaneSplitView>
         </ui:TwoPaneSplitView>
-        <ui:VisualElement name="update-popup-backdrop" class="popup-backdrop">
+        <ui:VisualElement name="update-popup-backdrop" class="popup-backdrop" style="display: none;">
             <Anaglyph.Menu.NavView first-page="update-page" name="update-popup" class="menu-root popup-panel">
                 <Anaglyph.Menu.NavPage name="update-page" show-back-button="false">
                     <Anaglyph.Menu.NavHeader>

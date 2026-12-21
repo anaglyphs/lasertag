@@ -3,7 +3,9 @@
 Lasertag is a mixed reality colocated multiplayer FPS for Meta Quest 3 and other XR devices. It's an experimental multiplayer game for people in the same physical space.
 
 # [Join the beta ➔](https://www.meta.com/s/59aIPXxXi)
+
 ### [Website & video ➔](https://anagly.ph/)
+
 ### [Join the discord ➔](https://discord.com/invite/DgTqG5A6BD)
 
 ## AI Disclosure
@@ -16,7 +18,7 @@ Lasertag uses Unity and the Netcode for GameObjects multiplayer package. My NGO 
 
 Lasertag features a custom live environment scanning system that progressively scans and meshes the environment during play. The environment scan is used for physics collision and visual occlusion.
 
-The game also features a SLAM/VPS system using XFeat. It suplemenents XR devices' built in tracking to maintain decent alignment in large spaces. It also allows cross-platform device alignment (aka 'shared anchors') via LightGlue. 
+The game also features a SLAM/VPS system using XFeat. It suplemenents XR devices' built in tracking to maintain decent alignment in large spaces. It also allows cross-platform device alignment (aka 'shared anchors') via LightGlue.
 
 ## License
 

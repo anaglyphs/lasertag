@@ -75,7 +75,11 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 				},
 				bullet => bullet.gameObject.SetActive(true),
 				bullet => bullet.gameObject.SetActive(false),
-				bullet => Destroy(bullet.gameObject),
+				bullet =>
+				{
+					// the editor clears every pool on leaving play mode, after the scene has destroyed its bullets
+					if (bullet) Destroy(bullet.gameObject);
+				},
 				defaultCapacity: prewarmPerPrefab);
 
 			Bullet[] prewarmed = new Bullet[prewarmPerPrefab];
