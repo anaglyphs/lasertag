@@ -803,6 +803,14 @@ MonoBehaviour:
     m_Key: OperatorMapSettingsPage.map-editing-unsupported-label.text
     m_Metadata:
       m_Items: []
+  - m_Id: 33758140016091136
+    m_Key: controls.wall.title
+    m_Metadata:
+      m_Items: []
+  - m_Id: 33758140016091137
+    m_Key: controls.wall.bindings
+    m_Metadata:
+      m_Items: []
   m_Metadata:
     m_Items: []
   m_KeyGenerator:

@@ -24,6 +24,7 @@ public class Shotgun : MonoBehaviour, IWeapon
 	private bool fireRequested;
 
 	private BulletPool bulletPool;
+	private MuzzleWallCheck muzzleCheck;
 
 	private void Start()
 	{
@@ -33,6 +34,7 @@ public class Shotgun : MonoBehaviour, IWeapon
 	private void Awake()
 	{
 		TryGetComponent(out hand);
+		muzzleCheck = new MuzzleWallCheck(muzzle);
 	}
 
 	private void OnEnable()
@@ -54,6 +56,7 @@ public class Shotgun : MonoBehaviour, IWeapon
 
 	private void Update()
 	{
+		muzzleCheck.Track();
 		// the muzzle holds this frame's hand pose by now
 		if (!fireRequested) return;
 
@@ -63,7 +66,7 @@ public class Shotgun : MonoBehaviour, IWeapon
 
 	public void Fire()
 	{
-		if (!MainPlayer.Instance.CanFire)
+		if (!MainPlayer.Instance.CanFire || muzzleCheck.IsBlocked)
 			return;
 
 		ushort groupId = nextGroupId++;

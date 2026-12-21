@@ -113,7 +113,8 @@ namespace Anaglyph.LaserTag.Maps
 
 		public static bool ValidId(string value) => value != null && Guid.TryParseExact(value, "N", out Guid guid) && guid != Guid.Empty;
 		public static bool Finite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);
-		public static bool ValidPose(Pose pose) => Finite(pose.position.x) && Finite(pose.position.y) && Finite(pose.position.z) &&
+		public static bool ValidPosition(Vector3 position) => Finite(position.x) && Finite(position.y) && Finite(position.z);
+		public static bool ValidPose(Pose pose) => ValidPosition(pose.position) &&
 			Finite(pose.rotation.x) && Finite(pose.rotation.y) && Finite(pose.rotation.z) && Finite(pose.rotation.w) &&
 			Mathf.Abs(Quaternion.Dot(pose.rotation, pose.rotation) - 1f) < .01f;
 	}
@@ -126,9 +127,11 @@ namespace Anaglyph.LaserTag.Maps
 		public string name;
 		public long lastUsed;
 		public List<MapObjectRecord> objects = new();
+		public List<WallNode> wallNodes = new();
+		public List<WallSegment> wallSegments = new();
 
 		public Guid Id => Guid.TryParseExact(id, "N", out Guid guid) ? guid : Guid.Empty;
-		public bool HasObjects => objects.Count > 0;
+		public bool HasObjects => objects.Count > 0 || wallSegments.Count > 0;
 
 		public static Map Create(string name) => new() { id = Space.NewId(), name = name ?? "", lastUsed = DateTime.UtcNow.Ticks };
 
@@ -140,7 +143,43 @@ namespace Anaglyph.LaserTag.Maps
 			objects ??= new();
 			Space.DropWhere(objects, where, "object", record => string.IsNullOrEmpty(record.prefabId) ? "no prefab id"
 				: !Space.ValidPose(record.pose) ? "invalid pose" : null);
+
+			wallNodes ??= new();
+			wallSegments ??= new();
+			HashSet<int> nodeIds = new();
+			Space.DropWhere(wallNodes, where, "wall node", node => node.id == 0 ? "no id"
+				: !Space.ValidPosition(node.position) ? "invalid position" : !nodeIds.Add(node.id) ? "duplicate id" : null);
+			HashSet<(int, int)> joined = new();
+			Space.DropWhere(wallSegments, where, "wall segment", segment => !nodeIds.Contains(segment.from) || !nodeIds.Contains(segment.to) ? "missing node"
+				: segment.from == segment.to ? "joins a node to itself" : !WallSegment.ValidHeight(segment.height) ? "invalid height"
+				: !joined.Add(segment.Key) ? "duplicate" : null);
 		}
+	}
+
+	/// <summary>A wall corner on the ground. Ids are unique within a map; 0 means none.</summary>
+	[Serializable]
+	public struct WallNode
+	{
+		public int id;
+		public Vector3 position;
+	}
+
+	/// <summary>A wall standing between two <see cref="WallNode"/>s, rising <see cref="height"/> above each.</summary>
+	[Serializable]
+	public struct WallSegment
+	{
+		public const float MinHeight = .1f;
+		public const float MaxHeight = 5f;
+
+		public int from;
+		public int to;
+		public float height;
+
+		public bool Joins(int node) => from == node || to == node;
+		public bool Joins(int a, int b) => (from == a && to == b) || (from == b && to == a);
+		/// <summary>The same for either direction.</summary>
+		public (int, int) Key => from < to ? (from, to) : (to, from);
+		public static bool ValidHeight(float height) => Space.Finite(height) && height >= MinHeight && height <= MaxHeight;
 	}
 
 	[Serializable]

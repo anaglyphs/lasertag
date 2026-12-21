@@ -842,6 +842,14 @@ MonoBehaviour:
     m_Localized: Operator map editing isn't supported yet.
     m_Metadata:
       m_Items: []
+  - m_Id: 33758140016091136
+    m_Localized: 'Wall Controls:'
+    m_Metadata:
+      m_Items: []
+  - m_Id: 33758140016091137
+    m_Localized: "\u2022 Trigger on the ground: place a wall corner\n\u2022 Trigger on a corner: build from it, or end the wall there\n\u2022 Trigger on the last corner: end the wall\n\u2022 Grip on a corner: move it\n\u2022 B/Y: delete a corner or wall"
+    m_Metadata:
+      m_Items: []
   references:
     version: 2
     RefIds:

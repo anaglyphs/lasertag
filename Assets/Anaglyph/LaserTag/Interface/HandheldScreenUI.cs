@@ -222,8 +222,7 @@ namespace Anaglyph.LaserTag.Interface
 
 		private bool IsFilming => cameraMode != null && cameraMode.IsActive;
 
-		private static bool IsEditingObjects => MapEditor.MapEditor.IsActive &&
-			MapEditorTool.CurrentMode is MapEditorTool.Mode.Move or MapEditorTool.Mode.Place;
+		private static bool IsEditingObjects => MapEditor.MapEditor.IsActive;
 
 		private bool IsEditorShown => IsEditingObjects && !menu.IsVisible && !IsFilming;
 

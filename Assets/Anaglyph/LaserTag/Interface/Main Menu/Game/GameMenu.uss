@@ -55,10 +55,18 @@
     width: 46%;
     height: 44%;
     margin: 2%;
-    padding: var(--spacing-small, 4px);
+    padding: var(--spacing-large, 12px);
     align-items: center;
     justify-content: center;
     background-color: rgba(0, 0, 0, 0);
+}
+
+/* bases fill the first row; flags and walls share the second */
+.unity-button.match-object--flag,
+.unity-button.match-object--flag:hover,
+.unity-button.match-object--walls,
+.unity-button.match-object--walls:hover {
+    width: 29.33%;
 }
 
 .unity-button.match-object--armed,
@@ -67,18 +75,27 @@
 }
 
 .match-object__icon {
-    width: 110px;
-    height: 110px;
+    width: 80px;
+    height: 80px;
     -unity-background-scale-mode: scale-to-fit;
+}
+
+.match-object--walls .match-object__icon {
+    background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/wall.svg");
+}
+
+/* white icons would vanish on the highlight; team colors are set inline and stay */
+.match-object--armed .match-object__icon {
+    -unity-background-image-tint-color: var(--secondary, rgb(20, 20, 20));
 }
 
 /* over the icon's bottom right corner: a plus, yellow and pulsing while the match needs the object, green once it is placed */
 .match-object__state {
     position: absolute;
-    right: -18px;
-    bottom: -18px;
-    width: 56px;
-    height: 56px;
+    right: -13px;
+    bottom: -13px;
+    width: 40px;
+    height: 40px;
     visibility: hidden;
     background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/plus.svg?fileID=7388822144124034973&guid=9a1fa187910de450e893b1074e91461c&type=3#plus");
     -unity-background-scale-mode: scale-to-fit;
@@ -99,7 +116,7 @@
     opacity: 0.3;
 }
 
-/* On a screen the four objects share one row */
+/* On a screen every entry shares one row */
 .touch-screen .match-object-rows {
     flex-wrap: nowrap;
     align-items: stretch;
@@ -116,13 +133,14 @@
 }
 
 .touch-screen .match-object__icon {
-    width: 56px;
-    height: 56px;
+    width: 100%;
+    max-width: 44px;
+    height: 44px;
 }
 
 .touch-screen .match-object__state {
-    right: -10px;
-    bottom: -10px;
-    width: 28px;
-    height: 28px;
+    right: -8px;
+    bottom: -8px;
+    width: 22px;
+    height: 22px;
 }

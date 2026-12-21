@@ -26,6 +26,7 @@ namespace Anaglyph.LaserTag.Weapons.Blaster
 		private bool fireRequested;
 
 		private BulletPool bulletPool;
+		private MuzzleWallCheck muzzleCheck;
 
 		private void Start()
 		{
@@ -35,6 +36,7 @@ namespace Anaglyph.LaserTag.Weapons.Blaster
 		private void Awake()
 		{
 			TryGetComponent(out hand);
+			muzzleCheck = new MuzzleWallCheck(muzzle);
 		}
 
 		private void OnEnable()
@@ -59,6 +61,7 @@ namespace Anaglyph.LaserTag.Weapons.Blaster
 
 		private void Update()
 		{
+			muzzleCheck.Track();
 			if (heldTrigger != null && heldTrigger.EvaluateMagnitude() < rearmThreshold)
 				heldTrigger = null;
 
@@ -72,7 +75,7 @@ namespace Anaglyph.LaserTag.Weapons.Blaster
 
 		public void Fire()
 		{
-			if (!MainPlayer.Instance.CanFire)
+			if (!MainPlayer.Instance.CanFire || muzzleCheck.IsBlocked)
 				return;
 
 			bulletPool.Fire(boltPrefab, new Ray(muzzle.position, muzzle.forward));

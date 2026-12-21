@@ -54,6 +54,7 @@ namespace Anaglyph.LaserTag.MapEditor
 			{
 				MapEditorTool.Mode.Move => "move",
 				MapEditorTool.Mode.Place => "place",
+				MapEditorTool.Mode.Wall => "wall",
 				_ => throw new System.ArgumentOutOfRangeException()
 			};
 			title.SetBinding("text", MenuCopy.String("Map", $"controls.{modeKey}.title"));

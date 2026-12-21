@@ -1,10 +1,14 @@
-// Alpha-blended flat color, faded where the scanned environment is in front of it.
+// Flat color, faded where the scanned environment is in front of it. Alpha-blended by default;
+// additive with Destination Blend at One and Source Alpha Blend at Zero, which leaves the target's
+// alpha alone so passthrough behind is not darkened.
 Shader "Anaglyph/AR Occlusion/AG Unlit Occluded"
 {
 	Properties
 	{
 		_BaseColor ("Color", Color) = (1, 1, 1, 1)
 		[Enum(UnityEngine.Rendering.CullMode)] _Cull ("Cull", Float) = 2
+		[Enum(UnityEngine.Rendering.BlendMode)] _DstBlend ("Destination Blend", Float) = 10
+		[Enum(UnityEngine.Rendering.BlendMode)] _SrcAlphaBlend ("Source Alpha Blend", Float) = 5
 	}
 
 	SubShader
@@ -20,7 +24,7 @@ Shader "Anaglyph/AR Occlusion/AG Unlit Occluded"
 
 			Cull [_Cull]
 			ZWrite Off
-			Blend SrcAlpha OneMinusSrcAlpha
+			Blend SrcAlpha [_DstBlend], [_SrcAlphaBlend] [_DstBlend]
 
 			HLSLPROGRAM
 			#pragma vertex vert

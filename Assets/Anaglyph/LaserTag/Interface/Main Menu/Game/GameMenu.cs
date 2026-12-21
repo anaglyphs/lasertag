@@ -77,7 +77,7 @@ namespace Anaglyph.LaserTag.Interface
 			mapProbe = new MapProbeBinder(Require<Button>(root, "probe-maps-button"));
 			loadedSpaceMaps = new LoadedSpaceMapsBinder(Require<VisualElement>(root, "loaded-space-maps-section"), ShowMapEditing);
 			matchSettings = new MatchSettingsBinder(root);
-			matchObjects = new MatchObjectsBinder(matchObjectsPage, objectDatabase, ArmObjectForPlacing);
+			matchObjects = new MatchObjectsBinder(matchObjectsPage, objectDatabase, ArmObjectForPlacing, ArmWalls);
 			mapName = new MapNameBinder(Require<VisualElement>(editingMapPage, "map-name-section"));
 			mapsNavigation.Changed += OnNavPageChanged;
 			matchNavigation.Changed += OnMatchPageChanged;
@@ -169,6 +169,13 @@ namespace Anaglyph.LaserTag.Interface
 			RefreshMatchObjects();
 		}
 
+		private void ArmWalls()
+		{
+			ShowMatchObjects();
+			MapEditorTool.SetMode(MapEditorTool.Mode.Wall);
+			RefreshMatchObjects();
+		}
+
 		// Closing the menu around the hand palette ends setup. With no off hand the palette is the panel in the
 		// menu: the player closes it to place and opens it to choose, so setup goes on.
 		private void OnMenuVisibilityChanged()
@@ -252,8 +259,8 @@ namespace Anaglyph.LaserTag.Interface
 			// the tools wait for the panel to land on the hand
 			bool toolsReadyForMatch = placingForMatch && (menu == null || !menu.GamePanelIsJumpingToHand);
 			SetEditorActive(editingFromMaps || toolsReadyForMatch);
-			// setup always has an object armed
-			if (toolsReadyForMatch && MapEditorTool.CurrentMode != MapEditorTool.Mode.Place && matchObjects.DefaultObject != null)
+			// setup always has an object or walls armed
+			if (toolsReadyForMatch && MapEditorTool.CurrentMode == MapEditorTool.Mode.Move && matchObjects.DefaultObject != null)
 				MapEditorTool.SetMode(MapEditorTool.Mode.Place, matchObjects.DefaultObject);
 		}
 

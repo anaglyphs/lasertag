@@ -76,6 +76,7 @@ namespace Anaglyph.LaserTag.Maps
 		private const int MaxKeyframesToReplace = 150;
 
 		public MapObjects Objects { get; private set; }
+		public MapWalls Walls { get; private set; }
 		public SpaceDiscovery Discovery { get; private set; }
 		public SpaceSync Sync { get; private set; }
 		public SpaceStore Store => store;
@@ -126,6 +127,7 @@ namespace Anaglyph.LaserTag.Maps
 			visualMaps.Saving += envScans.Save;
 			visualMaps.Relocalized += restored => { if (restored == space && shown != null) envScans.Restore(restored, shown.Token); };
 			Objects = new MapObjects(this, objectDatabase);
+			Walls = new MapWalls(this);
 			Discovery = new SpaceDiscovery(colocationManager, visualMaps);
 			Sync = new SpaceSync(this);
 		}
@@ -133,6 +135,7 @@ namespace Anaglyph.LaserTag.Maps
 		private void Start()
 		{
 			Objects.Register();
+			Walls.Register();
 			Sync.Register();
 			if (colocationManager.VisualProvider) colocationManager.VisualProvider.PlaceUnfamiliar += OnPlaceUnfamiliar;
 			SyncBus.Activated += OnBusActivated;
@@ -169,6 +172,7 @@ namespace Anaglyph.LaserTag.Maps
 			SyncBus.AuthorityChanged -= OnAuthorityChanged;
 			MainXRRig.Recentered -= OnRecentered;
 			Sync.Unregister();
+			Walls.Unregister();
 			Objects.Unregister();
 			shown?.Dispose();
 			lifetime.Dispose();
@@ -396,6 +400,16 @@ namespace Anaglyph.LaserTag.Maps
 			map.objects = Objects.Capture();
 			ListShownSpaceWhileSaved();
 			MarkDirty();
+		}
+
+		/// <summary>An edit changed the shown map's walls, which live in the map itself: written soon, and shown to the session at once.</summary>
+		public void WallsEdited()
+		{
+			if (map == null || Role == SpaceRole.Client) return;
+			replaceableSpaceId = null;
+			ListShownSpaceWhileSaved();
+			MarkDirty();
+			Publish();
 		}
 
 		/// <summary>Writes the space. A client never saves the host's space.</summary>

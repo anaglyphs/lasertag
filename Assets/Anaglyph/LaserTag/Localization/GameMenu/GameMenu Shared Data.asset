@@ -147,6 +147,10 @@ MonoBehaviour:
     m_Key: match-objects.setup
     m_Metadata:
       m_Items: []
+  - m_Id: 35379364345405440
+    m_Key: match-objects.walls
+    m_Metadata:
+      m_Items: []
   m_Metadata:
     m_Items: []
   m_KeyGenerator:

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Anaglyph.Audio;
 using Anaglyph.LaserTag.Maps;
 using Anaglyph.LaserTag.Player.Teams;
+using Anaglyph.LaserTag.Walls;
 using Anaglyph.XR;
 using Anaglyph.XR.Input;
 using UnityEngine;
@@ -20,6 +21,11 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 	///
 	/// On a phone the hand is the screen, aimed by its dot, and a finger is the trigger: a sideways
 	/// swipe turns what is carried or about to be placed, and placing waits for a tap to lift.
+	///
+	/// Walls are drawn node by node with the trigger alone. On the ground it places a node, walled
+	/// to the previous one while a wall is being drawn; on a node it starts drawing from it, or
+	/// walls to it and stops; on the node just placed it stops. A wall node is moved and deleted
+	/// like an object, and a wall is deleted like one.
 	/// </summary>
 	public class MapEditorTool : MonoBehaviour
 	{
@@ -29,7 +35,10 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 			Move,
 
 			/// <summary>Place copies of the palette's selected object.</summary>
-			Place
+			Place,
+
+			/// <summary>Draw walls between nodes on the ground.</summary>
+			Wall
 		}
 
 		public static Mode CurrentMode { get; private set; }
@@ -117,6 +126,21 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 
 		private static bool HandIsTheScreen => HandInput.FollowedCamera != null;
 
+		// a ray landing this near a node, along the ground, is on it
+		private const float WallNodeSnapRadius = .2f;
+		// how upright a surface must be to stand a wall on
+		private const float MinGroundUpness = .7f;
+		// a client's new node is missing from its map until the host's copy replaces it once more
+		private const float WallTipGraceSeconds = 2f;
+		// the node the next one is walled to; 0 while no wall is being drawn
+		private int wallTip;
+		private float wallTipMissingSince = -1;
+		private int grabbedWallNode;
+		private Vector3? grabbedWallNodeAt;
+		private readonly RaycastHit[] groundHits = new RaycastHit[16];
+
+		private static MapWalls Walls => SpaceManager.Instance != null ? SpaceManager.Instance.Walls : null;
+
 		[SerializeField] private HandSubject handSubject;
 		public HandInput Hand => handSubject != null ? handSubject.Current : null;
 
@@ -151,13 +175,19 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 		private void OnEnable()
 		{
 			Dominance.Changed += OnDominanceChanged;
+			SpaceManager.MapChanged += ForgetWallWork;
 		}
 
 		private void OnDisable()
 		{
 			Dominance.Changed -= OnDominanceChanged;
+			SpaceManager.MapChanged -= ForgetWallWork;
 			triggerIsHeld = false;
 			carryingWithTrigger = false;
+			StopWall();
+			LetGoOfWallNode();
+			WallsView.Instance?.HidePreview();
+			WallsView.Instance?.SetHover(this, 0);
 
 			if (previewObject != null)
 				previewObject.SetActive(false);
@@ -169,6 +199,7 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 		private void ApplyMode(Mode mode, MapObject spawnObject)
 		{
 			SetSpawnObject(mode == Mode.Place ? spawnObject : null);
+			StopWall();
 			TryLetGo();
 		}
 
@@ -194,16 +225,18 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 
 		// ------- map objects -------------------------------------
 
-		/// <summary>Whether the ray is on a placed object: what <see cref="TryDelete"/> would remove.</summary>
-		public bool IsAimingAtObject =>
-			Raycast(out GameObject hitObject) && hitObject.GetComponentInParent<MapObject>() != null;
+		/// <summary>Whether the ray is on a placed object or wall: what <see cref="TryDelete"/> would remove.</summary>
+		public bool IsAimingAtObject => Raycast(out RaycastHit hit) && IsEditable(hit);
 
 		public bool TryDelete()
 		{
-			if (!Raycast(out GameObject hitObj))
+			if (!Raycast(out RaycastHit hit))
 				return false;
 
-			MapObject mapObj = hitObj.GetComponentInParent<MapObject>();
+			if (WallPiece.TryGet(hit.collider, out WallPiece piece))
+				return TryDeleteWall(piece, hit.point);
+
+			MapObject mapObj = hit.collider.GetComponentInParent<MapObject>();
 			if (mapObj == null) return false;
 			Vector3 position = mapObj.transform.position;
 			if (SpaceManager.Instance == null || !SpaceManager.Instance.Objects.RequestRemove(mapObj)) return false;
@@ -216,7 +249,7 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 			if (!CheckCanPlace())
 				return false;
 
-			if (!Raycast(out RaycastHit hit) || IsMapObject(hit))
+			if (!Raycast(out RaycastHit hit) || IsEditable(hit))
 				return false;
 
 			if (!SpawnMapObject(currentSpawnObject, hit.point, GetSpawnRotation(hit.point))) return false;
@@ -232,6 +265,15 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 				return false;
 
 			if (!Raycast(out RaycastHit hit)) return false;
+
+			if (WallPiece.TryGet(hit.collider, out WallPiece piece))
+			{
+				if (!piece.IsNode) return false;
+				grabbedWallNode = piece.Node;
+				grabbedWallNodeAt = null;
+				PlaySound(grabSound, hit.point);
+				return true;
+			}
 
 			grabbedObject = hit.collider.GetComponentInParent<MapObject>();
 			if (grabbedObject == null || !grabbedObject.Movable) return false;
@@ -253,6 +295,8 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 
 		public void TryLetGo()
 		{
+			LetGoOfWallNode();
+
 			if (grabbedObject != null)
 			{
 				SpaceManager.Instance?.Objects.CommitMove(grabbedObject);
@@ -272,11 +316,206 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 				(SpaceManager.Instance == null || SpaceManager.Instance.Objects.CanEdit);
 		}
 
+		// ------- walls -------------------------------------------
+
+		private bool CheckCanDrawWalls() =>
+			CurrentMode == Mode.Wall && Walls != null && Walls.CanEdit &&
+			!handSubject.Current.InputBlocked && this == DominantHand;
+
+		private enum WallAim { Nothing, Unplaceable, Ground, Node }
+
+		/// <summary>
+		/// What the ray offers a wall: an existing node (<paramref name="node"/> set), ground to place one on, or a
+		/// surface that takes none, with <paramref name="position"/> on the ground below it.
+		/// </summary>
+		private WallAim AimForWall(out int node, out Vector3 position)
+		{
+			node = 0;
+			position = default;
+			if (Walls == null || !Raycast(out RaycastHit hit)) return WallAim.Nothing;
+
+			if (WallPiece.TryGet(hit.collider, out WallPiece piece))
+			{
+				if (!piece.IsNode || !Walls.TryGetNode(piece.Node, out WallNode pointed)) return Unplaceable(hit, out position);
+				node = pointed.id;
+				position = pointed.position;
+				return WallAim.Node;
+			}
+
+			if (IsEditable(hit) || Vector3.Dot(hit.normal, Vector3.up) < MinGroundUpness) return Unplaceable(hit, out position);
+
+			if (Walls.TryFindNodeNear(hit.point, WallNodeSnapRadius, out WallNode near))
+			{
+				node = near.id;
+				position = near.position;
+				return WallAim.Node;
+			}
+
+			position = hit.point;
+			return WallAim.Ground;
+		}
+
+		private WallAim Unplaceable(RaycastHit hit, out Vector3 position)
+		{
+			const float clearOfSurface = .05f;
+			if (!TryRaycastGround(new Ray(hit.point + hit.normal * clearOfSurface, Vector3.down), out position))
+				position = hit.point;
+			return WallAim.Unplaceable;
+		}
+
+		private void OnWallTap()
+		{
+			if (!CheckCanDrawWalls()) return;
+			if (AimForWall(out int node, out Vector3 position) is WallAim.Nothing or WallAim.Unplaceable) return;
+
+			if (wallTip == 0)
+			{
+				if (node != 0)
+				{
+					wallTip = node;
+					PlaySound(grabSound, position);
+					return;
+				}
+				int started = MapWalls.NewNodeId();
+				if (!Walls.RequestPlaceNode(started, position)) return;
+				wallTip = started;
+				PlaySound(placeSound, position);
+				return;
+			}
+
+			if (node == wallTip)
+			{
+				StopWall();
+				return;
+			}
+
+			if (node != 0)
+			{
+				if (Walls.RequestJoin(wallTip, node)) PlaySound(placeSound, position);
+				StopWall();
+				return;
+			}
+
+			int next = MapWalls.NewNodeId();
+			if (!Walls.RequestPlaceNode(next, position, wallTip)) return;
+			wallTip = next;
+			PlaySound(placeSound, position);
+		}
+
+		// a wall that never got past its first node leaves nothing behind
+		private void StopWall()
+		{
+			int tip = wallTip;
+			wallTip = 0;
+			wallTipMissingSince = -1;
+			if (tip != 0 && Walls != null && Walls.TryGetNode(tip, out _) && !Walls.HasSegments(tip))
+				Walls.RequestRemoveNode(tip);
+		}
+
+		// the map the work was on is gone, and nothing of it is this map's to change
+		private void ForgetWallWork()
+		{
+			wallTip = 0;
+			wallTipMissingSince = -1;
+			grabbedWallNode = 0;
+			grabbedWallNodeAt = null;
+		}
+
+		private bool TryDeleteWall(WallPiece piece, Vector3 at)
+		{
+			if (Walls == null) return false;
+			bool removed = piece.IsNode ? Walls.RequestRemoveNode(piece.Node) : Walls.RequestRemoveSegment(piece.From, piece.To);
+			if (removed) PlaySound(deleteSound, at);
+			return removed;
+		}
+
+		private void LetGoOfWallNode()
+		{
+			if (grabbedWallNode != 0 && grabbedWallNodeAt.HasValue && Walls != null)
+				Walls.RequestMoveNode(grabbedWallNode, grabbedWallNodeAt.Value);
+			grabbedWallNode = 0;
+			grabbedWallNodeAt = null;
+		}
+
+		private void CarryWallNode()
+		{
+			if (Walls == null || !Walls.TryGetNode(grabbedWallNode, out _))
+			{
+				grabbedWallNode = 0;
+				grabbedWallNodeAt = null;
+				return;
+			}
+			if (!TryRaycastGround(new Ray(transform.position, transform.forward), out Vector3 ground)) return;
+			grabbedWallNodeAt = ground;
+			Walls.PreviewMoveNode(grabbedWallNode, ground);
+		}
+
+		// the nearest upward surface along the ray that is neither a wall nor an object
+		private bool TryRaycastGround(Ray ray, out Vector3 point)
+		{
+			point = default;
+			int count = Physics.RaycastNonAlloc(ray, groundHits,
+				Mathf.Infinity, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+			float nearest = float.PositiveInfinity;
+			for (int i = 0; i < count; i++)
+			{
+				RaycastHit hit = groundHits[i];
+				if (hit.distance >= nearest || IsEditable(hit) || Vector3.Dot(hit.normal, Vector3.up) < MinGroundUpness) continue;
+				nearest = hit.distance;
+				point = hit.point;
+			}
+			return nearest < float.PositiveInfinity;
+		}
+
+		private void UpdateWallPreview()
+		{
+			WallsView view = WallsView.Instance;
+			if (view == null) return;
+
+			if (wallTip != 0)
+			{
+				if (Walls != null && Walls.TryGetNode(wallTip, out _)) wallTipMissingSince = -1;
+				else if (wallTipMissingSince < 0) wallTipMissingSince = Time.unscaledTime;
+				else if (Time.unscaledTime - wallTipMissingSince > WallTipGraceSeconds) ForgetWallWork();
+			}
+
+			int node = 0;
+			Vector3 at = default;
+			WallAim aim = CheckCanDrawWalls() && grabbedWallNode == 0 && grabbedObject == null
+				? AimForWall(out node, out at) : WallAim.Nothing;
+			Vector3? from = wallTip != 0 && wallTip != node && Walls != null && Walls.TryGetNode(wallTip, out WallNode tip) ? tip.position : null;
+
+			switch (aim)
+			{
+				case WallAim.Ground: view.ShowPreview(from, at, MapWalls.DefaultHeight); break;
+				case WallAim.Node: view.ShowJoinPreview(from, at, MapWalls.DefaultHeight); break;
+				case WallAim.Unplaceable: view.ShowInvalidPreview(at, MapWalls.DefaultHeight); break;
+				default: view.HidePreview(); break;
+			}
+		}
+
+		// the node a press would act on
+		private int HoveredWallNode()
+		{
+			if (grabbedWallNode != 0) return grabbedWallNode;
+			if (grabbedObject != null || Walls == null || !Walls.CanEdit || handSubject.Current.InputBlocked) return 0;
+			if (CheckCanDrawWalls())
+			{
+				AimForWall(out int node, out _);
+				return node;
+			}
+			return Raycast(out RaycastHit hit) && WallPiece.TryGet(hit.collider, out WallPiece piece) ? piece.Node : 0;
+		}
+
 		// ------- per-frame ---------------------------------------
 
 		private void LateUpdate()
 		{
 			if (triggerIsHeld && HandIsTheScreen) TurnWithFingerSwipe();
+
+			if (grabbedWallNode != 0) CarryWallNode();
+			if (this == DominantHand) UpdateWallPreview();
+			WallsView.Instance?.SetHover(this, HoveredWallNode());
 
 			bool didHit = Raycast(out RaycastHit hit);
 			float lineDist = UpdateObjectTools(didHit, hit, didHit ? hit.distance : 1f);
@@ -314,7 +553,7 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 
 				previewObject.transform.position = hit.point;
 				previewObject.transform.rotation = GetSpawnRotation(hit.point);
-				previewObject.SetActive(didHit && !IsMapObject(hit) && CheckCanPlace());
+				previewObject.SetActive(didHit && !IsEditable(hit) && CheckCanPlace());
 			}
 
 			return lineDist;
@@ -341,7 +580,13 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 		// controller, and from a finger once it lifts without having swiped
 		private void OnObjectTriggerInput(InputAction.CallbackContext context)
 		{
-			if (context.performed && grabbedObject == null)
+			if (CurrentMode == Mode.Wall)
+			{
+				OnWallTriggerInput(context);
+				return;
+			}
+
+			if (context.performed && grabbedObject == null && grabbedWallNode == 0)
 			{
 				triggerIsHeld = true;
 				fingerTravelPixels = 0;
@@ -354,6 +599,22 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 				if (carryingWithTrigger) TryLetGo();
 				else if (HandIsTheScreen && !FingerHasSwiped) TryPlace();
 				carryingWithTrigger = false;
+			}
+		}
+
+		// a controller draws at once; a finger once it lifts without having swiped
+		private void OnWallTriggerInput(InputAction.CallbackContext context)
+		{
+			if (context.performed)
+			{
+				triggerIsHeld = true;
+				fingerTravelPixels = 0;
+				if (!HandIsTheScreen) OnWallTap();
+			}
+			else if (context.canceled && triggerIsHeld)
+			{
+				triggerIsHeld = false;
+				if (HandIsTheScreen && !FingerHasSwiped) OnWallTap();
 			}
 		}
 
@@ -376,7 +637,7 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 
 			if (context.performed)
 				TryGrab();
-			else if (context.canceled && grabbedObject != null)
+			else if (context.canceled && (grabbedObject != null || grabbedWallNode != 0))
 				TryLetGo();
 		}
 
@@ -405,17 +666,9 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 			return Physics.Raycast(ray, out hit);
 		}
 
-		private static bool IsMapObject(RaycastHit hit) =>
-			hit.collider != null && hit.collider.GetComponentInParent<MapObject>() != null;
-
-		private bool Raycast(out GameObject hitObject)
-		{
-			bool didHit = Raycast(out RaycastHit hit);
-
-			hitObject = hit.collider?.gameObject;
-
-			return didHit;
-		}
+		/// <summary>A placed object or a piece of wall: nothing is placed on it.</summary>
+		private static bool IsEditable(RaycastHit hit) =>
+			hit.collider != null && (hit.collider.GetComponentInParent<MapObject>() != null || WallPiece.TryGet(hit.collider, out _));
 
 		private static readonly Type[] blacklistedPreviewComponents =
 		{

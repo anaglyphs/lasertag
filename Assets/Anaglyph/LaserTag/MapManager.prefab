@@ -17,6 +17,7 @@ GameObject:
   - component: {fileID: 4959272462355547871}
   - component: {fileID: 4349437884803312086}
   - component: {fileID: 8335514708412449444}
+  - component: {fileID: 3484815056168425870}
   m_Layer: 0
   m_Name: MapManager
   m_TagString: Untagged
@@ -375,3 +376,23 @@ MonoBehaviour:
   dotSeconds: 4
   fadeInSeconds: 0.15
   fadeOutOnAlignedSeconds: 0.5
+--- !u!114 &3484815056168425870
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5901269829941828840}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 37e4090cf930a446fab1fd19f393992d, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Anaglyph.Lasertag::Anaglyph.LaserTag.Walls.WallsView
+  wallMaterial: {fileID: 2100000, guid: 14703b43d8a164c9ca05485843f1dd63, type: 2}
+  nodeMaterial: {fileID: 2100000, guid: 30ab8c019da394f8583bfcf86b32b381, type: 2}
+  nodeColor: {r: 0.5, g: 0.5, b: 0.5, a: 1}
+  hoveredNodeColor: {r: 1, g: 1, b: 1, a: 1}
+  validPlacementColor: {r: 0, g: 1, b: 0, a: 1}
+  invalidPlacementColor: {r: 1, g: 0, b: 0, a: 1}
+  nodeDiameter: 0.2
+  nodeTouchRadius: 0.15

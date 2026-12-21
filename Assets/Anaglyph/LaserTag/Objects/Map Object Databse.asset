@@ -81,20 +81,6 @@ MonoBehaviour:
       prefab: {fileID: 6797909664841775682, guid: 09550731d948e3b4b867b662e681b59b, type: 3}
       debugOnly: 0
       hiddenFromPalette: 0
-    - displayName: Wall
-      localizedName:
-        m_TableReference:
-          m_TableCollectionName: PaletteMenu
-        m_TableEntryReference:
-          m_KeyId: 120677457929
-          m_Key: 
-        m_FallbackState: 0
-        m_WaitForCompletion: 0
-        m_LocalVariables: []
-      icon: {fileID: 0}
-      prefab: {fileID: 7063072412994454556, guid: 901145a346bfd4e05b05ae98543fd712, type: 3}
-      debugOnly: 1
-      hiddenFromPalette: 1
   references:
     version: 2
     RefIds: []

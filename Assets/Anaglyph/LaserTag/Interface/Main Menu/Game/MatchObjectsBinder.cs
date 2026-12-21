@@ -15,7 +15,7 @@ namespace Anaglyph.LaserTag.Interface
 {
 	/// <summary>
 	/// The map setup page, a checklist that is also the palette: one entry per base and flag, marked placed
-	/// or still needed by the chosen match settings. Pressing an entry arms that object for placing.
+	/// or still needed by the chosen match settings, then one for walls. Pressing an entry arms it.
 	/// </summary>
 	public sealed class MatchObjectsBinder : IDisposable
 	{
@@ -24,6 +24,10 @@ namespace Anaglyph.LaserTag.Interface
 		public const string PlacedUssClassName = "match-object--placed";
 		public const string NeededUssClassName = "match-object--needed";
 		public const string ArmedUssClassName = "match-object--armed";
+		public const string BaseUssClassName = "match-object--base";
+		public const string FlagUssClassName = "match-object--flag";
+		public const string WallsUssClassName = "match-object--walls";
+		public const string WallsEntryName = "match-object-walls";
 		public const string PulseLowUssClassName = "match-object-rows--pulse-low";
 		private const int PulseHalfPeriodMs = 500;
 
@@ -39,6 +43,7 @@ namespace Anaglyph.LaserTag.Interface
 		private readonly VisualElement rows;
 		private readonly List<Entry> entries = new();
 		private readonly IVisualElementScheduledItem pulse;
+		private readonly Button wallsEntry;
 
 		public Button StartButton { get; }
 
@@ -46,7 +51,8 @@ namespace Anaglyph.LaserTag.Interface
 		public MapObject DefaultObject { get; private set; }
 
 		/// <param name="objectPressed">The player pressed a base's or flag's entry.</param>
-		public MatchObjectsBinder(NavPage page, MapObjectDatabase database, Action<MapObject> objectPressed)
+		/// <param name="wallsPressed">The player pressed the walls entry.</param>
+		public MatchObjectsBinder(NavPage page, MapObjectDatabase database, Action<MapObject> objectPressed, Action wallsPressed)
 		{
 			recognizingSpaceLabel = Require<FlashingLabel>(page, "recognizing-space-label");
 			rows = Require<VisualElement>(page, "match-object-rows");
@@ -55,7 +61,12 @@ namespace Anaglyph.LaserTag.Interface
 			rows.Clear();
 			// every needed marker pulses together
 			pulse = rows.schedule.Execute(() => rows.ToggleInClassList(PulseLowUssClassName)).Every(PulseHalfPeriodMs);
-			if (database == null) return;
+			wallsEntry = MakeEntry(WallsEntryName, WallsUssClassName, MenuCopy.Get("GameMenu", "match-objects.walls"), wallsPressed, out _);
+			if (database == null)
+			{
+				rows.Add(wallsEntry);
+				return;
+			}
 			bool defaultIsTheRedBase = false;
 			foreach (MapObjectDatabase.Category category in database.Categories)
 				foreach (MapObjectDatabase.Entry listed in category.Objects)
@@ -65,19 +76,11 @@ namespace Anaglyph.LaserTag.Interface
 					bool isBase = prefab.GetComponent<TeamBase>() != null;
 					if (!isBase && prefab.GetComponent<TeamFlag>() == null) continue;
 
-					Button button = new() { name = "match-object-" + prefab.PrefabId };
-					button.clickable = new PressClickable(() => objectPressed(prefab));
-					button.AddToClassList(EntryUssClassName);
-					VisualElement icon = new() { pickingMode = PickingMode.Ignore };
-					icon.AddToClassList(EntryUssClassName + "__icon");
+					Button button = MakeEntry("match-object-" + prefab.PrefabId, isBase ? BaseUssClassName : FlagUssClassName,
+						listed.DisplayName, () => objectPressed(prefab), out VisualElement icon);
 					if (listed.Icon != null) icon.style.backgroundImage = new StyleBackground(listed.Icon);
 					TeamOwner owner = prefab.GetComponentInChildren<TeamOwner>(true);
 					if (owner != null && owner.Team != 0) icon.style.unityBackgroundImageTintColor = Teams.Colors[owner.Team];
-					button.Add(icon);
-					button.tooltip = listed.DisplayName;
-					VisualElement state = new() { pickingMode = PickingMode.Ignore };
-					state.AddToClassList(EntryUssClassName + "__state");
-					icon.Add(state);
 					rows.Add(button);
 					entries.Add(new Entry(prefab, button, isBase));
 					bool isRedBase = isBase && owner != null && owner.Team == Teams.Red;
@@ -87,6 +90,23 @@ namespace Anaglyph.LaserTag.Interface
 						defaultIsTheRedBase = isRedBase;
 					}
 				}
+			rows.Add(wallsEntry);
+		}
+
+		// the icon comes from the database for objects, and from the style sheet for walls
+		private static Button MakeEntry(string name, string kindClassName, string tooltip, Action pressed, out VisualElement icon)
+		{
+			Button button = new() { name = name, tooltip = tooltip };
+			button.clickable = new PressClickable(pressed);
+			button.AddToClassList(EntryUssClassName);
+			button.AddToClassList(kindClassName);
+			icon = new VisualElement { pickingMode = PickingMode.Ignore };
+			icon.AddToClassList(EntryUssClassName + "__icon");
+			button.Add(icon);
+			VisualElement state = new() { pickingMode = PickingMode.Ignore };
+			state.AddToClassList(EntryUssClassName + "__state");
+			icon.Add(state);
+			return button;
 		}
 
 		public void Dispose() => pulse.Pause();
@@ -102,6 +122,7 @@ namespace Anaglyph.LaserTag.Interface
 
 			MissingMatchObjects missing = MapRequirements.MissingFor(settings);
 			bool editing = MapEditor.MapEditor.IsActive && MapEditorTool.CurrentMode == MapEditorTool.Mode.Place;
+			wallsEntry.EnableInClassList(ArmedUssClassName, MapEditor.MapEditor.IsActive && MapEditorTool.CurrentMode == MapEditorTool.Mode.Wall);
 			foreach (Entry entry in entries)
 			{
 				bool placed = IsPlaced(entry.prefab);

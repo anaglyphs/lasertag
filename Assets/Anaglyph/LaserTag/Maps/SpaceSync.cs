@@ -37,6 +37,8 @@ namespace Anaglyph.LaserTag.Maps
 
 		private readonly SpaceManager manager;
 		private readonly SyncList<ObjectRecord> objects = new("space.objects");
+		private readonly SyncList<WallNode> wallNodes = new("space.wall.nodes");
+		private readonly SyncList<WallSegment> wallSegments = new("space.wall.segments");
 		private readonly SyncVariable<SpaceHeader> header = new("space.header");
 		private string published;
 
@@ -48,8 +50,12 @@ namespace Anaglyph.LaserTag.Maps
 		{
 			// only the host writes
 			objects.AcceptedRequests = SyncEndpoint.RequestSource.Nobody;
+			wallNodes.AcceptedRequests = SyncEndpoint.RequestSource.Nobody;
+			wallSegments.AcceptedRequests = SyncEndpoint.RequestSource.Nobody;
 			header.AcceptedRequests = SyncEndpoint.RequestSource.Nobody;
 			objects.Register();
+			wallNodes.Register();
+			wallSegments.Register();
 			header.Register();
 			header.Changed += OnHeaderChanged;
 			header.Synced += OnHeaderSynced;
@@ -62,6 +68,8 @@ namespace Anaglyph.LaserTag.Maps
 			header.Synced -= OnHeaderSynced;
 			header.Changed -= OnHeaderChanged;
 			header.Unregister();
+			wallSegments.Unregister();
+			wallNodes.Unregister();
 			objects.Unregister();
 		}
 
@@ -77,6 +85,8 @@ namespace Anaglyph.LaserTag.Maps
 			if (wire == published) return;
 			published = wire;
 			objects.Clear();
+			wallNodes.Clear();
+			wallSegments.Clear();
 			if (space == null)
 			{
 				header.Value = default;
@@ -89,6 +99,11 @@ namespace Anaglyph.LaserTag.Maps
 					entry.prefabId.CopyFromTruncated(record.prefabId ?? "");
 					objects.Add(entry);
 				}
+			if (map != null)
+			{
+				foreach (WallNode node in map.wallNodes) wallNodes.Add(node);
+				foreach (WallSegment segment in map.wallSegments) wallSegments.Add(segment);
+			}
 			SpaceHeader value = new()
 			{
 				spaceId = space.Id, frameId = space.FrameId,
@@ -122,6 +137,8 @@ namespace Anaglyph.LaserTag.Maps
 			{
 				Map map = new() { id = value.mapId.ToString("N"), name = value.mapName.ToString(), lastUsed = DateTime.UtcNow.Ticks };
 				foreach (ObjectRecord record in objects) map.objects.Add(new MapObjectRecord { prefabId = record.prefabId.ToString(), pose = record.pose });
+				map.wallNodes.AddRange(wallNodes);
+				map.wallSegments.AddRange(wallSegments);
 				space.maps.Add(map);
 			}
 			space.Sanitize();

@@ -33,7 +33,10 @@ namespace Anaglyph.LaserTag.Player
 		/// <summary>Whether the participating player has a valid spatial presence in the match.</summary>
 		public bool IsInPlay => hasSpatialPresence && !IsTeamlessDuringMatch;
 
-		public bool CanFire => IsInPlay && IsAlive && MatchReferee.WeaponsAreLive;
+		public bool CanFire => IsInPlay && IsAlive && !IsHeadInWall && MatchReferee.WeaponsAreLive;
+
+		/// <summary>The player's head is in a virtual wall: they can neither see nor fire.</summary>
+		public bool IsHeadInWall { get; set; }
 
 		/// <summary>A player who has not joined a team sits out until they do.</summary>
 		public bool IsTeamlessDuringMatch =>

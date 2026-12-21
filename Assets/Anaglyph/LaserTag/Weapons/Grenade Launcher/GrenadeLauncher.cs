@@ -33,6 +33,7 @@ namespace Anaglyph.LaserTag.Weapons.Grenades
 		[SerializeField, Range(0, 1)] private float rearmThreshold = 0.2f;
 		private InputControl heldTrigger;
 		private bool fireRequested;
+		private MuzzleWallCheck muzzleCheck;
 
 		private int rounds;
 		public int Rounds
@@ -50,6 +51,7 @@ namespace Anaglyph.LaserTag.Weapons.Grenades
 		private void Awake()
 		{
 			TryGetComponent(out hand);
+			muzzleCheck = new MuzzleWallCheck(muzzle);
 			Rounds = roundsPerLife;
 			MainPlayer.Respawned += Refill;
 			MainPlayer.FriendlyBaseChanged += OnFriendlyBaseChanged;
@@ -91,6 +93,7 @@ namespace Anaglyph.LaserTag.Weapons.Grenades
 
 		private void Update()
 		{
+			muzzleCheck.Track();
 			if (heldTrigger != null && heldTrigger.EvaluateMagnitude() < rearmThreshold)
 				heldTrigger = null;
 
@@ -105,7 +108,7 @@ namespace Anaglyph.LaserTag.Weapons.Grenades
 		public void Fire()
 		{
 			bool infiniteGrenades = infiniteGrenadesSetting.Value;
-			if ((Rounds <= 0 && !infiniteGrenades) || !MainPlayer.Instance.CanFire)
+			if ((Rounds <= 0 && !infiniteGrenades) || !MainPlayer.Instance.CanFire || muzzleCheck.IsBlocked)
 				return;
 
 			NetworkObject n = NetworkObjectPool.Instance.GetNetworkObject(

@@ -150,6 +150,10 @@ MonoBehaviour:
     m_Localized: Set up map
     m_Metadata:
       m_Items: []
+  - m_Id: 35379364345405440
+    m_Localized: Walls
+    m_Metadata:
+      m_Items: []
   references:
     version: 2
     RefIds: []

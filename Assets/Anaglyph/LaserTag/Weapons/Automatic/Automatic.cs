@@ -26,6 +26,7 @@ namespace Anaglyph.LaserTag.Weapons.Automatic
 		private float nextShotTime;
 
 		private BulletPool bulletPool;
+		private MuzzleWallCheck muzzleCheck;
 
 		private void Start()
 		{
@@ -35,6 +36,7 @@ namespace Anaglyph.LaserTag.Weapons.Automatic
 		private void Awake()
 		{
 			TryGetComponent(out hand);
+			muzzleCheck = new MuzzleWallCheck(muzzle);
 		}
 
 		private void OnEnable()
@@ -59,6 +61,7 @@ namespace Anaglyph.LaserTag.Weapons.Automatic
 		// shots leave here, once the muzzle holds this frame's hand pose
 		private void Update()
 		{
+			muzzleCheck.Track();
 			if (!triggerDown && !pressedSinceLastShot)
 			{
 				visual.SetFiring(false);
@@ -80,7 +83,7 @@ namespace Anaglyph.LaserTag.Weapons.Automatic
 
 		private bool TryFire()
 		{
-			if (!MainPlayer.Instance.CanFire)
+			if (!MainPlayer.Instance.CanFire || muzzleCheck.IsBlocked)
 				return false;
 
 			bulletPool.Fire(boltPrefab, new Ray(muzzle.position, muzzle.forward));
