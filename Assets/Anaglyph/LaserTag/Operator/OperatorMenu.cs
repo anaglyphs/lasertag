@@ -7,6 +7,7 @@ using Anaglyph.LaserTag.Operator.Freecam;
 using Anaglyph.LaserTag.Player;
 using Anaglyph.Menu;
 using Anaglyph.Netcode;
+using Anaglyph.Updates;
 using Anaglyph.XR.DepthKit.EnvScanning;
 using Anaglyph.XR.SharedSpaces;
 using UnityEngine;
@@ -79,6 +80,7 @@ namespace Anaglyph.LaserTag.Operator
 		private MatchSettingsBinder matchSettings;
 		private MatchStartWarningsBinder matchStartWarnings;
 		private OperatorUpdatePrompt updatePrompt;
+		private QuestInstaller questInstaller;
 
 
 		private VisualElement viewport;
@@ -119,7 +121,8 @@ namespace Anaglyph.LaserTag.Operator
 			hostButton = Require<Button>(networkNav, "host-button");
 			disconnectButton = Require<Button>(networkNav, "disconnect-button");
 			showQrButton = Require<Button>(networkNav, "show-qr-button");
-			updatePrompt = new OperatorUpdatePrompt(root);
+			if (didStart)
+				BindInstallers(root);
 
 			qrPopupBackdrop = Require<VisualElement>(root, "qr-popup-backdrop");
 			qrPopupImage = Require<Image>(qrPopupBackdrop, "qr-popup-image");
@@ -205,6 +208,8 @@ namespace Anaglyph.LaserTag.Operator
 			}
 			updatePrompt?.Dispose();
 			updatePrompt = null;
+			questInstaller?.Dispose();
+			questInstaller = null;
 			mapManager?.Unbind();
 			matchSettings?.Dispose();
 			matchSettings = null;
@@ -308,7 +313,16 @@ namespace Anaglyph.LaserTag.Operator
 
 		private void Start()
 		{
+			BindInstallers(GetComponent<UIDocument>().rootVisualElement);
 			StartSession().RunUntilCancelled();
+		}
+
+		private void BindInstallers(VisualElement root)
+		{
+			string platformName = Application.platform == RuntimePlatform.LinuxPlayer ? "Linux" : "Windows";
+			GitHubReleaseUpdater releases = new("anaglyphs/lasertag", "release/", $"Lasertag-Operator-{platformName}-");
+			updatePrompt = new OperatorUpdatePrompt(root, releases);
+			questInstaller = new QuestInstaller(Require<NavPage>(root, "quest-install-page"), releases);
 		}
 
 		private async Awaitable StartSession()

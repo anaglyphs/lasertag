@@ -17,29 +17,36 @@
                             </Bindings>
                         </Anaglyph.Menu.NavHeader>
                         <ui:VisualElement class="panel-content">
-                            <ui:Label name="session-state"/>
-                            <ui:Label name="session-address" class="body-copy"/>
-                            <ui:Label name="local-address" class="body-copy"/>
-                            <ui:Button name="host-button">
-                                <Bindings>
-                                    <UnityEngine.Localization.LocalizedString property="text" table="OperatorMenu" entry="host-button.text"/>
-                                </Bindings>
-                            </ui:Button>
-                            <ui:Button name="disconnect-button" class="destructive">
-                                <Bindings>
-                                    <UnityEngine.Localization.LocalizedString property="text" table="OperatorMenu" entry="disconnect-button.text"/>
-                                </Bindings>
-                            </ui:Button>
-                            <ui:Button name="show-qr-button">
-                                <Bindings>
-                                    <UnityEngine.Localization.LocalizedString property="text" table="OperatorMenu" entry="show-qr-button.text"/>
-                                </Bindings>
-                            </ui:Button>
-                            <Anaglyph.Menu.NavButton name="host-settings-button" target="host-settings-page">
-                                <Bindings>
-                                    <UnityEngine.Localization.LocalizedString property="text" table="OperatorMenu" entry="host-settings-button.text"/>
-                                </Bindings>
-                            </Anaglyph.Menu.NavButton>
+                            <ui:ScrollView mode="Vertical" horizontal-scroller-visibility="Hidden">
+                                <ui:Label name="session-state"/>
+                                <ui:Label name="session-address" class="body-copy"/>
+                                <ui:Label name="local-address" class="body-copy"/>
+                                <ui:Button name="host-button">
+                                    <Bindings>
+                                        <UnityEngine.Localization.LocalizedString property="text" table="OperatorMenu" entry="host-button.text"/>
+                                    </Bindings>
+                                </ui:Button>
+                                <ui:Button name="disconnect-button" class="destructive">
+                                    <Bindings>
+                                        <UnityEngine.Localization.LocalizedString property="text" table="OperatorMenu" entry="disconnect-button.text"/>
+                                    </Bindings>
+                                </ui:Button>
+                                <ui:Button name="show-qr-button">
+                                    <Bindings>
+                                        <UnityEngine.Localization.LocalizedString property="text" table="OperatorMenu" entry="show-qr-button.text"/>
+                                    </Bindings>
+                                </ui:Button>
+                                <Anaglyph.Menu.NavButton name="host-settings-button" target="host-settings-page">
+                                    <Bindings>
+                                        <UnityEngine.Localization.LocalizedString property="text" table="OperatorMenu" entry="host-settings-button.text"/>
+                                    </Bindings>
+                                </Anaglyph.Menu.NavButton>
+                                <Anaglyph.Menu.NavButton name="quest-install-button" target="quest-install-page">
+                                    <Bindings>
+                                        <UnityEngine.Localization.LocalizedString property="text" table="OperatorMenu" entry="quest.install-page"/>
+                                    </Bindings>
+                                </Anaglyph.Menu.NavButton>
+                            </ui:ScrollView>
                         </ui:VisualElement>
                     </Anaglyph.Menu.NavPage>
                     <Anaglyph.Menu.NavPage name="host-settings-page">
@@ -76,6 +83,47 @@
                                     </Bindings>
                                 </ui:Button>
                             </ui:ScrollView>
+                        </ui:VisualElement>
+                    </Anaglyph.Menu.NavPage>
+                    <Anaglyph.Menu.NavPage name="quest-install-page">
+                        <Anaglyph.Menu.NavHeader>
+                            <Bindings>
+                                <UnityEngine.Localization.LocalizedString property="Title" table="OperatorMenu" entry="quest.install-page"/>
+                            </Bindings>
+                        </Anaglyph.Menu.NavHeader>
+                        <ui:VisualElement class="panel-content">
+                            <ui:Button name="quest-refresh">
+                                <Bindings>
+                                    <UnityEngine.Localization.LocalizedString property="text" table="OperatorMenu" entry="quest.refresh"/>
+                                </Bindings>
+                            </ui:Button>
+                            <ui:ScrollView mode="Vertical" horizontal-scroller-visibility="Hidden">
+                                <ui:Label name="quest-status" enable-rich-text="false" class="body-copy"/>
+                                <ui:VisualElement name="quest-setup" style="display: none;">
+                                    <ui:Label class="bold">
+                                        <Bindings>
+                                            <UnityEngine.Localization.LocalizedString property="text" table="OperatorMenu" entry="quest.setup-title"/>
+                                        </Bindings>
+                                    </ui:Label>
+                                    <ui:Label class="body-copy">
+                                        <Bindings>
+                                            <UnityEngine.Localization.LocalizedString property="text" table="OperatorMenu" entry="quest.no-adb"/>
+                                        </Bindings>
+                                    </ui:Label>
+                                    <ui:Button name="quest-license">
+                                        <Bindings>
+                                            <UnityEngine.Localization.LocalizedString property="text" table="OperatorMenu" entry="quest.license"/>
+                                        </Bindings>
+                                    </ui:Button>
+                                    <ui:Button name="quest-tools">
+                                        <Bindings>
+                                            <UnityEngine.Localization.LocalizedString property="text" table="OperatorMenu" entry="quest.tools"/>
+                                        </Bindings>
+                                    </ui:Button>
+                                </ui:VisualElement>
+                                <ui:VisualElement name="quest-devices"/>
+                            </ui:ScrollView>
+                            <ui:Button name="quest-install"/>
                         </ui:VisualElement>
                     </Anaglyph.Menu.NavPage>
                 </Anaglyph.Menu.NavView>

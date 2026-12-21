@@ -15,9 +15,6 @@ namespace Anaglyph.LaserTag.Operator
 	/// </summary>
 	public class OperatorUpdatePrompt : IDisposable
 	{
-		private const string releaseRepository = "anaglyphs/lasertag";
-		private const string releaseTagPrefix = "release/";
-
 		private readonly VisualElement backdrop;
 		private readonly Label status;
 		private readonly Button updateButton;
@@ -28,7 +25,7 @@ namespace Anaglyph.LaserTag.Operator
 		private Func<string> describeState = () => "";
 		private string buttonCopyKey = "update.button";
 
-		public OperatorUpdatePrompt(VisualElement container)
+		public OperatorUpdatePrompt(VisualElement container, GitHubReleaseUpdater updater)
 		{
 			backdrop = Require<VisualElement>(container, "update-popup-backdrop");
 			status = Require<Label>(backdrop, "update-status");
@@ -38,8 +35,7 @@ namespace Anaglyph.LaserTag.Operator
 			backdrop.style.display = DisplayStyle.None;
 			MenuCopy.Changed += RefreshCopy;
 
-			string platformName = Application.platform == RuntimePlatform.LinuxPlayer ? "Linux" : "Windows";
-			updater = new GitHubReleaseUpdater(releaseRepository, releaseTagPrefix, $"Lasertag-Operator-{platformName}-");
+			this.updater = updater;
 			CheckAsync().RunUntilCancelled();
 		}
 

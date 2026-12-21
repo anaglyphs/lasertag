@@ -87,6 +87,20 @@
     padding-top: 0;
 }
 
+#quest-devices .unity-toggle__text {
+    white-space: normal;
+    font-size: var(--font-size-small);
+}
+
+#quest-devices .unity-toggle {
+    min-height: var(--control-min-height);
+}
+
+#quest-devices .body-copy {
+    margin-top: 0;
+    font-size: var(--font-size-small);
+}
+
 #viewport {
     min-height: 160px;
     min-width: 200px;

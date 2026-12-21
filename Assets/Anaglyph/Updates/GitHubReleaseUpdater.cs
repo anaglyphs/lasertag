@@ -69,7 +69,7 @@ namespace Anaglyph.Updates
 			using UnityWebRequest request = UnityWebRequest.Get($"https://api.github.com/repos/{repository}/releases?per_page=50");
 			request.SetRequestHeader("Accept", "application/vnd.github+json");
 			request.SetRequestHeader("User-Agent", "Anaglyph-Updater");
-			await SendAsync(request, cancellationToken);
+			await ReleaseDownload.SendAsync(request, cancellationToken);
 
 			ReleaseList list = JsonUtility.FromJson<ReleaseList>($"{{\"items\":{request.downloadHandler.text}}}");
 			Release? newest = null;
@@ -89,7 +89,52 @@ namespace Anaglyph.Updates
 			return newest;
 		}
 
-		/// <summary>Downloads and unpacks the release, starts the swap script, and quits.</summary>
+		public async Awaitable<string> GetCachedAssetAsync(int buildNumber, string path, Action<float> downloadProgress,
+			CancellationToken cancellationToken)
+		{
+			string checksumPath = path + ".sha256";
+			if (File.Exists(path) && File.Exists(checksumPath) &&
+			    await ReleaseDownload.MatchesDigestAsync(path, File.ReadAllText(checksumPath), cancellationToken))
+				return path;
+
+			string tag = tagPrefix + buildNumber;
+			string name = Path.GetFileName(path);
+			using UnityWebRequest request = UnityWebRequest.Get(
+				$"https://api.github.com/repos/{repository}/releases/tags/{Uri.EscapeDataString(tag)}");
+			request.timeout = 30;
+			request.SetRequestHeader("User-Agent", "Anaglyph-Updater");
+			try
+			{
+				await ReleaseDownload.SendAsync(request, cancellationToken);
+			}
+			catch (IOException) when (request.responseCode == 404)
+			{
+				throw new FileNotFoundException($"No GitHub release for build {buildNumber}.");
+			}
+			ReleaseJson release = JsonUtility.FromJson<ReleaseJson>(request.downloadHandler.text);
+			AssetJson asset = Array.Find(release.assets, item => item.name == name);
+			if (release.draft || release.tag_name != tag || asset == null)
+				throw new FileNotFoundException($"No {name} on {tag}.");
+			if (asset.digest == null || !asset.digest.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase))
+				throw new InvalidDataException($"Missing SHA-256 checksum for {name}.");
+
+			Directory.CreateDirectory(Path.GetDirectoryName(path));
+			string partial = path + ".part";
+			try
+			{
+				await ReleaseDownload.DownloadVerifiedAsync(asset.browser_download_url, partial, asset.digest,
+					downloadProgress, cancellationToken);
+				File.Delete(path);
+				File.Move(partial, path);
+				File.WriteAllText(checksumPath, asset.digest);
+				return path;
+			}
+			finally
+			{
+				File.Delete(partial);
+			}
+		}
+
 		public async Awaitable InstallAndRestartAsync(Release release, Action<float> downloadProgress,
 			CancellationToken cancellationToken)
 		{
@@ -103,18 +148,7 @@ namespace Anaglyph.Updates
 				Directory.Delete(updateFolder, true);
 			Directory.CreateDirectory(stagingFolder);
 
-			using (UnityWebRequest request = new(release.zipUrl, UnityWebRequest.kHttpVerbGET))
-			{
-				request.downloadHandler = new DownloadHandlerFile(zipPath) { removeFileOnAbort = true };
-				request.SetRequestHeader("User-Agent", "Anaglyph-Updater");
-				Awaitable sending = SendAsync(request, cancellationToken);
-				while (!request.isDone)
-				{
-					downloadProgress?.Invoke(request.downloadProgress);
-					await Awaitable.NextFrameAsync(cancellationToken);
-				}
-				await sending;
-			}
+			await ReleaseDownload.DownloadAsync(release.zipUrl, zipPath, downloadProgress, cancellationToken);
 
 			await Awaitable.BackgroundThreadAsync();
 			ExtractInto(zipPath, stagingFolder);
@@ -128,15 +162,6 @@ namespace Anaglyph.Updates
 
 			StartSwapScript(updateFolder, stagingFolder, InstallFolder, executable);
 			Application.Quit();
-		}
-
-		private static async Awaitable SendAsync(UnityWebRequest request, CancellationToken cancellationToken)
-		{
-			using CancellationTokenRegistration abortOnCancel = cancellationToken.Register(request.Abort);
-			await request.SendWebRequest();
-			cancellationToken.ThrowIfCancellationRequested();
-			if (request.result != UnityWebRequest.Result.Success)
-				throw new IOException($"{request.url}: {request.error}");
 		}
 
 		private static void ExtractInto(string zipPath, string folder)
@@ -219,6 +244,7 @@ cd {ShellQuote(installFolder)} && nohup {ShellQuote(executable)} >/dev/null 2>&1
 		{
 			public string name;
 			public string browser_download_url;
+			public string digest;
 		}
 	}
 }

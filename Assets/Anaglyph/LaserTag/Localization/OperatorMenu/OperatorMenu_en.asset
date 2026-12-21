@@ -338,6 +338,78 @@ MonoBehaviour:
     m_Localized: Mobile
     m_Metadata:
       m_Items: []
+  - m_Id: 30601998510350336
+    m_Localized: 'Install on Quest'
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30601998510350337
+    m_Localized: 'Refresh headsets'
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30601998510350338
+    m_Localized: 'Install build {0}'
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30601998510350339
+    m_Localized: 'This operator has no build number.'
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30601998510350340
+    m_Localized: 'The operator will download ADB from Google. By clicking Install ADB, you accept the Android SDK license.'
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30601998510350341
+    m_Localized: 'Looking for Quest headsets…'
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30601998510350342
+    m_Localized: 'No Quest headsets found. Enable Developer Mode, connect over USB and allow USB debugging in the headset.'
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30601998510350343
+    m_Localized: 'Installing closes Lasertag on the selected headsets.'
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30601998510350344
+    m_Localized: 'Checking APK…'
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30601998510350345
+    m_Localized: 'Installing…'
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30601998510350346
+    m_Localized: 'Installed build {0}'
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30601998510350347
+    m_Localized: 'Install failed: {0}'
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30601998510350348
+    m_Localized: 'Could not prepare the install. {0}'
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30601998510350349
+    m_Localized: 'Some devices are offline or unauthorized. Check USB debugging in the headset, then refresh.'
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30601998510350350
+    m_Localized: 'Install ADB'
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30601998510350351
+    m_Localized: 'ADB required'
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30601998510350352
+    m_Localized: 'View Android SDK license'
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30601998510350353
+    m_Localized: 'Downloading ADB… {0}%'
+    m_Metadata:
+      m_Items: []
   references:
     version: 2
     RefIds:

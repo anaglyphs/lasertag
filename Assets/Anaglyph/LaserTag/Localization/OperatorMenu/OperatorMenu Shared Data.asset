@@ -382,6 +382,78 @@ MonoBehaviour:
     m_Key: form-factor.mobile
     m_Metadata:
       m_Items: []
+  - m_Id: 30601998510350336
+    m_Key: quest.install-page
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30601998510350337
+    m_Key: quest.refresh
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30601998510350338
+    m_Key: quest.install
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30601998510350339
+    m_Key: quest.no-build
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30601998510350340
+    m_Key: quest.no-adb
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30601998510350341
+    m_Key: quest.scanning
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30601998510350342
+    m_Key: quest.no-devices
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30601998510350343
+    m_Key: quest.notice
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30601998510350344
+    m_Key: quest.checking
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30601998510350345
+    m_Key: quest.installing
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30601998510350346
+    m_Key: quest.installed
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30601998510350347
+    m_Key: quest.failed
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30601998510350348
+    m_Key: quest.error
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30601998510350349
+    m_Key: quest.unavailable
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30601998510350350
+    m_Key: quest.tools
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30601998510350351
+    m_Key: quest.setup-title
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30601998510350352
+    m_Key: quest.license
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30601998510350353
+    m_Key: quest.downloading-adb
+    m_Metadata:
+      m_Items: []
   m_Metadata:
     m_Items: []
   m_KeyGenerator:
