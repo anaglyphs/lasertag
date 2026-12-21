@@ -5,7 +5,14 @@
     font-size: 20px;
 }
 
-/* A fixed-size box in the headset; on a screen it takes the room there is */
+.main-menu,
+.menu-view {
+    flex-grow: 1;
+    flex-basis: 0;
+    min-height: 0;
+}
+
+.main-menu .game-menu,
 .touch-screen .game-menu {
     width: auto;
     height: auto;
@@ -15,27 +22,93 @@
 
 .game-menu-tabs {
     flex-direction: row;
-    height: 46px;
-    flex-shrink: 0;
+    flex-grow: 1;
 }
 
-.game-menu-tab {
-    --text-color: var(--secondary);
+.unity-button.game-menu-tab {
     flex-grow: 1;
     flex-basis: 0;
-    margin: 0 2px;
+    margin: 0;
     border-width: 0;
-    border-color: var(--primary);
-    border-radius: 0;
     background-color: var(--primary);
+    --text-color: var(--secondary);
     color: var(--secondary);
+    font-size: 20px;
+    -unity-font-definition: var(--font-bold);
     -unity-text-align: middle-center;
 }
 
-.game-menu-tab-selected,
-.game-menu-tab:hover:enabled {
-    background-color: var(--highlight);
-    border-color: var(--highlight);
+#menu-tabs > .game-menu-tab {
+    padding-top: 8px;
+    height: 100%;
+}
+
+#menu-tabs > #session-tab {
+    margin-right: 6px;
+}
+
+#menu-tabs > #settings-tab {
+    margin-left: 6px;
+}
+
+.unity-button.game-menu-tab:hover:enabled {
+    background-color: var(--primary);
+    color: var(--secondary);
+}
+
+.unity-button.game-menu-tab.game-menu-tab-selected,
+.unity-button.game-menu-tab.game-menu-tab-selected:hover:enabled {
+    background-color: white;
+    color: var(--secondary);
+}
+
+/* The session page frames both its header and content in the active page's color. */
+.main-menu .menu-root.multiplayer-panel,
+.main-menu .game-menu-panel {
+    border-width: 0;
+}
+
+#session-nav > .nav-page {
+    border-width: var(--panel-border-width);
+    border-color: var(--primary);
+}
+
+.main-menu #home-page > TemplateContainer > .nav-header,
+.main-menu .match-root > TemplateContainer > .nav-header,
+#match-header > .nav-header__title {
+    display: none;
+}
+
+#match-session-page {
+    background-color: var(--secondary);
+}
+
+#match-header > .nav-header__back-button {
+    width: auto;
+    padding-left: 28px;
+    padding-right: 10px;
+    background-position-x: left 8px;
+    background-color: var(--secondary);
+    -unity-background-image-tint-color: var(--connection-primary);
+    color: var(--connection-primary);
+}
+
+#match-header > .nav-header__back-button:hover {
+    background-color: var(--connection-primary);
+    -unity-background-image-tint-color: var(--secondary);
+    color: var(--secondary);
+}
+
+.session-details {
+    flex-grow: 1;
+    align-items: flex-end;
+}
+
+.session-details > .unity-label {
+    margin: 0;
+    font-size: 16px;
+    --text-color: var(--secondary);
+    color: var(--secondary);
 }
 
 .game-menu-hidden {

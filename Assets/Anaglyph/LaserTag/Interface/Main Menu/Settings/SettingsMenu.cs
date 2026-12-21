@@ -42,10 +42,12 @@ namespace Anaglyph.LaserTag.Interface
 		private Button dominantHandLeftButton, dominantHandRightButton;
 		private bool showDebugMesh;
 		private UIToolkitPanelXRSetup panel;
+		private MainMenuController menu;
 
 		private void Awake()
 		{
 			panel = GetComponent<UIToolkitPanelXRSetup>();
+			menu = GetComponentInParent<MainMenuController>();
 		}
 
 		private void InitializeUI()
@@ -57,6 +59,7 @@ namespace Anaglyph.LaserTag.Interface
 					"SettingsMenu requires an enabled UIDocument with a visual tree.");
 
 			// must happen before anything subscribes to Button.clicked
+			root = Require<VisualElement>(root, "settings-view");
 			root.MakeButtonsActOnPress();
 
 			navView = NavView.RequireIn(root);
@@ -142,6 +145,7 @@ namespace Anaglyph.LaserTag.Interface
 			AlignmentSightingTool.Changed += OnSightingChanged;
 			healthPassthroughTintSetting.Changed += OnHealthPassthroughTintChanged;
 			lightEffectsSetting.Changed += OnLightEffectsChanged;
+			menu.TabChanged += UpdateConsoleVisible;
 			panel.VisibleChanged += OnPanelVisibleChanged;
 			HeadsetConfiguration.Changed += RefreshHeadsetConfiguration;
 			Dominance.Changed += OnDominanceChanged;
@@ -163,6 +167,7 @@ namespace Anaglyph.LaserTag.Interface
 			AlignmentSightingTool.Changed -= OnSightingChanged;
 			healthPassthroughTintSetting.Changed -= OnHealthPassthroughTintChanged;
 			lightEffectsSetting.Changed -= OnLightEffectsChanged;
+			menu.TabChanged -= UpdateConsoleVisible;
 			if (panel != null) panel.VisibleChanged -= OnPanelVisibleChanged;
 			HeadsetConfiguration.Changed -= RefreshHeadsetConfiguration;
 			Dominance.Changed -= OnDominanceChanged;
@@ -192,7 +197,7 @@ namespace Anaglyph.LaserTag.Interface
 		// redrawing the log is expensive, so the console only listens while it is on screen
 		private void UpdateConsoleVisible()
 		{
-			consoleView?.SetVisible(panel.IsVisible && navView?.CurrentPage == consolePage);
+			consoleView?.SetVisible(panel.IsVisible && menu.SettingsSelected && navView?.CurrentPage == consolePage);
 		}
 
 		private void OnDebugModeChanged(bool enabled)

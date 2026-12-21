@@ -1,16 +1,24 @@
 # Main menu structure
 
-`Menu.prefab` composes the headset's Gate, Connection, Game, and Settings panels. Each
-panel has a `UIDocument`, `UIToolkitPanelXRSetup`, and a menu controller. Its root UXML
-declares navigation pages and instantiates smaller page documents.
+The central document in `Menu.prefab` is 400 × 400. Its first tab uses one
+`NavView` for Connect, manual joins, hosting, progress and Match. Match keeps
+Connect as its back destination. The header button, controller Back and a
+committed back swipe all disconnect from the match root. Settings and closing
+the menu keep the session. After leaving a host, Search again or closing the
+menu resumes discovery.
+
+Both tabs share one XR layer 1 cm behind the panel. The top 8 pixels overlap
+the panel, leaving a 48-pixel target. Walking behind the menu hides the tabs
+and reveals Secrets on the back of Connect, Match and Settings. The gate,
+hand palette and touchscreens hide both the XR tabs and Secrets.
 
 ## Ownership
 
 | Owner | Responsibility |
 | --- | --- |
-| `MainMenuController` | Menu input, headset-relative positioning, opening/closing animation, and the layout of the connection, game, settings, gate, status and secrets panels: the game panel shows only in a session, the secrets panel behind it. |
+| `MainMenuController` | Menu input, tab selection, centered placement, opening and closing, and the flight to the hand. |
 | `GateMenu` | Permission/password access, limited-support acknowledgement, and the single decision about panel visibility. |
-| `SessionConnectionController` | Discovery activity and automatic pinned-host connection/retry policy. |
+| `SessionDiscoveryController` | Discovery activity and automatic pinned-host connection/retry policy. |
 | `ConnectionMenu` | Connection forms, discovery/session/alignment progress, and connectivity warnings. |
 | `ConnectionConnectivityMonitor` | Connectivity polling, Bluetooth state, and Android settings launch. It reports state; the menu chooses presentation. |
 | `GameMenu` | Match/editing navigation, user actions, and composition of shared game binders. |
@@ -50,7 +58,7 @@ Shared sections retain their localization keys when filenames or locations chang
 
 ## Binding and visibility lifetimes
 
-Closing a panel hides it through `UIToolkitPanelXRSetup`; it does not disable the
+Switching tabs hides inactive trees with `display: none`. Closing a panel hides it through `UIToolkitPanelXRSetup`; it does not disable the
 document or controller. Logical visibility and input can end before a closing
 animation finishes rendering. Gate remains the single owner of those decisions.
 

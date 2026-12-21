@@ -22,6 +22,8 @@ namespace Anaglyph.LaserTag.Interface
 		private MenuAlerts alerts;
 		private MainMenuController menu;
 		private NavView navView;
+		private NavPage sessionPage;
+		private NavHeader sessionHeader;
 		private NavView mapsNavigation;
 		private NavView matchNavigation;
 		private Section shownSection = Section.Match;
@@ -43,6 +45,9 @@ namespace Anaglyph.LaserTag.Interface
 		private const float MatchObjectsRefreshSeconds = .25f;
 		private MapNameBinder mapName;
 
+		public bool AtMatchRoot => shownSection == Section.Match && navView.CurrentPage?.name == "home-page" &&
+			(matchNavigation.CurrentPage == playingPage || matchNavigation.CurrentPage?.name == matchNavigation.FirstPageName);
+
 		private MatchReferee Referee => MatchReferee.Instance;
 
 		private void Awake()
@@ -62,6 +67,8 @@ namespace Anaglyph.LaserTag.Interface
 			// must happen before anything subscribes to Button.clicked
 			root.MakeButtonsActOnPress();
 
+			sessionPage = root.GetFirstAncestorOfType<NavPage>();
+			sessionHeader = Require<NavHeader>(sessionPage, "match-header");
 			navView = Require<NavView>(root, "game-nav");
 			mapsNavigation = Require<NavView>(root, "maps-nav");
 			matchNavigation = Require<NavView>(root, "match-nav");
@@ -81,6 +88,8 @@ namespace Anaglyph.LaserTag.Interface
 			mapName = new MapNameBinder(Require<VisualElement>(editingMapPage, "map-name-section"));
 			mapsNavigation.Changed += OnNavPageChanged;
 			matchNavigation.Changed += OnMatchPageChanged;
+			navView.Changed += HandleGamePageChanged;
+			sessionPage.NavigatingAway += LeaveMatchObjects;
 
 			bindings.Click(matchSettings.SetupMapButton, ShowMatchObjects);
 			bindings.Click(matchSettings.StartButton, QueueMatchIfReady);
@@ -92,7 +101,7 @@ namespace Anaglyph.LaserTag.Interface
 
 		private void OnEnable()
 		{
-			InitializeUI(GetComponent<UIDocument>()?.rootVisualElement);
+			InitializeUI(Require<VisualElement>(GetComponent<UIDocument>().rootVisualElement, "match-view"));
 
 			MatchReferee.StateChanged += OnMatchStateChanged;
 			NetcodeManagement.StateChanged += OnNetcodeStateChanged;
@@ -102,6 +111,7 @@ namespace Anaglyph.LaserTag.Interface
 				menu.MenuRequestedWhileGamePanelOnHand += LeaveMatchObjects;
 				menu.GamePanelJumpEnded += UpdateEditor;
 				menu.VisibilityChanged += OnMenuVisibilityChanged;
+				menu.TabChanged += OnTabChanged;
 			}
 
 			OnNetcodeStateChanged(NetcodeManagement.State);
@@ -132,7 +142,10 @@ namespace Anaglyph.LaserTag.Interface
 				menu.MenuRequestedWhileGamePanelOnHand -= LeaveMatchObjects;
 				menu.GamePanelJumpEnded -= UpdateEditor;
 				menu.VisibilityChanged -= OnMenuVisibilityChanged;
+				menu.TabChanged -= OnTabChanged;
 			}
+			if (sessionPage != null) sessionPage.NavigatingAway -= LeaveMatchObjects;
+			if (navView != null) navView.Changed -= HandleGamePageChanged;
 			if (mapsNavigation != null) mapsNavigation.Changed -= OnNavPageChanged;
 			if (matchNavigation != null) matchNavigation.Changed -= OnMatchPageChanged;
 			SetEditorActive(false);
@@ -153,10 +166,20 @@ namespace Anaglyph.LaserTag.Interface
 			if (mapsNavigation?.CurrentPage == editingMapPage) mapName?.Refresh();
 		}
 
+		private void HandleGamePageChanged(NavPage page) => RefreshSessionHeader();
+
+		private void RefreshSessionHeader()
+		{
+			bool atRoot = AtMatchRoot;
+			sessionPage.ShowBackButton = atRoot;
+			sessionHeader.style.display = atRoot ? DisplayStyle.Flex : DisplayStyle.None;
+		}
+
 		private void ShowSection(Section section)
 		{
 			if (section == Section.Maps && matchInProgress) return;
 			shownSection = section;
+			RefreshSessionHeader();
 			mapsNavigation.EnableInClassList("game-menu-hidden", section != Section.Maps);
 			matchNavigation.EnableInClassList("game-menu-hidden", section != Section.Match);
 			OnNavPageChanged(mapsNavigation.CurrentPage);
@@ -176,6 +199,11 @@ namespace Anaglyph.LaserTag.Interface
 			RefreshMatchObjects();
 		}
 
+		private void OnTabChanged()
+		{
+			if (menu.SettingsSelected && placingMatchObjects) LeaveMatchObjects();
+		}
+
 		// Closing the menu around the hand palette ends setup. With no off hand the palette is the panel in the
 		// menu: the player closes it to place and opens it to choose, so setup goes on.
 		private void OnMenuVisibilityChanged()
@@ -189,6 +217,7 @@ namespace Anaglyph.LaserTag.Interface
 
 		private void ShowMatchObjects()
 		{
+			menu?.SelectSettings(false);
 			placingMatchObjects = true;
 			matchNavigation.GoToPage(matchObjectsPage);
 			ShowSection(Section.Match);
@@ -231,6 +260,7 @@ namespace Anaglyph.LaserTag.Interface
 
 		private void OnMatchPageChanged(NavPage page)
 		{
+			RefreshSessionHeader();
 			placingMatchObjects = page == matchObjectsPage;
 			UpdateEditor();
 			RefreshMatchObjects();

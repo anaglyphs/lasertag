@@ -1,0 +1,10 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements" editor-extension-mode="False">
+    <ui:Template name="Connection" src="Connection/ConnectionMenu.uxml"/>
+    <ui:Template name="Settings" src="Settings/SettingsMenu.uxml"/>
+    <Style src="../LaserTagStyle.uss"/>
+    <Style src="Game/GameMenu.uss"/>
+    <ui:VisualElement class="main-menu" picking-mode="Ignore">
+        <ui:Instance template="Connection" name="connection-view" class="menu-view"/>
+        <ui:Instance template="Settings" name="settings-view" class="menu-view game-menu-hidden"/>
+    </ui:VisualElement>
+</ui:UXML>

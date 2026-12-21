@@ -52,19 +52,22 @@ namespace Anaglyph.LaserTag.Interface
 			back.performed += GoBackInRayHoveredMenu;
 		}
 
-		// back a page in the hovered panel; from a main menu panel's first pages, close the main menu
+		// Only Back inside the main panel can leave a match.
 		private static void GoBackInRayHoveredMenu(InputAction.CallbackContext context)
 		{
 			foreach (HandInput hand in HandInput.Hands.Values)
 			{
 				if (hand == null || hand.Actions.FindAction(BackActionName) != context.action) continue;
 				UIDocument document = hand.RayHoveredDocument;
-				if (document == null ||
-				    NavView.TryGoBackUnderPointerIn(document.rootVisualElement) != NavView.PointerBackResult.AllAtFirstPage) return;
+				if (document == null) return;
+				NavView.PointerBackResult result = NavView.TryGoBackUnderPointerIn(document.rootVisualElement);
+				if (result == NavView.PointerBackResult.WentBack) return;
 
 				MainMenuController mainMenu = document.GetComponentInParent<MainMenuController>();
-				if (mainMenu != null && mainMenu.IsVisible && mainMenu.Gate.Access == GateMenu.AccessState.Granted)
-					mainMenu.SetVisible(false);
+				if (mainMenu == null || !mainMenu.IsVisible || mainMenu.Gate.Access != GateMenu.AccessState.Granted) return;
+				if (document.gameObject == mainMenu.GamePanel.gameObject)
+					mainMenu.BackFromRoot(result == NavView.PointerBackResult.Blocked);
+				else if (result == NavView.PointerBackResult.AllAtFirstPage) mainMenu.SetVisible(false);
 				return;
 			}
 		}

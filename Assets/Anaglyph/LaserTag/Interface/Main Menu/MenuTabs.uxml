@@ -1,0 +1,12 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements" editor-extension-mode="False">
+    <Style src="../LaserTagStyle.uss"/>
+    <Style src="Game/GameMenu.uss"/>
+    <ui:VisualElement name="menu-tabs" class="game-menu-tabs">
+        <ui:Button name="session-tab" class="game-menu-tab multiplayer-panel game-menu-tab-selected"/>
+        <ui:Button name="settings-tab" class="game-menu-tab settings-panel">
+            <Bindings>
+                <UnityEngine.Localization.LocalizedString property="text" table="SettingsMenu" entry="SettingsHomePage.navheader-2.title"/>
+            </Bindings>
+        </ui:Button>
+    </ui:VisualElement>
+</ui:UXML>

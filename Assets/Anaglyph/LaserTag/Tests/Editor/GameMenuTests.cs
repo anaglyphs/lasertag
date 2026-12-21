@@ -58,9 +58,14 @@ namespace Anaglyph.LaserTag.Tests
 			window.Show();
 			window.rootVisualElement.styleSheets.Add(AssetDatabase.LoadAssetAtPath<ThemeStyleSheet>(
 				"Assets/Anaglyph/LaserTag/Interface/LaserTagRuntimeTheme.tss"));
-			root = AssetDatabase.LoadAssetAtPath<VisualTreeAsset>(
-				"Assets/Anaglyph/LaserTag/Interface/Main Menu/Game/GameMenu.uxml").CloneTree();
-			window.rootVisualElement.Add(root);
+			VisualElement shell = AssetDatabase.LoadAssetAtPath<VisualTreeAsset>(
+				"Assets/Anaglyph/LaserTag/Interface/Main Menu/MainMenu.uxml").CloneTree();
+			shell.style.width = 400;
+			shell.style.height = 400;
+			window.rootVisualElement.Add(shell);
+			NavView session = shell.Q<NavView>("session-nav");
+			session.GoToPage("match-session-page");
+			root = shell.Q("match-view");
 			maps = root.Q<NavView>("maps-nav");
 			match = root.Q<NavView>("match-nav");
 			owner = new GameObject("Game menu test");
@@ -111,17 +116,22 @@ namespace Anaglyph.LaserTag.Tests
 		}
 
 		[UnityTest]
-		public IEnumerator MatchPagesShowTheirHeaderAndThereIsNoTabBar()
+		public IEnumerator MatchUsesTheSessionNavigationHeader()
 		{
 			yield return Layout();
-			Assert.That(root.Q("game-menu-tabs"), Is.Null);
+			NavPage page = root.GetFirstAncestorOfType<NavPage>();
+			NavHeader header = page.Q<NavHeader>("match-header");
+			Assert.That(header.Q<NavButton>().worldBound.height, Is.GreaterThan(0));
+			Assert.That(header.Q<Label>("session-address"), Is.Not.Null);
+			Assert.That(page.ParentView.CanGoBack, Is.True);
 			Assert.That(match.resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex));
 			Assert.That(maps.resolvedStyle.display, Is.EqualTo(DisplayStyle.None));
-			var header = match.CurrentPage.Q<NavHeader>();
-			Assert.That(header.Title, Is.EqualTo("Match"));
-			Assert.That(header.resolvedStyle.visibility, Is.EqualTo(Visibility.Visible));
-			Assert.That(header.worldBound.height, Is.GreaterThan(0));
-			Assert.That(root.Q("game-menu-panel").layout.size, Is.EqualTo(new Vector2(400, 400)));
+			Assert.That(menu.AtMatchRoot, Is.True);
+			Assert.That(match.CurrentPage.Q<NavHeader>().resolvedStyle.display, Is.EqualTo(DisplayStyle.None));
+			Assert.That(page.layout.size, Is.EqualTo(new Vector2(400, 400)));
+			Assert.That(page.resolvedStyle.borderTopWidth, Is.EqualTo(2));
+			Assert.That(root.Q("game-menu-panel").resolvedStyle.borderTopWidth, Is.Zero);
+			Assert.That(root.Q("game-menu-panel").layout.height + header.layout.height, Is.EqualTo(page.contentRect.height).Within(0.1f));
 		}
 
 		[TestCase(MatchState.Mustering)]
@@ -173,18 +183,15 @@ namespace Anaglyph.LaserTag.Tests
 		[Test]
 		public void PanelFitsInsideXrTouchArea()
 		{
-			var prefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Anaglyph/LaserTag/Interface/Main Menu/Menu.prefab");
-			var game = prefab.transform.Find("Game Panel");
-			Assert.That(game.GetComponent<UIDocument>().worldSpaceSize, Is.EqualTo(new Vector2(400, 400)));
-			var collider = game.GetComponent<BoxCollider>();
-			Assert.That(collider.size.y, Is.EqualTo(4f).Within(.001f));
-			float gameTop = game.TransformPoint(collider.center + Vector3.up * collider.size.y * .5f).y;
-			foreach (var document in prefab.GetComponentsInChildren<UIDocument>(true))
-			{
-				var panelCollider = document.GetComponent<BoxCollider>();
-				float panelTop = document.transform.TransformPoint(panelCollider.center + Vector3.up * panelCollider.size.y * .5f).y;
-				Assert.That(panelTop, Is.EqualTo(gameTop).Within(.001f), document.name);
-			}
+			GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Anaglyph/LaserTag/Interface/Main Menu/Menu.prefab");
+			UIToolkitPanelXRSetup panel = prefab.GetComponent<MainMenuController>().GamePanel;
+			Assert.That(panel.GetComponent<ConnectionMenu>(), Is.Not.Null);
+			Assert.That(panel.GetComponent<SettingsMenu>(), Is.Not.Null);
+			Assert.That(panel.GetComponent<GameMenu>(), Is.Not.Null);
+			Assert.That(panel.GetComponent<UIDocument>().worldSpaceSize, Is.EqualTo(new Vector2(400, 400)));
+			BoxCollider collider = panel.GetComponent<BoxCollider>();
+			Assert.That(collider.size.x, Is.EqualTo(panel.PanelSizeInLocalUnits.x).Within(.001f));
+			Assert.That(collider.size.y, Is.EqualTo(panel.PanelSizeInLocalUnits.y).Within(.001f));
 		}
 
 		[UnityTest]
@@ -199,6 +206,8 @@ namespace Anaglyph.LaserTag.Tests
 			Assert.That(StartOffered, Is.False);
 
 			Press(setup);
+			Assert.That(menu.AtMatchRoot, Is.False);
+			Assert.That(root.GetFirstAncestorOfType<NavPage>().ParentView.CanGoBack, Is.False);
 			Assert.That(match.CurrentPage.name, Is.EqualTo(MatchObjectsBinder.PageName));
 			Assert.That(MapEditor.MapEditor.IsActive, Is.True);
 			Assert.That(match.Query<Button>(className: MatchObjectsBinder.EntryUssClassName).ToList().Count, Is.EqualTo(4));

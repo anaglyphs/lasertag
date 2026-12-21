@@ -42,6 +42,10 @@ namespace Anaglyph.XR.UILayers
 		[SerializeField, Tooltip("URP renderer index for the mirror camera: one without features, rendering the mirrored Unity layer.")]
 		private int mirrorCameraRendererIndex = 1;
 
+		[SerializeField, Range(0.001f, MirrorCameraDistance * 0.5f)]
+		[Tooltip("Depth captured on each side of the document. Keep this below the distance to nearby panels.")]
+		private float mirrorHalfDepthInMeters = MirrorCameraDistance * 0.5f;
+
 		[SerializeField, Tooltip("Must match the world-space PanelSettings' Pixels Per Unit.")]
 		private float panelPixelsPerUnit = 100;
 
@@ -274,8 +278,8 @@ namespace Anaglyph.XR.UILayers
 			mirrorCamera.allowHDR = false;
 			mirrorCamera.allowMSAA = false;
 			mirrorCamera.useOcclusionCulling = false;
-			mirrorCamera.nearClipPlane = MirrorCameraDistance * 0.5f;
-			mirrorCamera.farClipPlane = MirrorCameraDistance * 1.5f;
+			mirrorCamera.nearClipPlane = MirrorCameraDistance - mirrorHalfDepthInMeters;
+			mirrorCamera.farClipPlane = MirrorCameraDistance + mirrorHalfDepthInMeters;
 
 			var urpCamera = mirrorCamera.GetUniversalAdditionalCameraData();
 			urpCamera.SetRenderer(mirrorCameraRendererIndex);

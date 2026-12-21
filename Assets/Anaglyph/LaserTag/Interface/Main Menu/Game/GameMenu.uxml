@@ -53,13 +53,13 @@
                         </Anaglyph.Menu.NavPage>
                     </Anaglyph.Menu.NavView>
                     <Anaglyph.Menu.NavView name="match-nav" first-page="match-page">
-                        <Anaglyph.Menu.NavPage name="match-page" show-back-button="false">
+                        <Anaglyph.Menu.NavPage name="match-page" show-back-button="false" class="match-root">
                             <ui:Instance template="GameMatchSettingsPage" />
                         </Anaglyph.Menu.NavPage>
                         <Anaglyph.Menu.NavPage name="match-objects-page">
                             <ui:Instance template="GameMatchObjectsPage" />
                         </Anaglyph.Menu.NavPage>
-                        <Anaglyph.Menu.NavPage name="playing-page" show-back-button="false">
+                        <Anaglyph.Menu.NavPage name="playing-page" show-back-button="false" class="match-root">
                             <ui:Instance template="GameMatchPlayingPage" />
                         </Anaglyph.Menu.NavPage>
                     </Anaglyph.Menu.NavView>

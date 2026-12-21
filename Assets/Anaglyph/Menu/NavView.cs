@@ -114,6 +114,17 @@ namespace Anaglyph.Menu
 			GoToPage(GetPage(pageName));
 		}
 
+		// Replace intervening history without presenting the back destination on the way forward.
+		public void GoToPage(NavPage targetPage, NavPage backPage)
+		{
+			EnsureBuilt();
+			ValidatePage(targetPage);
+			ValidatePage(backPage);
+			PushOrTruncateHistory(backPage);
+			PushOrTruncateHistory(targetPage);
+			Resolve(TransitionKind.Forward);
+		}
+
 		public void GoToPage(NavPage targetPage)
 		{
 			EnsureBuilt();
@@ -301,6 +312,7 @@ namespace Anaglyph.Menu
 		private void Teardown()
 		{
 			++navigationVersion;
+			FinishCancel();
 			FinishTransition();
 			foreach (NavPage page in pages)
 				page.Initialize(null);
@@ -365,6 +377,8 @@ namespace Anaglyph.Menu
 
 		private void Resolve(TransitionKind transition)
 		{
+			// A page can be replaced externally while the user is previewing a swipe back.
+			FinishCancel();
 			NavPage nextPage = ResolveTop();
 			if (nextPage == CurrentPage)
 			{

@@ -73,18 +73,14 @@ namespace Anaglyph.LaserTag.Interface
 
 		private UIDocument overlay;
 		private VisualElement tabBar, toggle, reticle;
-		private Button[] tabs;
+		private Button sessionTab, settingsTab;
 		private Button cameraTab;
 		private Button deleteAimedObjectButton;
 		private CameraMode cameraMode;
 		private CameraModeScreen cameraScreen;
 		private HandheldWeaponPicker weaponPicker;
 		private readonly System.Collections.Generic.List<VisualElement> scoreRoots = new();
-		private UIToolkitPanelXRSetup[] panels;
-		private UIDocument[] menuDocuments;
-
-		/// <summary>The menu panels, in tab order.</summary>
-		public System.Collections.Generic.IReadOnlyList<UIToolkitPanelXRSetup> Panels => panels;
+		private UIDocument menuDocument;
 		private UIDocument gateDocument, hudDocument, editorDocument;
 		private UIToolkitPanelXRSetup editorPanel;
 		private VisualElement placedEditorRoot;
@@ -116,12 +112,11 @@ namespace Anaglyph.LaserTag.Interface
 			}
 
 			gateDocument = menu.Gate.GetComponent<UIDocument>();
-			panels = new[] { menu.ConnectionPanel, menu.GamePanel, menu.SettingsPanel };
-			menuDocuments = System.Array.ConvertAll(panels, panel => panel.GetComponent<UIDocument>());
+			menuDocument = menu.GamePanel.GetComponent<UIDocument>();
 			screenPanel = CreateScreenPanel(gateDocument.panelSettings);
 
 			MoveToScreen(gateDocument);
-			foreach (UIDocument document in menuDocuments) MoveToScreen(document);
+			MoveToScreen(menuDocument);
 
 			HUD.HUD hud = BesideHeadset ? null : GetComponentInChildren<HUD.HUD>(true);
 			if (hud != null)
@@ -132,11 +127,11 @@ namespace Anaglyph.LaserTag.Interface
 
 			cameraMode = GetComponent<CameraMode>();
 			BuildOverlay();
-			menu.ShowOnScreen(DefaultPanel(), BesideHeadset);
+			menu.ShowOnScreen(BesideHeadset);
 			MapEditor.MapEditor.ActiveChanged += HandleMapEditorActiveChanged;
 			MapEditorTool.ModeChanged += HandleMapEditorModeChanged;
 			ShowMenuUnlessEditingObjects();
-			Anaglyph.MenuCopy.Changed += LabelTabs;
+			menu.TabChanged += LabelTabs;
 			LabelTabs();
 			if (BesideHeadset) return;
 			PutAwayControllerInterfaces();
@@ -230,7 +225,7 @@ namespace Anaglyph.LaserTag.Interface
 			menu.Gate.Access == GateMenu.AccessState.Granted;
 
 		private UIDocument ShownMenuDocument =>
-			menu.Gate.Access == GateMenu.AccessState.Granted ? menu.ScreenPanel.GetComponent<UIDocument>() : gateDocument;
+			menu.Gate.Access == GateMenu.AccessState.Granted ? menuDocument : gateDocument;
 
 		private static bool IsAimingAtPlacedObject =>
 			MapEditorTool.DominantHand is MapEditorTool tool && tool != null && tool.isActiveAndEnabled && tool.IsAimingAtObject;
@@ -250,12 +245,12 @@ namespace Anaglyph.LaserTag.Interface
 			return false;
 		}
 
-		// back a page in the panel on screen; from a panel's first page, close the menu
+		// Nested pages take Back before the menu does.
 		private void Back()
 		{
 			if (!menu.IsVisible) return;
 			bool granted = menu.Gate.Access == GateMenu.AccessState.Granted;
-			if (!Anaglyph.Menu.NavView.TryGoBackIn(ShownMenuDocument.rootVisualElement) && granted) menu.SetVisible(false);
+			if (!Anaglyph.Menu.NavView.TryGoBackIn(ShownMenuDocument.rootVisualElement) && granted) menu.BackFromRoot();
 		}
 
 		private void OnDestroy()
@@ -263,7 +258,7 @@ namespace Anaglyph.LaserTag.Interface
 			Anaglyph.XR.Input.HandInput.FollowCamera(null);
 			Anaglyph.XR.Input.HandInput.ScreenIsBesideHeadset = false;
 			Anaglyph.Menu.ActOnPress.ActsOnRelease = false;
-			Anaglyph.MenuCopy.Changed -= LabelTabs;
+			if (menu != null) menu.TabChanged -= LabelTabs;
 			MapEditor.MapEditor.ActiveChanged -= HandleMapEditorActiveChanged;
 			MapEditorTool.ModeChanged -= HandleMapEditorModeChanged;
 			MainPlayer.TeamChanged -= ColorReticle;
@@ -310,13 +305,6 @@ namespace Anaglyph.LaserTag.Interface
 			root.style.position = Position.Absolute;
 		}
 
-		private UIToolkitPanelXRSetup DefaultPanel()
-		{
-			Unity.Netcode.NetworkManager network = Unity.Netcode.NetworkManager.Singleton;
-			bool inSession = network != null && network.IsListening;
-			return inSession ? menu.GamePanel : menu.ConnectionPanel;
-		}
-
 		private void BuildOverlay()
 		{
 			GameObject holder = new("Handheld Screen Overlay");
@@ -329,13 +317,8 @@ namespace Anaglyph.LaserTag.Interface
 			root.pickingMode = PickingMode.Ignore;
 			root.style.position = Position.Absolute;
 			root.style.left = root.style.right = root.style.top = root.style.bottom = 0;
-			// the menus' style sheets, so the tabs dress as the game menu's own tabs
-			foreach (UIDocument document in menuDocuments)
-				document.rootVisualElement?.Query().ForEach(element =>
-				{
-					for (int i = 0; i < element.styleSheets.count; i++)
-						if (!root.styleSheets.Contains(element.styleSheets[i])) root.styleSheets.Add(element.styleSheets[i]);
-				});
+			foreach (StyleSheet sheet in menuDocument.visualTreeAsset.stylesheets)
+				root.styleSheets.Add(sheet);
 
 			reticle = CenteredDot("handheld-reticle", ReticleSize);
 			SetBorder(reticle, 1, new Color(0, 0, 0, 0.6f));
@@ -354,16 +337,13 @@ namespace Anaglyph.LaserTag.Interface
 			tabBar.style.marginLeft = tabBar.style.marginRight = 0;
 			root.Add(tabBar);
 
-			tabs = new Button[panels.Length];
-			for (int i = 0; i < tabs.Length; i++)
-			{
-				UIToolkitPanelXRSetup panel = panels[i];
-				Button tab = new(() => menu.ScreenPanel = panel) { name = $"handheld-tab-{i}" };
-				tab.AddToClassList("game-menu-tab");
-				tab.AddToClassList(PanelColorClass(panel.transform));
-				tabs[i] = tab;
-				tabBar.Add(tab);
-			}
+			sessionTab = new Button(() => menu.SelectSettings(false)) { name = "handheld-tab-0" };
+			sessionTab.AddToClassList("game-menu-tab");
+			tabBar.Add(sessionTab);
+			settingsTab = new Button(() => menu.SelectSettings(true)) { name = "handheld-tab-1" };
+			settingsTab.AddToClassList("game-menu-tab");
+			settingsTab.AddToClassList("settings-panel");
+			tabBar.Add(settingsTab);
 
 			if (cameraMode != null)
 			{
@@ -422,30 +402,13 @@ namespace Anaglyph.LaserTag.Interface
 			cameraMode.SetActive(true);
 		}
 
-		// the class that colors each panel, so its tab wears the same colors
-		private static string PanelColorClass(Transform panel)
-		{
-			if (panel.GetComponent<GameMenu>() != null) return "game-panel";
-			if (panel.GetComponent<ConnectionMenu>() != null) return "multiplayer-panel";
-			if (panel.GetComponent<SettingsMenu>() != null) return "settings-panel";
-			return NeutralPanelUssClassName;
-		}
-
 		private void LabelTabs()
 		{
-			if (tabs == null) return;
-			for (int i = 0; i < tabs.Length; i++)
-				tabs[i].text = TabLabel(panels[i].transform);
+			menu.StyleSessionTab(sessionTab);
+			settingsTab.text = Anaglyph.MenuCopy.Get("SettingsMenu", "SettingsHomePage.navheader-2.title");
+			settingsTab.EnableInClassList("game-menu-tab-selected", menu.SettingsSelected);
 			if (cameraTab != null) cameraTab.text = Anaglyph.MenuCopy.Get("HUDMenu", "camera.tab");
 			deleteAimedObjectButton.text = Anaglyph.MenuCopy.Get("Map", "maps.delete");
-		}
-
-		private static string TabLabel(Transform panel)
-		{
-			if (panel.GetComponent<GameMenu>() != null) return Anaglyph.MenuCopy.Get("GameMenu", "GameHomePage.navheader-2.title");
-			if (panel.GetComponent<ConnectionMenu>() != null) return Anaglyph.MenuCopy.Get("ConnectionMenu", "ConnectionHomePage.navheader-2.title");
-			if (panel.GetComponent<SettingsMenu>() != null) return Anaglyph.MenuCopy.Get("SettingsMenu", "SettingsHomePage.navheader-2.title");
-			return panel.name;
 		}
 
 		private void LateUpdate()
@@ -462,7 +425,8 @@ namespace Anaglyph.LaserTag.Interface
 			Display(tabBar, granted && !filming && !editing);
 			// closed, only the menu button blocks fire taps; the rest of the bar's strip is open screen
 			tabBar.pickingMode = menuShown ? PickingMode.Position : PickingMode.Ignore;
-			foreach (Button tab in tabs) Display(tab, menuShown);
+			Display(sessionTab, menuShown);
+			Display(settingsTab, menuShown);
 			if (cameraTab != null) Display(cameraTab, menuShown);
 			Display(reticle, (!menuShown || palette) && !filming && !BesideHeadset);
 			Display(deleteAimedObjectButton, palette && IsAimingAtPlacedObject);
@@ -471,12 +435,6 @@ namespace Anaglyph.LaserTag.Interface
 			if (editorPanel != null) editorPanel.SetVisible(IsEditorShown);
 			cameraScreen?.Refresh();
 			weaponPicker?.Refresh(granted && !menuShown && !filming && !editing);
-			for (int i = 0; i < tabs.Length; i++)
-			{
-				tabs[i].EnableInClassList("game-menu-tab-selected", panels[i] == menu.ScreenPanel);
-				tabs[i].SetEnabled(menu.IsPanelAvailable(panels[i]));
-			}
-
 			IPanel panel = overlay.rootVisualElement.panel;
 			Vector2 panelSize = panel != null ? panel.visualTree.layout.size : Vector2.zero;
 			Rect safeArea = SafeAreaPixels;
@@ -562,13 +520,12 @@ namespace Anaglyph.LaserTag.Interface
 			}
 
 			// the panels fill the safe area beside the bar
-			float barSpace = thickness + 2 * Margin;
-			float panelLeft = left + Margin + (orientation == ScreenOrientation.LandscapeRight ? barSpace - Margin : 0);
-			float panelRight = right + Margin + (orientation == ScreenOrientation.LandscapeLeft ? barSpace - Margin : 0);
-			float panelTop = top + Margin + (orientation == ScreenOrientation.PortraitUpsideDown ? barSpace - Margin : 0);
-			float panelBottom = bottom + Margin + (orientation == ScreenOrientation.Portrait ? barSpace - Margin : 0);
-			foreach (UIDocument document in menuDocuments)
-				Place(document, panelLeft, panelTop, panelRight, panelBottom);
+			float barSpace = thickness + Margin;
+			float panelLeft = left + (orientation == ScreenOrientation.LandscapeRight ? barSpace : Margin);
+			float panelRight = right + (orientation == ScreenOrientation.LandscapeLeft ? barSpace : Margin);
+			float panelTop = top + (orientation == ScreenOrientation.PortraitUpsideDown ? barSpace : Margin);
+			float panelBottom = bottom + (orientation == ScreenOrientation.Portrait ? barSpace : Margin);
+			Place(menuDocument, panelLeft, panelTop, panelRight, panelBottom);
 			DockGamePanelAsPalette(appliedGamePanelIsThePalette, left + Margin, right + Margin, bottom + Margin);
 			// over the palette's top right corner
 			deleteAimedObjectButton.style.right = right + Margin;

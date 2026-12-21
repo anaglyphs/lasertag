@@ -14,6 +14,7 @@ namespace Anaglyph.Menu
 		public static readonly string ussClassName = "nav-page";
 
 		private readonly List<NavButton> backButtons = new();
+		private bool showBackButton = true;
 
 		public NavPage()
 		{
@@ -25,7 +26,16 @@ namespace Anaglyph.Menu
 
 		/// <summary>Whether this page's back buttons appear once there is history to go back to.</summary>
 		[UxmlAttribute("show-back-button")]
-		public bool ShowBackButton { get; set; } = true;
+		public bool ShowBackButton
+		{
+			get => showBackButton;
+			set
+			{
+				if (showBackButton == value) return;
+				showBackButton = value;
+				if (ParentView != null) UpdateBackButtons(ParentView.History.Count > 1);
+			}
+		}
 
 		/// <summary>Whether a back press dismisses this page while it is presented as a modal.</summary>
 		[UxmlAttribute("modal-user-dismissible")]

@@ -9,6 +9,11 @@
     </Anaglyph.Menu.NavHeader>
     <ui:VisualElement class="panel-content">
         <Anaglyph.Menu.FlashingLabel name="session-discovery-status" class="body-copy session-discovery-status" style="-unity-text-align: middle-center;"/>
+        <ui:Button name="resume-discovery-button" style="display: none;">
+            <Bindings>
+                <UnityEngine.Localization.LocalizedString property="text" table="ConnectionMenu" entry="discovery.resume"/>
+            </Bindings>
+        </ui:Button>
         <Anaglyph.Menu.NavButton name="manual-connect-button" target="manual-connect-page">
             <Bindings>
                 <UnityEngine.Localization.LocalizedString property="text" table="ConnectionMenu" entry="ConnectionHomePage.manual-connect-button.text"/>

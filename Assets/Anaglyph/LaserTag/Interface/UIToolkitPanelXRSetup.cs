@@ -25,6 +25,7 @@ namespace Anaglyph.LaserTag.Interface
 		private const float BackFaceDepthInMeters = 0.002f;
 
 		[SerializeField] private Material backFaceMaterial;
+		[SerializeField, Min(0)] private float backFaceGapInPixels;
 
 		private UIDocument document;
 		private GameObject backFace;
@@ -101,14 +102,36 @@ namespace Anaglyph.LaserTag.Interface
 			backFace.transform.SetParent(transform, false);
 			backFace.transform.localPosition = panelCollider.center + Vector3.forward * depthInLocalUnits;
 			backFace.transform.localRotation = Quaternion.Euler(0, 180, 0);
-			backFace.transform.localScale = new Vector3(panelCollider.size.x, panelCollider.size.y, 1);
+			float gap = backFaceGapInPixels / PixelsPerUnit;
+			Vector3 size = new(panelCollider.size.x, panelCollider.size.y, 1);
+			if (gap > 0)
+			{
+				size.x = (size.x - gap) * 0.5f;
+				float offset = (size.x + gap) * 0.5f;
+				CreateBackQuad("Left", -offset, size);
+				CreateBackQuad("Right", offset, size);
+			}
+			else AddBackQuad(backFace, size);
+			backFace.SetActive(isRendered && IsPlacedInWorld);
+		}
 
-			backFace.AddComponent<MeshFilter>().sharedMesh = Resources.GetBuiltinResource<Mesh>("Quad.fbx");
-			MeshRenderer backFaceRenderer = backFace.AddComponent<MeshRenderer>();
+		private void CreateBackQuad(string name, float offset, Vector3 size)
+		{
+			GameObject quad = new(name);
+			quad.layer = backFace.layer;
+			quad.transform.SetParent(backFace.transform, false);
+			quad.transform.localPosition = Vector3.right * offset;
+			AddBackQuad(quad, size);
+		}
+
+		private void AddBackQuad(GameObject quad, Vector3 size)
+		{
+			quad.transform.localScale = size;
+			quad.AddComponent<MeshFilter>().sharedMesh = Resources.GetBuiltinResource<Mesh>("Quad.fbx");
+			MeshRenderer backFaceRenderer = quad.AddComponent<MeshRenderer>();
 			backFaceRenderer.sharedMaterial = backFaceMaterial;
 			backFaceRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
 			backFaceRenderer.receiveShadows = false;
-			backFace.SetActive(isRendered && IsPlacedInWorld);
 		}
 
 		public Vector2 PanelSizeInLocalUnits => GetComponent<UIDocument>().worldSpaceSize / PixelsPerUnit;
