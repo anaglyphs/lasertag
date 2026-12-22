@@ -6,6 +6,7 @@ using Anaglyph.LaserTag.Player.Teams;
 using Anaglyph.Menu;
 using UnityEngine;
 using UnityEngine.UIElements;
+using static Anaglyph.Menu.UIQuery;
 
 namespace Anaglyph.LaserTag.MapEditor
 {
@@ -230,17 +231,6 @@ namespace Anaglyph.LaserTag.MapEditor
 		private static void SetSelected(VisualElement element, bool selected)
 		{
 			element.EnableInClassList("selected", selected);
-		}
-
-		private static T Require<T>(VisualElement root, string name)
-			where T : VisualElement
-		{
-			T element = root.Q<T>(name);
-			if (element == null)
-				throw new InvalidOperationException(
-					$"Required UI Toolkit element '{name}' ({typeof(T).Name}) was not found.");
-
-			return element;
 		}
 	}
 }

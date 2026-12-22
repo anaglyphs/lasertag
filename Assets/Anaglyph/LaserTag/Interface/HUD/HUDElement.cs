@@ -1,4 +1,5 @@
 using System;
+using Anaglyph.Menu;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -18,12 +19,7 @@ namespace Anaglyph.LaserTag.Interface.HUD
 				throw new InvalidOperationException(
 					$"{component.GetType().Name} requires a UIDocument on itself or a parent.");
 
-			T element = document.rootVisualElement?.Q<T>(name);
-			if (element == null)
-				throw new InvalidOperationException(
-					$"Required UI Toolkit element '{name}' ({typeof(T).Name}) was not found.");
-
-			return element;
+			return UIQuery.Require<T>(document.rootVisualElement, name);
 		}
 
 		public static void SetDisplayed(VisualElement element, bool displayed)

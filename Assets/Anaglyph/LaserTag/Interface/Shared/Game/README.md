@@ -1,45 +1,32 @@
-# Reusing game forms
+# Shared game forms
 
-Share a field or cohesive section when its meaning and actions are the same. Keep
-page layout, navigation, and device tools with the menu that presents them. The XR
-and operator map pages demonstrate different compositions of the same sections.
+Both the headset and the desktop operator instantiate these templates. Each menu
+owns its navigation and decides which actions are available.
 
-| UXML section root | Binder | Responsibility |
-| --- | --- | --- |
-| `map-catalog-section` | `MapPickerBinder` (via `MapManagerUI`) | Create maps; select, load, and delete saved maps and spaces. |
-| `map-name-section` | `MapNameBinder` | Rename the current map on focus loss. |
+| Template | Responsibility |
+| --- | --- |
+| `GameMatchSettingsPage` | `MatchSettingsBinder` reads the match form. The headset also offers object setup. |
+| `GameMatchPlayingPage` | Shows the score and Stop button during play. |
+| `MapCatalogPage` | Provides the header and layout around the `MapCatalog` section. |
+| `MapCatalog` | `MapManagerUI` binds `MapPickerBinder` to `map-catalog-section`. Only the operator can create spaces. |
+| `MapNameField` | `MapNameBinder` binds to `map-name-section` and commits the current map name on focus loss. |
 
-Instantiate a UXML fragment with a `Template`/`Instance` using its canonical asset
-URL. Query its named section root within the owning page, then pass that root to
-its binder. Shared names are intentionally scoped: two instances can coexist when
-each binder receives its own section. `MapFields.uss` provides the small shared
-layout rules; platform pages choose placement and navigation.
+Use `MatchSettings.uss` for the match form and `MapCatalog.uss` for the lists and
+actions. The headset's loaded-space list also uses `CatalogRows` and the catalog styles.
 
-Bind after the document exists and after configuring button press behavior. Retain
-binders for that tree's enabled lifetime, refresh while presented, and dispose on
-disable. Refreshes update values without emitting user changes and preserve fields
-being typed in. Do not keep binders attached to a replaced visual tree.
+## Binding
 
-`MapManagerUI` retains catalog selection between bindings. Space and map rows share
-one selection. Editing a space loads it, then turns its row's main button into a name field
-until the field loses focus (`CatalogRows.BeginRename`); the rows can be built again under it without losing what was typed. Loading a map switches to its space when necessary. Deleting a selected space opens `DeleteSpacePage` as a modal in the parent `NavView`,
-without activating the space. The modal names the space, warns that its maps are also
-deleted, and rechecks eligibility on confirmation. Cancel or Back leaves it untouched.
-The catalog selection is the deletion target; map naming
-uses `CurrentMap`, while space naming uses `CurrentSpace`.
+Query the section inside its owning page so repeated names stay local. Configure
+button press behavior before binding. Dispose callbacks on disable and bind the
+new tree on enable. Refreshes preserve edits in progress.
 
-The headset game menu has no tab bar and no entry to map management: it opens on the match
-pages, and each space shows its one map. Match settings lead to `match-objects-page`
-(`MatchObjectsBinder`), which turns the map editor on, lists the bases and flags the settings
-still need (`MapRequirements.MissingFor`), and starts the match once they are placed. The
-game panel itself is shown only in a session (`MainMenuController`). The demo controls are a Settings page
-(`DemoControlsBinder`).
-The operator keeps the map catalog and `MatchStartWarningsBinder`.
+Space editing loads the space and turns its row into a name field until focus leaves.
+Loading a map selects its space. Deleting a space opens a confirmation alert without
+loading it. The picker checks the space ID and deletion eligibility again on confirmation.
 
-Physical actions belong to the headset composition: `MapProbeBinder` probes spaces;
-`PaletteMenu` presents the object palette.
+## Platform pages
 
-Backend eligibility, session negotiation, and persistence remain in the coordinator
-and map systems. These binders submit requests and display their results; they do
-not duplicate business rules. Menus presenting these actions bind a Game-area
-`MenuErrorPresenter` so rejected requests have a visible destination.
+The headset opens on Match. `MatchObjectsBinder` shows which bases and flags are
+missing and lets the player place them. The hidden map pages retain `MapProbeBinder`
+and `LoadedSpaceMapsBinder`. The operator uses `MatchStartWarningsBinder` to report
+missing objects and `OperatorMapSettingsPage` for map settings.

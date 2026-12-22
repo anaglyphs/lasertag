@@ -1,3 +1,0 @@
-.permission-toggle.permission-granted:disabled {
-    opacity: 1;
-}

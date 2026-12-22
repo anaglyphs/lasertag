@@ -2,14 +2,7 @@
     width: 400px;
     height: 400px;
     flex-shrink: 0;
-    font-size: 20px;
-}
-
-.main-menu,
-.menu-view {
-    flex-grow: 1;
-    flex-basis: 0;
-    min-height: 0;
+    flex-grow: 0;
 }
 
 .main-menu .game-menu,
@@ -20,99 +13,9 @@
     flex-shrink: 1;
 }
 
-.game-menu-tabs {
-    flex-direction: row;
+.recognizing-space-label {
     flex-grow: 1;
-}
-
-.unity-button.game-menu-tab {
-    flex-grow: 1;
-    flex-basis: 0;
-    margin: 0;
-    border-width: 0;
-    background-color: var(--primary);
-    --text-color: var(--secondary);
-    color: var(--secondary);
-    font-size: 20px;
-    -unity-font-definition: var(--font-bold);
     -unity-text-align: middle-center;
-}
-
-#menu-tabs > .game-menu-tab {
-    padding-top: 8px;
-    height: 100%;
-}
-
-#menu-tabs > #session-tab {
-    margin-right: 6px;
-}
-
-#menu-tabs > #settings-tab {
-    margin-left: 6px;
-}
-
-.unity-button.game-menu-tab:hover:enabled {
-    background-color: var(--primary);
-    color: var(--secondary);
-}
-
-.unity-button.game-menu-tab.game-menu-tab-selected,
-.unity-button.game-menu-tab.game-menu-tab-selected:hover:enabled {
-    background-color: white;
-    color: var(--secondary);
-}
-
-/* The session page frames both its header and content in the active page's color. */
-.main-menu .menu-root.multiplayer-panel,
-.main-menu .game-menu-panel {
-    border-width: 0;
-}
-
-#session-nav > .nav-page {
-    border-width: var(--panel-border-width);
-    border-color: var(--primary);
-}
-
-.main-menu #home-page > TemplateContainer > .nav-header,
-.main-menu .match-root > TemplateContainer > .nav-header,
-#match-header > .nav-header__title {
-    display: none;
-}
-
-#match-session-page {
-    background-color: var(--secondary);
-}
-
-#match-header > .nav-header__back-button {
-    width: auto;
-    padding-left: 28px;
-    padding-right: 10px;
-    background-position-x: left 8px;
-    background-color: var(--secondary);
-    -unity-background-image-tint-color: var(--connection-primary);
-    color: var(--connection-primary);
-}
-
-#match-header > .nav-header__back-button:hover {
-    background-color: var(--connection-primary);
-    -unity-background-image-tint-color: var(--secondary);
-    color: var(--secondary);
-}
-
-.session-details {
-    flex-grow: 1;
-    align-items: flex-end;
-}
-
-.session-details > .unity-label {
-    margin: 0;
-    font-size: 16px;
-    --text-color: var(--secondary);
-    color: var(--secondary);
-}
-
-.game-menu-hidden {
-    display: none;
 }
 
 /* Map setup: a checklist of bases and flags that is also the palette */

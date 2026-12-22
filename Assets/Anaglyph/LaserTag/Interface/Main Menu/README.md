@@ -23,69 +23,42 @@ hand palette and touchscreens hide both the XR tabs and Secrets.
 | `ConnectionConnectivityMonitor` | Connectivity polling, Bluetooth state, and Android settings launch. It reports state; the menu chooses presentation. |
 | `GameMenu` | Match/editing navigation, user actions, and composition of shared game binders. |
 | `SettingsMenu` | Graphics, diagnostics, console visibility, and operator provisioning controls. |
-| `MenuErrorPresenter` | An area-specific error queue that survives hiding and rebinding. |
+| `MenuAlerts` | An area-specific error queue that survives hiding and rebinding. |
 
-Game policies remain in `LaserTagMapCoordinator`, `MatchReferee`, and related gameplay
-systems. The menus submit requests and display eligibility/blocker messages.
+## Pages and styles
 
-## Shared forms and platform pages
+`MainMenu.uxml` hosts `ConnectionMenu` and `SettingsMenu`. The session page in
+`ConnectionMenu` contains `GameMenu`. Its match settings and scoreboard are shared
+with the desktop operator. The headset's object setup page doubles as a hand palette.
 
-XR and Operator own their page layouts. The headset's map pages live in `Game/`;
-`OperatorMapsPage` and `OperatorMapSettingsPage` live beside `OperatorMenu`. The
-map editing pages contain layout settings. Spaces are renamed in their catalog row.
-The operator cannot edit a map's objects; its map settings page says so.
+The headset's `maps-nav` still contains the loaded-space list, catalog and map editor.
+There is no player-facing entry to this section. The operator reaches the same
+`MapCatalogPage` from its Maps tab and uses `OperatorMapSettingsPage` for naming.
 
-`../Shared/Game` contains the reusable sections and their binders:
-
-- `MapCatalog` / `MapPickerBinder`: saved-map selection, creation, loading, and deletion.
-- `CatalogRows`: the one row used for spaces and maps: load, edit, delete, and renaming in place.
-- `MapNameField` / `MapNameBinder`: current-map naming and its blocker message.
-- `MatchSettingsBinder`: match form values and callbacks.
-
-A binder receives its section root, so field names are local to that instance.
-Page controllers choose the sections to instantiate, coordinate presentation, call
-`Refresh`, and dispose their bindings. See `../Shared/Game/README.md` for the reuse
-contract. Gameplay requests still go to the existing coordinator.
-
-`MapManagerUI` retains the prefab's operator-mode setting and picker instance; it
-shows every space with its maps and exposes space creation only to the operator. Game and Operator explicitly call
-`Bind` after preparing their buttons and `Unbind` when disabled.
-
-Headset-only `MapProbeBinder` owns probing. `PaletteMenu` presents the object palette.
-
-`../Shared/MenuErrorPage.uxml` is used by Connection, Game, and the operator map panel.
-Shared sections retain their localization keys when filenames or locations change.
+See [UI ownership](../README.md#where-to-edit-the-ui) for stylesheet locations and
+[shared game forms](../Shared/Game/README.md) for the binding rules.
 
 ## Binding and visibility lifetimes
 
-Switching tabs hides inactive trees with `display: none`. Closing a panel hides it through `UIToolkitPanelXRSetup`; it does not disable the
-document or controller. Logical visibility and input can end before a closing
-animation finishes rendering. Gate remains the single owner of those decisions.
+Switching tabs hides inactive trees. Closing the panel through `UIToolkitPanelXRSetup`
+keeps the document and controller enabled. Input can stop before the closing animation ends.
 
-Controllers bind the current visual tree on enable and remove UI callbacks on disable.
-`Anaglyph.Menu.UIEventBindings` pairs anonymous button/value handlers with cleanup;
-named callbacks are explicitly unregistered. Match and editing binders are disposed
-by their owner. `UIQuery.Require<T>` reports missing named controls consistently.
+Controllers bind the current tree on enable and release callbacks on disable.
+`UIQuery.Require<T>` finds named controls. `UIEventBindings` tracks button and value
+callbacks for disposal. The probe binder cancels outstanding work on disposal.
+Alert queues survive rebinding and release their subscriptions on destruction.
 
-The map picker preserves selection across bindings. The headset probe binder cancels
-its pending operation on disposal; an old completion cannot update a replacement tree. Connection polling
-and the operator's refresh loop also end with their enabled lifetime. Error queues
-have a longer lifetime: unbinding removes their view, while destruction disposes the queue's subscriptions.
+Each `NavView` owns its direct child pages and modal priorities. Dismissing an alert
+returns to the page underneath.
 
-Each `NavView` owns its direct-child `NavPage` elements and modal priorities. Space
-settings and map editing are separate pages in the parent view. Temporarily presenting
-an error preserves the originating page and any active tag measurement.
+## Verification
 
-## Copy and verification
-
-See `../README.md` for localization tables, Smart String arguments, and error ownership.
-`MenuPresentationTests` covers localization, errors, and return navigation.
-`MenuBindingLifetimeTests` covers disposing and rebinding controls on a surviving tree.
-`MapMenuCompositionTests` covers platform composition, isolated alignment fields,
-localization, and independent bindings for repeated sections.
-Editor tests do not establish Quest permission dialogs, Android settings launch,
-physical tag measurement, or multiplayer connection/alignment timing.
-
+`MenuPresentationTests` covers localization, errors and return navigation.
+`MenuBindingLifetimeTests` covers disposal and rebinding on a surviving tree.
+`MapMenuCompositionTests` covers the shared catalog and platform controls.
+`GameMenuTests`, `MainMenuControllerTests` and `TouchThemeTests` cover the menu layout,
+tab behavior and touch visibility. Physical tracking and permission prompts still
+need device checks.
 
 ## Alignment references and simulator startup
 

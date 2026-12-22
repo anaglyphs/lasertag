@@ -98,7 +98,7 @@
 
 .palette-tab.selected,
 .palette-item.selected {
-    background-color: var(--primary-hover, rgb(255, 255, 255));
+    background-color: var(--highlight);
 }
 
 .palette-actions {
@@ -108,19 +108,11 @@
 
 .palette-done,
 .palette-delete {
+    display: none;
     min-width: 140px;
     -unity-text-align: middle-center;
 }
 
-/* Controllers delete with a button of their own */
-.palette-delete {
-    display: none;
-}
-
-/* The menu page that opened the editor also closes it */
-.palette-done {
-    display: none;
-}
 
 /* Scroll directions, read by StyleDirectedScrollView */
 
@@ -187,22 +179,13 @@
     min-width: 72px;
 }
 
-.touch-screen .palette-item:last-child {
-    margin-right: 0;
-}
-
 .touch-screen .palette-delete {
-    display: flex;
     margin-right: var(--spacing-medium, 8px);
-}
-
-/* The menu is off screen while objects are placed, so the palette closes the editor itself */
-.touch-screen .palette-done {
-    display: flex;
 }
 
 .touch-screen .palette-done,
 .touch-screen .palette-delete {
+    display: flex;
     margin-top: 0;
     margin-bottom: 0;
 }

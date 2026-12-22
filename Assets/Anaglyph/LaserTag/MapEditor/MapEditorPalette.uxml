@@ -1,11 +1,17 @@
 <ui:UXML xmlns:ui="UnityEngine.UIElements" editor-extension-mode="False">
-    <ui:Template name="MapEditorObjectsPage" src="project://database/Assets/Anaglyph/LaserTag/MapEditor/MapEditorObjectsPage.uxml?fileID=9197481963319205126&amp;guid=319b1949f04e543a5bc9ea6862887d2e&amp;type=3#MapEditorObjectsPage" />
     <Style src="project://database/Assets/Anaglyph/LaserTag/Interface/LaserTagStyle.uss?fileID=7433441132597879392&amp;guid=9bde092a3b54b4999a5046033ab19531&amp;type=3#LaserTagStyle" />
     <Style src="project://database/Assets/Anaglyph/LaserTag/MapEditor/MapEditorPalette.uss?fileID=7433441132597879392&amp;guid=f8f8d17682c34a1faa48339ad18921aa&amp;type=3#MapEditorPalette"/>
     <ui:VisualElement picking-mode="Ignore" class="palette">
         <Anaglyph.Menu.NavView name="palette-nav">
             <Anaglyph.Menu.NavPage name="objects-page" show-back-button="false">
-                <ui:Instance template="MapEditorObjectsPage" />
+                <ui:VisualElement picking-mode="Ignore" class="menu-root game-panel panel-content palette-root">
+                    <ui:VisualElement picking-mode="Ignore" class="palette-body">
+                        <Anaglyph.Menu.StyleDirectedScrollView name="category-rail" mode="Vertical" vertical-scroller-visibility="Hidden" horizontal-scroller-visibility="Hidden" class="palette-rail"/>
+                        <ui:VisualElement picking-mode="Ignore" class="palette-content">
+                            <Anaglyph.Menu.StyleDirectedScrollView name="object-grid" mode="Vertical" horizontal-scroller-visibility="Hidden" class="palette-grid"/>
+                        </ui:VisualElement>
+                    </ui:VisualElement>
+                </ui:VisualElement>
             </Anaglyph.Menu.NavPage>
         </Anaglyph.Menu.NavView>
         <ui:VisualElement name="palette-actions" picking-mode="Ignore" class="palette-actions">

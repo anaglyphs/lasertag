@@ -1,3 +1,9 @@
+.session-discovery-status {
+    font-size: 18px;
+    flex-grow: 1;
+    -unity-text-align: middle-center;
+}
+
 .host-mode-diagram {
     align-items: center;
     flex-shrink: 0;

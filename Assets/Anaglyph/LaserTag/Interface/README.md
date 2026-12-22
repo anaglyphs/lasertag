@@ -7,9 +7,26 @@ See [Main menu structure](Main%20Menu/README.md) for controller composition, sha
 - **Settings** owns headset graphics, diagnostics, and operator provisioning. The debug submenu intentionally includes host-only mesh visibility controls that affect everyone.
 - **Game** owns maps, matches, editing, alignment settings, and map/alignment errors.
 
+## Where to edit the UI
+
+| Change | Start here |
+| --- | --- |
+| Reusable controls, navigation and input | [Anaglyph.Menu](../../Menu). Controls expose USS classes for the game to style. |
+| Fonts, interaction sounds and touch visibility | `LaserTagRuntimeTheme.tss`, `Resources/LaserTagTouchTheme.tss` and `Sounds/UI Sounds.asset` |
+| Common control styles and panel colors | [LaserTagStyle.uss](LaserTagStyle.uss) |
+| XR tabs, session header, Gate, Secrets, status bar and phone overlay | [MainMenu.uss](Main%20Menu/MainMenu.uss) |
+| Discovery and hosting, match setup, or settings | `ConnectionMenu.uss`, `GameMenu.uss` or `SettingsMenu.uss` beside the matching UXML |
+| Shared map and match forms | [Shared/Game](Shared/Game/README.md) |
+| Desktop tabs, split views, device list and popups | [OperatorStyle.uss](../Operator/OperatorStyle.uss) |
+| Map editor palette | [MapEditorPalette.uxml](../MapEditor/MapEditorPalette.uxml) and its matching stylesheet |
+
+Open the owning menu in UI Builder to preview a page with its styles. Page templates
+inherit the menu's sheets. Shared sections used independently carry their own styles.
+The phone overlay copies the sheets from `MainMenu.uxml` for its tabs and camera controls.
+
 ## Editing words
 
-All runtime UXML documents use Unity Localization. Open **Window > Asset Management > Localization Tables**, then select `GateMenu`, `ConnectionMenu`, `SettingsMenu`, `GameMenu`, `HUDMenu`, `OperatorMenu`, or `PaletteMenu`. English is the initial locale. The collections live in `Assets/Anaglyph/LaserTag/Localization`.
+Menu text uses Unity Localization. Open **Window > Asset Management > Localization Tables**, then select `GateMenu`, `ConnectionMenu`, `SettingsMenu`, `GameMenu`, `HUDMenu`, `OperatorMenu`, `SecretsMenu`, or `PaletteMenu`. English is the initial locale. The collections live in `Assets/Anaglyph/LaserTag/Localization`.
 
 Static text binds to an entry in UXML. Edit the table entry rather than adding a second `text`, `label`, or `title` value. Keys are stable identifiers: do not rename them when revising the sentence or rearranging the page. Custom `NavHeader` bindings target its `Title` property.
 
@@ -34,9 +51,10 @@ Map policy returns stable `blocker.*` keys (or null when allowed). The coordinat
 
 ## Messages and errors
 
-Do not subscribe a panel to every `UserErrors` event. `MenuErrorPresenter` filters by the explicit `UserErrorArea`, queues distinct messages, suppresses duplicates while pending, and retains the queue when its visual tree is rebound. Normal producers use `RaiseLocalized`; raw `Raise` is available for external messages.
-
-The Connection panel owns Bluetooth and network availability warnings. Its home page has one contextual internet warning for internet hosting.
+Each menu binds its presenter to an `AlertPage` directly under its `NavView`.
+`AlertPresenter` queues messages and suppresses duplicate IDs. `MenuAlerts` routes
+netcode errors to the Connection menu. Game and the operator map panel have their
+own queues. Gate uses `AlertPresenter` directly.
 
 ## Localization and verification
 

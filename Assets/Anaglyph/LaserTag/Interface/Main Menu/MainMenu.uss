@@ -1,0 +1,256 @@
+.main-menu,
+.menu-view {
+    flex-grow: 1;
+    flex-basis: 0;
+    min-height: 0;
+}
+
+.game-menu-tabs {
+    flex-direction: row;
+    flex-grow: 1;
+}
+
+.unity-button.game-menu-tab {
+    flex-grow: 1;
+    flex-basis: 0;
+    margin: 0;
+    color: var(--secondary);
+    -unity-text-align: middle-center;
+}
+
+#menu-tabs > .game-menu-tab {
+    padding-top: 8px;
+    height: 100%;
+}
+
+#menu-tabs > #session-tab {
+    margin-right: 6px;
+}
+
+#menu-tabs > #settings-tab {
+    margin-left: 6px;
+}
+
+.unity-button.game-menu-tab:hover:enabled {
+    background-color: var(--primary);
+}
+
+.unity-button.game-menu-tab.game-menu-tab-selected,
+.unity-button.game-menu-tab.game-menu-tab-selected:hover:enabled {
+    background-color: white;
+}
+
+/* The session page frames both its header and content in the active page's color. */
+.main-menu .menu-root.multiplayer-panel,
+.main-menu .game-menu {
+    border-width: 0;
+}
+
+#session-nav > .nav-page {
+    border-width: var(--panel-border-width);
+    border-color: var(--primary);
+}
+
+.main-menu #home-page > TemplateContainer > .nav-header,
+.main-menu .match-root > TemplateContainer > .nav-header,
+#match-header > .nav-header__title {
+    display: none;
+}
+
+#match-session-page {
+    background-color: var(--secondary);
+}
+
+#match-header > .nav-header__back-button {
+    width: auto;
+    padding-left: 28px;
+    padding-right: 10px;
+    background-position-x: left 8px;
+    background-color: var(--secondary);
+    -unity-background-image-tint-color: var(--connection-primary);
+    color: var(--connection-primary);
+}
+
+#match-header > .nav-header__back-button:hover {
+    background-color: var(--connection-primary);
+    -unity-background-image-tint-color: var(--secondary);
+    color: var(--secondary);
+}
+
+.session-details {
+    flex-grow: 1;
+    align-items: flex-end;
+}
+
+.session-details > .unity-label {
+    margin: 0;
+    font-size: 16px;
+    --text-color: var(--secondary);
+    color: var(--secondary);
+}
+
+/* Gate and Secrets */
+
+.permission-toggle.permission-granted:disabled {
+    opacity: 1;
+}
+
+.secrets-panel Toggle .unity-toggle__input {
+    flex-shrink: 1;
+    min-width: 0;
+}
+
+.secrets-panel Toggle .unity-toggle__text {
+    white-space: normal;
+    flex-shrink: 1;
+}
+
+/* Status bar */
+
+.menu-status-bar {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding-left: var(--panel-padding, 12px);
+    padding-right: var(--panel-padding, 12px);
+}
+
+.battery {
+    flex-direction: row;
+    align-items: center;
+}
+
+.battery__label {
+    margin-right: var(--spacing-medium, 8px);
+}
+
+.battery__body {
+    width: 36px;
+    height: 18px;
+    padding: 2px;
+    border-width: 2px;
+    border-radius: 3px;
+    border-color: rgb(255, 255, 255);
+}
+
+.battery__fill {
+    height: 100%;
+    background-color: rgb(255, 255, 255);
+}
+
+.battery__tip {
+    width: 3px;
+    height: 8px;
+    background-color: rgb(255, 255, 255);
+}
+
+.battery--low .battery__fill {
+    background-color: rgb(255, 80, 96);
+}
+
+.battery--charging .battery__fill {
+    background-color: rgb(120, 230, 120);
+}
+
+/* Camera mode: a phone filming the game */
+
+.camera-mode {
+    --primary: rgb(200, 200, 200);
+    --secondary: rgb(20, 20, 20);
+    position: absolute;
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    background-color: black;
+}
+
+.camera-mode-view {
+    position: absolute;
+}
+
+.camera-mode-bar {
+    position: absolute;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.camera-mode-bar-slot {
+    width: 96px;
+    height: 72px;
+    align-items: center;
+    justify-content: center;
+}
+
+.camera-mode-done {
+    min-width: 96px;
+    min-height: var(--control-min-height, 46px);
+    margin: 0;
+    border-width: var(--panel-border-width, 2px);
+    border-color: var(--primary);
+    background-color: var(--secondary);
+    color: white;
+    -unity-text-align: middle-center;
+}
+
+.camera-mode-record {
+    width: 72px;
+    height: 72px;
+    align-items: center;
+    justify-content: center;
+    border-width: 4px;
+    border-color: white;
+    background-color: rgba(0, 0, 0, 0.4);
+}
+
+.camera-mode-record-core {
+    width: 52px;
+    height: 52px;
+    background-color: rgb(255, 0, 38);
+    transition-property: width, height;
+    transition-duration: 0.12s;
+}
+
+.camera-mode-record--recording > .camera-mode-record-core {
+    width: 26px;
+    height: 26px;
+}
+
+.camera-mode-record--busy {
+    opacity: 0.4;
+}
+
+.camera-mode-status {
+    position: absolute;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+}
+
+.camera-mode-status > .chip {
+    margin-left: var(--spacing-small, 4px);
+    font-size: var(--font-size-body, 20px);
+}
+
+.camera-mode-status > .camera-mode-chip--switchable {
+    padding-top: var(--spacing-medium, 8px);
+    padding-bottom: var(--spacing-medium, 8px);
+    padding-left: var(--spacing-large, 12px);
+    padding-right: var(--spacing-large, 12px);
+    background-color: var(--secondary);
+    border-width: var(--panel-border-width, 2px);
+    border-color: var(--primary);
+    color: white;
+}
+
+.camera-mode-message {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 50%;
+    color: white;
+    font-size: var(--font-size-body, 20px);
+    -unity-font-definition: var(--font-bold);
+    -unity-text-align: middle-center;
+    text-shadow: 0 0 4px black;
+}

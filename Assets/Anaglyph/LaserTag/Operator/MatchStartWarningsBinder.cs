@@ -4,12 +4,9 @@ using Anaglyph.Menu;
 using UnityEngine.UIElements;
 using static Anaglyph.Menu.UIQuery;
 
-namespace Anaglyph.LaserTag.Interface
+namespace Anaglyph.LaserTag.Operator
 {
-	/// <summary>
-	/// Presents MatchStartWarningsPage over the match settings, listing what the map lacks
-	/// for the chosen settings. Shared by the headset menu and the desktop operator panel.
-	/// </summary>
+	/// <summary>Shows the operator which objects the match still needs.</summary>
 	public sealed class MatchStartWarningsBinder : IDisposable
 	{
 		public const string PageName = "match-start-warnings-modal";
@@ -21,22 +18,13 @@ namespace Anaglyph.LaserTag.Interface
 		private readonly Label missingFlagsWarning;
 		private readonly UIEventBindings bindings = new();
 
-		/// <param name="editMap">Opens map editing. The page offers no edit button without it.</param>
-		public MatchStartWarningsBinder(NavView matchNavigation, Action editMap = null)
+		public MatchStartWarningsBinder(NavView matchNavigation)
 		{
 			this.matchNavigation = matchNavigation;
 			page = matchNavigation.GetPage(PageName);
 			missingBasesWarning = Require<Label>(page, "missing-bases-warning");
 			missingFlagsWarning = Require<Label>(page, "missing-flags-warning");
 
-			Button editMapButton = Require<Button>(page, "match-warnings-edit-map-button");
-			SetShown(editMapButton, editMap != null);
-			if (editMap != null)
-				bindings.Click(editMapButton, () =>
-				{
-					Dismiss();
-					editMap();
-				});
 			bindings.Click(Require<Button>(page, "match-warnings-dismiss-button"), Dismiss);
 		}
 

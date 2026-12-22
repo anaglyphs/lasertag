@@ -28,7 +28,6 @@
     align-items: center;
 }
 
-
 .catalog-maps {
     margin-left: 12px;
     padding-left: 12px;
@@ -108,11 +107,6 @@
     background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/pencil.svg");
 }
 
-.catalog-load {
-    background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/chevron.svg");
-    background-size: 14px 24px;
-}
-
 .catalog-delete {
     background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/trash.svg");
 }
@@ -147,15 +141,15 @@
     background-image: none;
 }
 
-.layout-actions > .unity-button {
-    flex-basis: 0;
-    min-width: 0;
+.map-actions {
+    flex-direction: row;
+    flex-shrink: 0;
 }
 
-.recognizing-space-label {
+.map-actions > .unity-button {
     flex-grow: 1;
-    white-space: normal;
-    -unity-text-align: middle-center;
+    flex-basis: 0;
+    min-width: 0;
 }
 
 .catalog-new-map {

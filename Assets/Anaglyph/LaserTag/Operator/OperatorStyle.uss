@@ -6,6 +6,118 @@
     --font-size-small: 18px;
 }
 
+.unity-tab__header {
+    --text-color: var(--secondary, rgb(20, 20, 20));
+    background-color: var(--primary, rgb(150, 150, 150));
+    border-width: 0;
+    min-height: var(--control-min-height, 46px);
+    font-size: var(--font-size-body, 20px);
+    padding: 0;
+    padding-left: var(--spacing-large, 12px);
+    padding-right: var(--spacing-large, 12px);
+    margin-right: var(--spacing-small, 4px);
+    justify-content: center;
+}
+
+.unity-tab__header:checked,
+.unity-tab__header:hover:enabled {
+    background-color: var(--highlight);
+}
+
+.unity-tab__header-label {
+    -unity-text-align: middle-center;
+    margin: 0;
+    color: var(--secondary, rgb(20, 20, 20));
+}
+
+.unity-tab__header-underline {
+    display: none;
+}
+
+.unity-tab-view__content-viewport {
+    background-color: transparent;
+}
+
+.unity-tab-view__header-container {
+    background-color: transparent;
+    width: 100%;
+    border-bottom-width: 0;
+    padding-top: var(--spacing-medium, 8px);
+    padding-left: var(--spacing-medium, 8px);
+    padding-right: var(--spacing-medium, 8px);
+}
+
+.unity-tab__content-container {
+    flex-grow: 1;
+    padding-top: 0;
+}
+
+.unity-tab-view__content-container,
+.unity-tab {
+    flex-grow: 1;
+    min-height: 0;
+}
+
+.unity-multi-column-header {
+    min-height: auto;
+}
+
+.unity-multi-column-header,
+.unity-multi-column-header__column,
+.unity-multi-column-header__column__content-container {
+    --text-color: var(--secondary, rgb(20, 20, 20));
+    background-color: var(--primary, rgb(150, 150, 150));
+    border-color: var(--primary, rgb(150, 150, 150));
+}
+
+.unity-multi-column-header__column:hover,
+.unity-multi-column-header__column:hover .unity-multi-column-header__column__content-container {
+    background-color: var(--highlight);
+}
+
+.unity-multi-column-header__column__title {
+    color: var(--secondary, rgb(20, 20, 20));
+}
+
+.unity-collection-view__item:hover:enabled,
+.unity-collection-view__item--selected {
+    --text-color: var(--secondary, rgb(20, 20, 20));
+    background-color: var(--highlight);
+}
+
+.unity-two-pane-split-view__dragline-anchor {
+    position: absolute;
+    background-color: var(--primary, rgb(150, 150, 150));
+}
+
+.unity-two-pane-split-view__dragline-anchor:hover {
+    background-color: var(--highlight);
+}
+
+.unity-two-pane-split-view__dragline-anchor--horizontal {
+    width: 4px;
+    height: 100%;
+}
+
+.unity-two-pane-split-view__dragline-anchor--vertical {
+    height: 4px;
+    width: 100%;
+}
+
+.unity-two-pane-split-view__dragline--horizontal {
+    position: absolute;
+    width: 12px;
+    height: 100%;
+    left: -4px;
+}
+
+.unity-two-pane-split-view__dragline--vertical {
+    position: absolute;
+    height: 12px;
+    width: 100%;
+    top: -4px;
+}
+
 /* A split view whose second pane is fixed draws its divider over that pane's edge and leaves the
    gap it reserves for the divider empty; shift the divider into the gap. */
 #main-split > .unity-two-pane-split-view__dragline-anchor {
@@ -15,12 +127,6 @@
 /* Split view dividers separate the panels */
 #root-split .menu-root {
     border-width: 0;
-}
-
-.operator-panel {
-    align-self: flex-start;
-    width: 620px;
-    background-color: rgb(0, 12, 24);
 }
 
 #session-address {
@@ -59,32 +165,12 @@
     opacity: 0.7;
 }
 
-.client-list-content {
-    min-width: 300px;
-}
 
-#sidebar {
-    min-width: 260px;
-}
 
-#tabs {
-    min-height: 160px;
-}
-
-/* Tabs sit flush on the view they switch, inset from the panel edge everywhere else */
-#tabs .unity-tab-view__header-container {
-    border-bottom-width: 0;
-    padding-top: var(--spacing-medium, 8px);
-    padding-left: var(--spacing-medium, 8px);
-    padding-right: var(--spacing-medium, 8px);
-}
-
-#tabs .unity-tab__header {
-    border-width: 0;
-}
-
-#tabs .unity-tab__content-container {
-    padding-top: 0;
+.map-editing-unsupported {
+    flex-grow: 1;
+    white-space: normal;
+    -unity-text-align: middle-center;
 }
 
 #quest-devices .unity-toggle__text {
@@ -99,11 +185,6 @@
 #quest-devices .body-copy {
     margin-top: 0;
     font-size: var(--font-size-small);
-}
-
-#viewport {
-    min-height: 160px;
-    min-width: 200px;
 }
 
 .popup-backdrop {
@@ -155,12 +236,5 @@
     font-size: 36px;
     -unity-font-definition: var(--font-bold);
     color: rgb(255, 255, 255);
-    -unity-text-align: middle-center;
-}
-
-.qr-popup-hint {
-    margin-top: 10px;
-    font-size: 20px;
-    color: rgba(255, 255, 255, 0.65);
     -unity-text-align: middle-center;
 }

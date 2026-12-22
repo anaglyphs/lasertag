@@ -35,19 +35,19 @@
 }
 
 .match-icon--ramp-1 {
-	background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Main Menu/Game/ramp-1.svg");
+	background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/ramp-1.svg");
 }
 .match-icon--ramp-2 {
-	background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Main Menu/Game/ramp-2.svg");
+	background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/ramp-2.svg");
 }
 .match-icon--ramp-3 {
-	background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Main Menu/Game/ramp-3.svg");
+	background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/ramp-3.svg");
 }
 
 /* The infinite-rounds section points onward */
 .detent-field__segment.match-segment--arrow {
 	background-color: transparent;
-	background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Main menu/Game/arrow.svg");
+	background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/arrow.svg");
 	/* Slicing keeps the point's size while the body stretches to the section's width */
 	-unity-slice-right: 15;
 	-unity-slice-left: 0;

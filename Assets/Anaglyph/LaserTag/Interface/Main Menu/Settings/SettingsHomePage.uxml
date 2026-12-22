@@ -1,6 +1,4 @@
 <ui:UXML xmlns:ui="UnityEngine.UIElements" editor-extension-mode="False">
-    <Style src="project://database/Assets/Anaglyph/LaserTag/Interface/LaserTagStyle.uss?fileID=7433441132597879392&amp;guid=9bde092a3b54b4999a5046033ab19531&amp;type=3#LaserTagStyle"/>
-    <Style src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/Settings/SettingsHomePage.uss?fileID=7433441132597879392&amp;guid=53742a5757b3a41aaa72b34510a4d50e&amp;type=3#SettingsHomePage"/>
     <Anaglyph.Menu.NavHeader>
         <Bindings>
             <UnityEngine.Localization.LocalizedString property="Title" table="SettingsMenu" entry="SettingsHomePage.navheader-2.title"/>
@@ -38,7 +36,7 @@
                 </UnityEngine.Localization.LocalizedString>
             </Bindings>
         </ui:Label>
-        <ui:VisualElement style="flex-grow: 1;"/>
+        <ui:VisualElement class="spacer"/>
         <ui:VisualElement name="dominant-eye-row" class="dominance-row xr-only">
             <ui:Button name="dominant-eye-left-button" class="dominance-button dominance-button--eye"/>
             <ui:Label class="dominance-label">

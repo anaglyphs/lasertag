@@ -41,7 +41,6 @@ namespace Anaglyph.LaserTag.Interface
 		private const float ReticleCoreSize = 4;
 		// the game panel as a palette: its header, one row of objects and the start button
 		private const float PaletteHeight = 232;
-		public const string PaletteUssClassName = "game-menu--palette";
 		// hides elements tagged .xr-only
 		public const string TouchThemeResource = "LaserTagTouchTheme";
 		// on each document's root, so a style sheet can tell the screen from the headset
@@ -526,7 +525,8 @@ namespace Anaglyph.LaserTag.Interface
 			float panelTop = top + (orientation == ScreenOrientation.PortraitUpsideDown ? barSpace : Margin);
 			float panelBottom = bottom + (orientation == ScreenOrientation.Portrait ? barSpace : Margin);
 			Place(menuDocument, panelLeft, panelTop, panelRight, panelBottom);
-			DockGamePanelAsPalette(appliedGamePanelIsThePalette, left + Margin, right + Margin, bottom + Margin);
+			if (appliedGamePanelIsThePalette)
+				DockGamePanelAsPalette(left + Margin, right + Margin, bottom + Margin);
 			// over the palette's top right corner
 			deleteAimedObjectButton.style.right = right + Margin;
 			deleteAimedObjectButton.style.bottom = bottom + Margin + PaletteHeight + Margin;
@@ -537,12 +537,10 @@ namespace Anaglyph.LaserTag.Interface
 		}
 
 		// the tab bar is away while the game panel is the palette, so the panel takes the bottom edge
-		private void DockGamePanelAsPalette(bool palette, float left, float right, float bottom)
+		private void DockGamePanelAsPalette(float left, float right, float bottom)
 		{
 			VisualElement root = menu.GamePanel.GetComponent<UIDocument>().rootVisualElement;
 			if (root == null) return;
-			root.EnableInClassList(PaletteUssClassName, palette);
-			if (!palette) return;
 			root.style.left = left;
 			root.style.right = right;
 			root.style.bottom = bottom;

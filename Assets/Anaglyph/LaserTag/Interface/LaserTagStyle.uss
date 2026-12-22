@@ -2,7 +2,6 @@
 	-unity-font-definition: var(--font-regular);
 	color: var(--text-color, rgb(255, 255, 255));
 	--spacing-small: 4px;
-	--spacing-small-negative: -4px;
 	--spacing-medium: 8px;
 	--spacing-large: 12px;
 	--control-icon-spacing: 10px;
@@ -35,6 +34,7 @@
 
 /* Panel colors: neutral unless a panel class follows */
 .menu-root,
+.game-panel,
 .neutral-panel {
 	--primary: rgb(87, 227, 227);
 	--secondary: rgb(11, 0, 25);
@@ -61,18 +61,12 @@
 	--secondary: rgb(20, 0, 25);
 }
 
-.game-panel {
-	--primary: rgb(87, 227, 227);
-	--secondary: rgb(11, 0, 25);
-}
-
 .settings-panel {
 	--primary: rgb(255, 160, 123);
 	--secondary: rgb(16, 0, 4);
 }
 
-.unity-toggle__checkmark,
-.nav-header__back-button {
+.unity-toggle__checkmark {
 	margin-right: var(--control-icon-spacing, 10px);
 }
 
@@ -122,10 +116,10 @@
 }
 
 .unity-base-slider #unity-dragger {
-	background-color: var(--primary, rgb(150, 150, 150));
 	border-width: 0;
 }
 
+.unity-base-slider #unity-dragger,
 .unity-base-slider #unity-fill {
 	background-color: var(--primary, rgb(150, 150, 150));
 }
@@ -191,15 +185,10 @@ RadioButton #unity-checkmark {
 	white-space: normal;
 }
 
-/* Nav titles, and buttons that stand in for them; cap height fills the nav bar */
-.unity-label.nav-header__title,
-.unity-button.nav-title {
-	--text-color: var(--secondary);
-	font-size: var(--font-size-nav-title, 38px);
-	-unity-font-definition: var(--font-nav-title);
-}
-
 .unity-label.nav-header__title {
+	--text-color: var(--secondary);
+	font-size: 38px;
+	-unity-font-definition: var(--font-nav-title);
 	flex-grow: 1;
 	flex-shrink: 1;
 	height: 100%;
@@ -321,6 +310,14 @@ RadioButton #unity-checkmark {
 	background-color: var(--mark-color);
 }
 
+.game-menu-hidden {
+	display: none;
+}
+
+.spacer {
+	flex-grow: 1;
+}
+
 .field-row {
 	margin-top: var(--spacing-small, 4px);
 	margin-bottom: var(--spacing-small, 4px);
@@ -336,12 +333,6 @@ RadioButton #unity-checkmark {
 	white-space: normal;
 	margin-top: var(--spacing-medium, 8px);
 	margin-bottom: var(--spacing-medium, 8px);
-}
-
-.version {
-	margin-top: auto;
-	font-size: var(--font-size-small, 14px);
-	white-space: normal;
 }
 
 .unity-button {
@@ -451,10 +442,7 @@ TextField,
 	background-color: var(--primary, rgb(150, 150, 150));
 }
 
-.unity-base-dropdown .unity-base-dropdown__item:checked {
-	background-color: var(--highlight);
-}
-
+.unity-base-dropdown .unity-base-dropdown__item:checked,
 .unity-base-dropdown .unity-base-dropdown__item:hover:enabled,
 .unity-base-dropdown .unity-base-dropdown__item:focus:enabled {
 	background-color: var(--highlight);
@@ -472,6 +460,14 @@ TextField,
 
 .unity-base-dropdown .unity-base-dropdown__separator {
 	background-color: var(--primary, rgb(150, 150, 150));
+}
+
+.flashing-label {
+	opacity: 1;
+}
+
+.flashing-label.flashing-label--dimmed {
+	opacity: 0.35;
 }
 
 .unity-label {
@@ -658,118 +654,6 @@ ScrollView .unity-scroll-view__horizontal-scroller #unity-dragger {
 	flex-wrap: wrap;
 }
 
-.unity-tab__header {
-	--text-color: var(--secondary, rgb(20, 20, 20));
-	background-color: var(--primary, rgb(150, 150, 150));
-	border-width: var(--control-border-width, 1px);
-	border-bottom-width: 0;
-	border-color: var(--primary, rgb(150, 150, 150));
-	min-height: var(--control-min-height, 46px);
-	font-size: var(--font-size-body, 20px);
-	padding: 0;
-	padding-left: var(--spacing-large, 12px);
-	padding-right: var(--spacing-large, 12px);
-	margin-right: var(--spacing-small, 4px);
-	justify-content: center;
-}
-
-.unity-tab__header:checked,
-.unity-tab__header:hover:enabled {
-	background-color: var(--highlight);
-}
-
-.unity-tab__header-label {
-	-unity-text-align: middle-center;
-	margin: 0;
-	color: var(--secondary, rgb(20, 20, 20));
-}
-
-.unity-tab__header-underline {
-	display: none;
-}
-
-.unity-tab-view__content-viewport {
-	background-color: transparent;
-}
-
-.unity-tab-view__header-container {
-	background-color: rgba(0, 0, 0, 0);
-	border-bottom-width: var(--control-border-width, 1px);
-	border-bottom-color: var(--primary, rgb(150, 150, 150));
-	width: 100%;
-}
-
-.unity-tab__content-container {
-	flex-grow: 1;
-	padding-top: var(--spacing-medium, 8px);
-}
-
-.unity-tab-view__content-container,
-.unity-tab {
-	flex-grow: 1;
-	min-height: 0;
-}
-
-.unity-multi-column-header {
-	min-height: auto;
-}
-
-.unity-multi-column-header,
-.unity-multi-column-header__column,
-.unity-multi-column-header__column__content-container {
-	--text-color: var(--secondary, rgb(20, 20, 20));
-	background-color: var(--primary, rgb(150, 150, 150));
-	border-color: var(--primary, rgb(150, 150, 150));
-}
-
-.unity-multi-column-header__column:hover,
-.unity-multi-column-header__column:hover .unity-multi-column-header__column__content-container {
-	background-color: var(--highlight);
-}
-
-.unity-multi-column-header__column__title {
-	color: var(--secondary, rgb(20, 20, 20));
-}
-
-.unity-collection-view__item:hover:enabled,
-.unity-collection-view__item--selected {
-	--text-color: var(--secondary, rgb(20, 20, 20));
-	background-color: var(--highlight);
-}
-
-.unity-two-pane-split-view__dragline-anchor {
-	position: absolute;
-	background-color: var(--primary, rgb(150, 150, 150));
-}
-
-.unity-two-pane-split-view__dragline-anchor:hover {
-	background-color: var(--highlight);
-}
-
-.unity-two-pane-split-view__dragline-anchor--horizontal {
-	width: 4px;
-	height: 100%;
-}
-
-.unity-two-pane-split-view__dragline-anchor--vertical {
-	height: 4px;
-	width: 100%;
-}
-
-.unity-two-pane-split-view__dragline--horizontal {
-	position: absolute;
-	width: 12px;
-	height: 100%;
-	left: -4px;
-}
-
-.unity-two-pane-split-view__dragline--vertical {
-	position: absolute;
-	height: 12px;
-	width: 100%;
-	top: -4px;
-}
-
 .chip {
 	margin-right: var(--spacing-small, 4px);
 	padding-left: 6px;
@@ -808,115 +692,4 @@ ScrollView .unity-scroll-view__horizontal-scroller #unity-dragger {
 
 .team-blue {
 	color: rgb(0, 191, 255);
-}
-
-.team-red-bg {
-	background-color: rgb(255, 0, 38);
-}
-
-.team-blue-bg {
-	background-color: rgb(0, 191, 255);
-}
-
-/* Camera mode: a phone filming the game */
-
-.camera-mode {
-	--primary: rgb(200, 200, 200);
-	--secondary: rgb(20, 20, 20);
-	position: absolute;
-	left: 0;
-	top: 0;
-	right: 0;
-	bottom: 0;
-	background-color: black;
-}
-
-.camera-mode-view {
-	position: absolute;
-}
-
-.camera-mode-bar {
-	position: absolute;
-	align-items: center;
-	justify-content: space-between;
-}
-
-.camera-mode-bar-slot {
-	width: 96px;
-	height: 72px;
-	align-items: center;
-	justify-content: center;
-}
-
-.camera-mode-done {
-	min-width: 96px;
-	min-height: var(--control-min-height, 46px);
-	margin: 0;
-	border-width: var(--panel-border-width, 2px);
-	border-color: var(--primary);
-	background-color: var(--secondary);
-	color: white;
-	-unity-text-align: middle-center;
-}
-
-.camera-mode-record {
-	width: 72px;
-	height: 72px;
-	align-items: center;
-	justify-content: center;
-	border-width: 4px;
-	border-color: white;
-	background-color: rgba(0, 0, 0, 0.4);
-}
-
-.camera-mode-record-core {
-	width: 52px;
-	height: 52px;
-	background-color: rgb(255, 0, 38);
-	transition-property: width, height;
-	transition-duration: 0.12s;
-}
-
-.camera-mode-record--recording > .camera-mode-record-core {
-	width: 26px;
-	height: 26px;
-}
-
-.camera-mode-record--busy {
-	opacity: 0.4;
-}
-
-.camera-mode-status {
-	position: absolute;
-	flex-direction: row;
-	align-items: center;
-	justify-content: center;
-}
-
-.camera-mode-status > .chip {
-	margin-left: var(--spacing-small, 4px);
-	font-size: var(--font-size-body, 20px);
-}
-
-.camera-mode-status > .camera-mode-chip--switchable {
-	padding-top: var(--spacing-medium, 8px);
-	padding-bottom: var(--spacing-medium, 8px);
-	padding-left: var(--spacing-large, 12px);
-	padding-right: var(--spacing-large, 12px);
-	background-color: var(--secondary);
-	border-width: var(--panel-border-width, 2px);
-	border-color: var(--primary);
-	color: white;
-}
-
-.camera-mode-message {
-	position: absolute;
-	left: 0;
-	right: 0;
-	top: 50%;
-	color: white;
-	font-size: var(--font-size-body, 20px);
-	-unity-font-definition: var(--font-bold);
-	-unity-text-align: middle-center;
-	text-shadow: 0 0 4px black;
 }

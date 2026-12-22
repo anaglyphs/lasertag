@@ -1,7 +1,0 @@
-.flashing-label {
-    opacity: 1;
-}
-
-.flashing-label.flashing-label--dimmed {
-    opacity: 0.35;
-}

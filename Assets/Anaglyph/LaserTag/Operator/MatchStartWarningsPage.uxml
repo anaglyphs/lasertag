@@ -1,5 +1,5 @@
 <ui:UXML xmlns:ui="UnityEngine.UIElements" editor-extension-mode="False">
-    <ui:Style src="project://database/Assets/Anaglyph/LaserTag/Interface/LaserTagStyle.uss?fileID=7433441132597879392&amp;guid=9bde092a3b54b4999a5046033ab19531&amp;type=3#LaserTagStyle"/>
+    <Style src="project://database/Assets/Anaglyph/LaserTag/Interface/LaserTagStyle.uss?fileID=7433441132597879392&amp;guid=9bde092a3b54b4999a5046033ab19531&amp;type=3#LaserTagStyle"/>
     <Anaglyph.Menu.NavHeader>
         <Bindings>
             <UnityEngine.Localization.LocalizedString property="Title" table="GameMenu" entry="match-start-warnings.title"/>
@@ -16,11 +16,6 @@
                 <UnityEngine.Localization.LocalizedString property="text" table="GameMenu" entry="flags.required-instructions"/>
             </Bindings>
         </ui:Label>
-        <ui:Button name="match-warnings-edit-map-button">
-            <Bindings>
-                <UnityEngine.Localization.LocalizedString property="text" table="GameMenu" entry="bases.edit-map"/>
-            </Bindings>
-        </ui:Button>
         <ui:Button name="match-warnings-dismiss-button">
             <Bindings>
                 <UnityEngine.Localization.LocalizedString property="text" table="ConnectionMenu" entry="ConnectionErrorPage.dismiss-error-button.text"/>
