@@ -1,3 +1,4 @@
+using Anaglyph.LaserTag.Matches;
 using Anaglyph.LaserTag.Player;
 using Anaglyph.LaserTag.Player.Teams;
 using UnityEngine;
@@ -68,6 +69,7 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 				? shooter.Team
 				: (byte)0;
 
+			if (bullet.Shot.fromBot) team = MatchReferee.Instance.BotTeam;
 			Color color = Teams.Colors[team == 0 ? Teams.Red : team];
 
 			pointLight.color = color;

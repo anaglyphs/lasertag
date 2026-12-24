@@ -5,9 +5,9 @@ using Anaglyph.LaserTag.Player;
 using Anaglyph.LaserTag.Player.Teams;
 using Anaglyph.Netcode;
 using Anaglyph.Netcode.SyncVariables;
-using Anaglyph.VariableObjects;
 using Anaglyph.XR.DepthKit.EnvScanning;
 using UnityEngine;
+using UnityEngine.Serialization;
 
 namespace Anaglyph.LaserTag.Matches
 {
@@ -39,9 +39,10 @@ namespace Anaglyph.LaserTag.Matches
 	public struct MatchSettings
 	{
 		public const float MaxHealth = 100;
+		public const int MaxExtraBots = 4;
 
 		public bool teams;
-		public bool spawnZombies;
+		[FormerlySerializedAs("spawnBots")] public byte extraBots;
 		public RespawnCondition respawnCondition;
 		public float respawnSeconds;
 		public float healthRegenPerSecond;
@@ -50,7 +51,6 @@ namespace Anaglyph.LaserTag.Matches
 		public byte pointsPerKill;
 		public byte pointsPerSecondHoldingPoint;
 		public byte pointsPerFlagCapture;
-		public byte pointsPerZombieKill;
 
 		public WinCondition winCondition;
 		public int roundTimeSeconds;
@@ -91,7 +91,6 @@ namespace Anaglyph.LaserTag.Matches
 			return new MatchSettings
 			{
 				teams = true,
-				spawnZombies = false,
 				respawnCondition = RespawnCondition.NextRound,
 				respawnSeconds = 3,
 				healthRegenPerSecond = 5,
@@ -100,7 +99,6 @@ namespace Anaglyph.LaserTag.Matches
 				pointsPerKill = 1,
 				pointsPerSecondHoldingPoint = 1,
 				pointsPerFlagCapture = 0,
-				pointsPerZombieKill = 1,
 
 				winCondition = WinCondition.ReachScore,
 				roundTimeSeconds = 60 * 2,
@@ -114,7 +112,6 @@ namespace Anaglyph.LaserTag.Matches
 			return new MatchSettings
 			{
 				teams = false,
-				spawnZombies = false,
 				respawnCondition = RespawnCondition.Timer,
 				respawnSeconds = 5,
 				healthRegenPerSecond = 5,
@@ -123,7 +120,6 @@ namespace Anaglyph.LaserTag.Matches
 				pointsPerKill = 0,
 				pointsPerSecondHoldingPoint = 0,
 				pointsPerFlagCapture = 0,
-				pointsPerZombieKill = 0,
 
 				winCondition = WinCondition.None,
 				roundTimeSeconds = 0,
@@ -201,10 +197,8 @@ namespace Anaglyph.LaserTag.Matches
 		private readonly int[] lastRoundWins = new int[Teams.NumTeams];
 		private int lastTimerSeconds = int.MinValue;
 		private CancellationTokenSource cancelSrc;
-		private MonsterSpawner[] monsterSpawners;
-
-		[SerializeField, Tooltip("While this headset hosts, every match spawns zombies when this is on.")]
-		private BoolObject hostPrototypeZombiesSetting;
+		private BotSpawner botSpawner;
+		public byte BotTeam { get; private set; }
 
 		[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
 		private static void Init()
@@ -223,7 +217,7 @@ namespace Anaglyph.LaserTag.Matches
 		{
 			Instance = this;
 
-			monsterSpawners = GetComponents<MonsterSpawner>();
+			botSpawner = GetComponent<BotSpawner>();
 
 			settingsSync.Register();
 			startTimeSync.Register();
@@ -239,11 +233,32 @@ namespace Anaglyph.LaserTag.Matches
 			roundWinsSync.Changed += OnRoundWinsChanged;
 			scoreEvent.Received += OnScoreSubmitted;
 			SyncBus.AuthorityChanged += OnAuthorityChanged;
-			if (hostPrototypeZombiesSetting != null)
-				hostPrototypeZombiesSetting.Changed += OnHostPrototypeZombiesChanged;
 
-			ApplyZombieSpawning();
+			ApplyBotSpawning();
 		}
+
+		private void Start() => SubscribeToRoster();
+
+		private void OnEnable()
+		{
+			if (didStart) SubscribeToRoster();
+		}
+
+		private void SubscribeToRoster()
+		{
+			PlayerAvatar.RosterChanged += HandleRosterChange;
+			SyncBus.Deactivated += botSpawner.ForgetHistory;
+			ApplyBotSpawning();
+		}
+
+		private void OnDisable()
+		{
+			if (!didStart) return;
+			PlayerAvatar.RosterChanged -= HandleRosterChange;
+			SyncBus.Deactivated -= botSpawner.ForgetHistory;
+		}
+
+		private void HandleRosterChange(PlayerAvatar player) => ApplyBotSpawning();
 
 		private void OnDestroy()
 		{
@@ -253,8 +268,6 @@ namespace Anaglyph.LaserTag.Matches
 			roundWinsSync.Changed -= OnRoundWinsChanged;
 			scoreEvent.Received -= OnScoreSubmitted;
 			SyncBus.AuthorityChanged -= OnAuthorityChanged;
-			if (hostPrototypeZombiesSetting != null)
-				hostPrototypeZombiesSetting.Changed -= OnHostPrototypeZombiesChanged;
 
 			scoreEvent.Unregister();
 			stateSync.Unregister();
@@ -340,6 +353,21 @@ namespace Anaglyph.LaserTag.Matches
 			}
 
 			return anyParticipating;
+		}
+
+		private bool TryGetRoundWinner(out byte winner)
+		{
+			if (BotTeam == 0) return TryGetEliminationWinner(out winner);
+
+			foreach (PlayerAvatar player in PlayerAvatar.All.Values)
+			{
+				if (!player.IsRoundParticipant || !player.IsAlive) continue;
+				winner = player.Team;
+				return botSpawner.Eliminated;
+			}
+
+			winner = botSpawner.Eliminated ? (byte)0 : BotTeam;
+			return true;
 		}
 
 		// A round is decided by elimination once every living player is on one
@@ -463,47 +491,47 @@ namespace Anaglyph.LaserTag.Matches
 
 		private void OnSettingsChanged(MatchSettings old, MatchSettings settings)
 		{
-			ApplyZombieSpawning();
+			ApplyBotSpawning();
 		}
 
 		private void OnAuthorityChanged(bool isAuthority)
 		{
-			ApplyZombieSpawning();
+			if (!isAuthority) botSpawner.ForgetHistory();
+			ApplyBotSpawning();
 		}
 
-		private void OnHostPrototypeZombiesChanged(bool enabled)
+		private static byte FindEmptyTeam(out int players)
 		{
-			ApplyZombieSpawning();
+			players = 0;
+			byte occupied = 0;
+			foreach (PlayerAvatar player in PlayerAvatar.All.Values)
+			{
+				if (!player.IsRoundParticipant) continue;
+				if (occupied != 0 && occupied != player.Team) return 0;
+				occupied = player.Team;
+				players++;
+			}
+
+			return occupied switch
+			{
+				Teams.Red => Teams.Blue,
+				Teams.Blue => Teams.Red,
+				_ => 0
+			};
 		}
 
-		// The host's setting overrides whatever settings a match was queued with.
-		private void ApplyHostPrototypeZombies()
+		private void ApplyBotSpawning()
 		{
-			if (!SyncBus.IsAuthority || hostPrototypeZombiesSetting == null) return;
-
-			MatchSettings settings = Settings;
-			if (settings.spawnZombies == hostPrototypeZombiesSetting.Value) return;
-
-			settings.spawnZombies = hostPrototypeZombiesSetting.Value;
-			settingsSync.Request(settings);
-		}
-
-		// Zombies path around the scanned room, so the navmesh has to be built wherever
-		// one might be simulated. Only the authority spawns them, so the session gets a
-		// single stream of monsters rather than one per peer.
-		private void ApplyZombieSpawning()
-		{
-			ApplyHostPrototypeZombies();
-
-			bool zombiesInMatch = Settings.spawnZombies && State != MatchState.NotPlaying;
+			int players = 0;
+			BotTeam = State == MatchState.NotPlaying ? (byte)0 : FindEmptyTeam(out players);
+			bool simulateBots = BotTeam != 0 && SyncBus.IsAuthority;
+			bool playing = simulateBots && State == MatchState.Playing;
+			if (playing)
+				botSpawner.SetRoster(BotTeam, players + Mathf.Min((int)Settings.extraBots, MatchSettings.MaxExtraBots));
+			botSpawner.enabled = playing;
 
 			if (EnvNavMesher.Instance != null)
-				EnvNavMesher.Instance.enabled = zombiesInMatch;
-
-			bool spawning = zombiesInMatch && SyncBus.IsAuthority && State == MatchState.Playing;
-
-			foreach (MonsterSpawner spawner in monsterSpawners)
-				spawner.enabled = spawning;
+				EnvNavMesher.Instance.enabled = simulateBots;
 		}
 
 		private void OnStateChanged(MatchState old, MatchState state)
@@ -523,7 +551,7 @@ namespace Anaglyph.LaserTag.Matches
 					RoundFinished.Invoke();
 			}
 
-			ApplyZombieSpawning();
+			ApplyBotSpawning();
 
 			StateChanged.Invoke(state);
 
@@ -612,7 +640,7 @@ namespace Anaglyph.LaserTag.Matches
 						}
 
 						if (SyncBus.IsAuthority && eliminationEndsRound
-						    && TryGetEliminationWinner(out byte winner))
+						    && TryGetRoundWinner(out byte winner))
 						{
 							EndRound(winner);
 							break;

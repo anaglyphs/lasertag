@@ -1,4 +1,3 @@
-using Anaglyph.LaserTag.Matches;
 using UnityEngine;
 
 namespace Anaglyph.LaserTag.Weapons
@@ -24,7 +23,7 @@ namespace Anaglyph.LaserTag.Weapons
 
 		private void OnDamageDealt(Vector3 position, IDamageable target, IDamageable.Data data)
 		{
-			float normalizedHealth = target.Health / MatchSettings.MaxHealth;
+			float normalizedHealth = target.Health / target.MaxHealth;
 			
 			// already reflects this hit - the avatar drops its health locally before this fires
 			// pitch lives on the source, so this retunes shots that are still ringing out

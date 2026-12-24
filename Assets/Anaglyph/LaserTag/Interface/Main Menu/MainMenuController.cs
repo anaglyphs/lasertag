@@ -45,7 +45,6 @@ namespace Anaglyph.LaserTag.Interface
 		[Tooltip("Faces the player on the back of the central menu")]
 		[SerializeField] private UIToolkitPanelXRSetup secretsPanel;
 		[SerializeField] private float secretsPanelGapBehindGamePanelInMeters = 0.01f;
-		[SerializeField] private BoolObject hostPrototypeZombiesSetting;
 		[SerializeField] private BoolObject infiniteGrenadesSetting;
 		[SerializeField] private BoolObject hostExperimentalFeaturesSetting;
 
@@ -82,7 +81,6 @@ namespace Anaglyph.LaserTag.Interface
 		private GateMenu.AccessState displayedAccess;
 		private bool initializedVisibility;
 		private readonly UIEventBindings secretsBindings = new();
-		private Toggle hostPrototypeZombiesToggle;
 		private Toggle infiniteGrenadesToggle;
 		private Toggle hostExperimentalFeaturesToggle;
 		private int protectedMenuPressCount;
@@ -369,7 +367,6 @@ namespace Anaglyph.LaserTag.Interface
 		private void OnDestroy()
 		{
 			secretsBindings.Dispose();
-			if (hostPrototypeZombiesToggle != null) hostPrototypeZombiesSetting.Changed -= OnHostPrototypeZombiesChanged;
 			if (infiniteGrenadesToggle != null) infiniteGrenadesSetting.Changed -= OnInfiniteGrenadesChanged;
 			if (hostExperimentalFeaturesToggle != null) hostExperimentalFeaturesSetting.Changed -= OnHostExperimentalFeaturesChanged;
 			showMenuAction.performed -= OnShowMenuPerformed;
@@ -398,11 +395,6 @@ namespace Anaglyph.LaserTag.Interface
 		private void BindSecrets()
 		{
 			VisualElement root = secretsPanel.GetComponent<UIDocument>().rootVisualElement;
-			hostPrototypeZombiesToggle = Require<Toggle>(root, "host-prototype-zombies-toggle");
-			secretsBindings.Value(hostPrototypeZombiesToggle, change => hostPrototypeZombiesSetting.Value = change.newValue);
-			hostPrototypeZombiesSetting.Changed += OnHostPrototypeZombiesChanged;
-			OnHostPrototypeZombiesChanged(hostPrototypeZombiesSetting.Value);
-
 			infiniteGrenadesToggle = Require<Toggle>(root, "infinite-grenades-toggle");
 			secretsBindings.Value(infiniteGrenadesToggle, change => infiniteGrenadesSetting.Value = change.newValue);
 			infiniteGrenadesSetting.Changed += OnInfiniteGrenadesChanged;
@@ -413,8 +405,6 @@ namespace Anaglyph.LaserTag.Interface
 			hostExperimentalFeaturesSetting.Changed += OnHostExperimentalFeaturesChanged;
 			OnHostExperimentalFeaturesChanged(hostExperimentalFeaturesSetting.Value);
 		}
-
-		private void OnHostPrototypeZombiesChanged(bool enabled) => hostPrototypeZombiesToggle.SetValueWithoutNotify(enabled);
 
 		private void OnInfiniteGrenadesChanged(bool enabled) => infiniteGrenadesToggle.SetValueWithoutNotify(enabled);
 

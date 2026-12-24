@@ -59,8 +59,8 @@ MonoBehaviour:
     m_Key: GameMatchSettingsPage.respawn-field.label
     m_Metadata:
       m_Items: []
-  - m_Id: 212852830
-    m_Key: GameMatchSettingsPage.spawn-zombies-toggle.text
+  - m_Id: 212852829
+    m_Key: GameMatchSettingsPage.extra-bots-field.label
     m_Metadata:
       m_Items: []
   - m_Id: 212852831

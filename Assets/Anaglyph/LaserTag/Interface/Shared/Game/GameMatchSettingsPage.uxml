@@ -88,11 +88,11 @@
                     </Bindings>
                 </Anaglyph.Menu.DetentMark>
             </Anaglyph.Menu.DetentField>
-            <ui:Toggle name="spawn-zombies-toggle" style="display: none;">
+            <Anaglyph.Menu.DetentField name="extra-bots-field">
                 <Bindings>
-                    <UnityEngine.Localization.LocalizedString property="text" table="GameMenu" entry="GameMatchSettingsPage.spawn-zombies-toggle.text"/>
+                    <UnityEngine.Localization.LocalizedString property="label" table="GameMenu" entry="GameMatchSettingsPage.extra-bots-field.label"/>
                 </Bindings>
-            </ui:Toggle>
+            </Anaglyph.Menu.DetentField>
         </Anaglyph.Menu.PagedView>
         <ui:VisualElement name="match-actions" class="match-actions" style="margin-top: 0; margin-right: 0; margin-bottom: 0; margin-left: 0;">
             <ui:Button name="setup-map-button">

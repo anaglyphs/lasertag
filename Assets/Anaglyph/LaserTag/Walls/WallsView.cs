@@ -207,6 +207,7 @@ namespace Anaglyph.LaserTag.Walls
 				MeshCollider solid = piece.GetComponent<MeshCollider>();
 				solid.sharedMesh = null;
 				solid.sharedMesh = filter.sharedMesh;
+				piece.FitObstacle(from.position, to.position, segment.height);
 			}
 			Trim(segmentPieces, segments.Count);
 
@@ -291,7 +292,11 @@ namespace Anaglyph.LaserTag.Walls
 				touch.direction = 1;
 				touch.radius = nodeTouchRadius;
 			}
-			else made.AddComponent<MeshCollider>();
+			else
+			{
+				made.layer = LayerMask.NameToLayer(WallPiece.SolidLayerName);
+				made.AddComponent<MeshCollider>();
+			}
 
 			WallPiece piece = made.AddComponent<WallPiece>();
 			pool.Add(piece);

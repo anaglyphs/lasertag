@@ -62,8 +62,8 @@ MonoBehaviour:
     m_Localized: respawn
     m_Metadata:
       m_Items: []
-  - m_Id: 212852830
-    m_Localized: Spawn zombies (experimental)
+  - m_Id: 212852829
+    m_Localized: extra bots
     m_Metadata:
       m_Items: []
   - m_Id: 212852831

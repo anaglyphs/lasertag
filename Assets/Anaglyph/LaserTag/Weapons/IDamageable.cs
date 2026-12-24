@@ -14,6 +14,7 @@ namespace Anaglyph.LaserTag.Weapons
 		}
 
 		public float Health { get; }
+		public float MaxHealth { get; }
 
 		public void Damage(Data data);
 

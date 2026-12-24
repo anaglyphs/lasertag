@@ -1,4 +1,5 @@
 using Anaglyph.LaserTag.Matches;
+using Anaglyph.LaserTag.Weapons;
 using Unity.Netcode;
 using UnityEngine;
 
@@ -77,6 +78,13 @@ namespace Anaglyph.LaserTag.Player
 		private void OnDied(ulong killerId)
 		{
 			avatar.SetAlive(false);
+
+			if (killerId == ProjectileHit.BotId && MatchReferee.State == MatchState.Playing)
+			{
+				MatchReferee referee = MatchReferee.Instance;
+				referee.Score(referee.BotTeam, MatchReferee.Settings.pointsPerKill);
+				return;
+			}
 
 			if (!PlayerAvatar.All.TryGetValue(killerId, out PlayerAvatar killer))
 				return;

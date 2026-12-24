@@ -106,6 +106,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 
 		/// <summary>Every chunk is about to be destroyed: the scan was cleared.</summary>
 		public event Action ChunksCleared = delegate { };
+		public int ChunksClearedCount => chunksClearedCount;
 
 		private readonly Dictionary<int, Chunk> chunks = new();
 		private readonly List<Chunk> chunksList = new();

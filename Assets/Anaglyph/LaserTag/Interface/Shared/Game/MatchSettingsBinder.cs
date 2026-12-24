@@ -33,7 +33,7 @@ namespace Anaglyph.LaserTag.Interface
 		private readonly DetentField roundsField;
 		private readonly DetentField damageField;
 		private readonly DetentField respawnField;
-		private readonly Toggle spawnZombiesToggle;
+		private readonly DetentField extraBotsField;
 
 		private readonly UIEventBindings bindings = new();
 
@@ -53,7 +53,9 @@ namespace Anaglyph.LaserTag.Interface
 			roundsField = Require<DetentField>(root, "rounds-field");
 			damageField = Require<DetentField>(root, "damage-field");
 			respawnField = Require<DetentField>(root, "respawn-field");
-			spawnZombiesToggle = Require<Toggle>(root, "spawn-zombies-toggle");
+			extraBotsField = Require<DetentField>(root, "extra-bots-field");
+			extraBotsField.SetTicks(MatchSettings.MaxExtraBots + 1);
+			extraBotsField.FormatValue = choice => choice.ToString();
 			StartButton = Require<Button>(root, "start-button");
 			SetupMapButton = Require<Button>(root, "setup-map-button");
 
@@ -78,7 +80,7 @@ namespace Anaglyph.LaserTag.Interface
 			// A timed respawn shows as at base.
 			RespawnCondition shownRespawn = matchSettings.respawnCondition == RespawnCondition.Timer ? RespawnCondition.InBases : matchSettings.respawnCondition;
 			respawnField.SetValueWithoutNotify(RespawnChoices.IndexOf(shownRespawn));
-			spawnZombiesToggle.SetValueWithoutNotify(matchSettings.spawnZombies);
+			extraBotsField.SetValueWithoutNotify(matchSettings.extraBots);
 
 			SetPoints(pointsField.value);
 			SetEnd(endField.value);
@@ -99,7 +101,7 @@ namespace Anaglyph.LaserTag.Interface
 			bindings.Value(roundsField, change => SetRounds(change.newValue));
 			bindings.Value(damageField, change => SetDamage(change.newValue));
 			bindings.Value(respawnField, change => SetRespawnCondition(change.newValue));
-			bindings.Value(spawnZombiesToggle, change => matchSettings.spawnZombies = change.newValue);
+			bindings.Value(extraBotsField, change => matchSettings.extraBots = (byte)change.newValue);
 		}
 
 		public void Dispose()

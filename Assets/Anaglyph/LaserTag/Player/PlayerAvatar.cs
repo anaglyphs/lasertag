@@ -4,6 +4,7 @@ using Anaglyph.LaserTag.Matches;
 using Anaglyph.LaserTag.Objects.Gameplay.Base;
 using Anaglyph.LaserTag.Player.Teams;
 using Anaglyph.LaserTag.Weapons;
+using Anaglyph.Netcode.SyncVariables;
 using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.Events;
@@ -18,12 +19,14 @@ namespace Anaglyph.LaserTag.Player
 		public const string Tag = "Player";
 
 		[SerializeField] private Transform headTransform;
+		[SerializeField] private SphereCollider helmet;
 		[SerializeField] private Transform bodyTransform;
 		[SerializeField] private Transform leftHandTransform;
 		[SerializeField] private Transform rightHandTransform;
 
 		// [SerializeField] private Transform torsoTransform;
 		public Transform HeadTransform => headTransform;
+		public Vector3 HeadCenter => helmet.transform.TransformPoint(helmet.center);
 		public Transform LeftHandTransform => leftHandTransform;
 		public Transform RightHandTransform => rightHandTransform;
 		// public Transform TorsoTransform => torsoTransform;
@@ -69,6 +72,7 @@ namespace Anaglyph.LaserTag.Player
 		/// so reading the synced value alone would report several bullets in a row as the same hit.
 		/// </summary>
 		public float Health { get; private set; } = MatchSettings.MaxHealth;
+		public float MaxHealth => MatchSettings.MaxHealth;
 
 		/// <summary>Owner only - the local player's health is the source of truth. Synced in whole points, rounded up so a living player never reads as 0.</summary>
 		internal void SetHealth(float health) => healthSync.Value = Mathf.Ceil(health);
@@ -92,6 +96,8 @@ namespace Anaglyph.LaserTag.Player
 		public static PlayerAvatar Local { get; private set; }
 		public static Dictionary<ulong, PlayerAvatar> All { get; private set; } = new();
 		public static List<PlayerAvatar> OtherPlayers { get; private set; } = new();
+		public static event Action<PlayerAvatar> RosterChanged = delegate { };
+		public static event Action<PlayerAvatar, ushort> BotShotLanded = delegate { };
 		public static event Action<PlayerAvatar, PlayerAvatar> OnPlayerKilledPlayer = delegate { };
 
 		[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
@@ -100,6 +106,8 @@ namespace Anaglyph.LaserTag.Player
 			All = new Dictionary<ulong, PlayerAvatar>();
 			OtherPlayers = new List<PlayerAvatar>();
 			Local = null;
+			RosterChanged = delegate { };
+			BotShotLanded = delegate { };
 			OnPlayerKilledPlayer = delegate { };
 		}
 
@@ -126,6 +134,32 @@ namespace Anaglyph.LaserTag.Player
 			TryGetComponent(out teamOwner);
 		}
 
+		private void Start() => Subscribe();
+
+		private void OnEnable()
+		{
+			if (didStart) Subscribe();
+		}
+
+		private void Subscribe()
+		{
+			teamOwner.TeamChanged += HandleTeamChange;
+			participationSync.OnValueChanged += HandleParticipationChange;
+			if (IsSpawned) RosterChanged.Invoke(this);
+		}
+
+		private void OnDisable()
+		{
+			if (!didStart) return;
+			teamOwner.TeamChanged -= HandleTeamChange;
+			participationSync.OnValueChanged -= HandleParticipationChange;
+		}
+
+		private void HandleTeamChange(byte team) => RosterChanged.Invoke(this);
+
+		private void HandleParticipationChange(ParticipationState previous, ParticipationState current) =>
+			RosterChanged.Invoke(this);
+
 		public override void OnNetworkSpawn()
 		{
 			if (IsOwner)
@@ -138,6 +172,7 @@ namespace Anaglyph.LaserTag.Player
 			// synced values arrive before spawn, so nothing raises OnValueChanged for them
 			Health = healthSync.Value;
 			RefreshParticipation();
+			if (didStart) RosterChanged.Invoke(this);
 		}
 
 		public override void OnNetworkDespawn()
@@ -145,6 +180,7 @@ namespace Anaglyph.LaserTag.Player
 			SetSpatialPresence(false);
 			OtherPlayers.Remove(this);
 			All.Remove(OwnerClientId);
+			RosterChanged.Invoke(this);
 
 			// leaving this pointing at a destroyed avatar makes every `Local?.` call throw
 			if (Local == this)
@@ -247,17 +283,30 @@ namespace Anaglyph.LaserTag.Player
 		[Rpc(SendTo.Owner)]
 		private void RequestProjectileDamageRpc(ProjectileHit hit, RpcParams rpc = default)
 		{
-			if (!IsOwner || !CanInteract || rpc.Receive.SenderClientId != hit.damage.playerID) return;
-			ApplyProjectileDamageRpc(hit.damage, hit.position);
+			if (!IsOwner || !CanInteract) return;
+			if (hit.damage.playerID == ProjectileHit.BotId)
+			{
+				if (IsInFriendlyBase && MatchReferee.Settings.respawnCondition != RespawnCondition.NextRound) return;
+				if (!IsRoundParticipant || MatchReferee.State != MatchState.Playing ||
+				    MatchReferee.Instance.BotTeam == 0 || MatchReferee.Instance.BotTeam == Team ||
+				    !SyncBus.Active || rpc.Receive.SenderClientId != SyncBus.Current.OwnerClientId) return;
+			}
+			else if (rpc.Receive.SenderClientId != hit.damage.playerID) return;
+
+			ApplyProjectileDamageRpc(hit);
 		}
 
 		[Rpc(SendTo.Everyone, InvokePermission = RpcInvokePermission.Owner)]
-		private void ApplyProjectileDamageRpc(IDamageable.Data data, Vector3 position)
+		private void ApplyProjectileDamageRpc(ProjectileHit hit)
 		{
+			IDamageable.Data data = hit.damage;
+			// The owner has accepted this hit. Damage callbacks can end the round and despawn the squad.
+			if (data.playerID == ProjectileHit.BotId)
+				BotShotLanded.Invoke(this, hit.shotId);
 			if (!ApplyDamage(data.damage, data.playerID)) return;
 			// a player caught in their own blast gets no hit marker
 			if (NetworkManager.LocalClientId == data.playerID && data.playerID != OwnerClientId)
-				IDamageable.NotifyDamageDealt(position, this, data);
+				IDamageable.NotifyDamageDealt(hit.position, this, data);
 		}
 
 		private bool ApplyDamage(float damage, ulong damagedBy)

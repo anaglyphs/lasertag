@@ -127,7 +127,6 @@ MonoBehaviour:
   gamePanelJumpHeightInMeters: 0.3
   secretsPanel: {fileID: 4584396281080603223}
   secretsPanelGapBehindGamePanelInMeters: 0.01
-  hostPrototypeZombiesSetting: {fileID: 11400000, guid: 4fbff79f284a84521a5192562a1b40cb, type: 2}
   infiniteGrenadesSetting: {fileID: 11400000, guid: 2218fcd9c078f4a419f2c35d321efb05, type: 2}
   hostExperimentalFeaturesSetting: {fileID: 11400000, guid: e7931fff5bb734fbc94e9b4a8cceb36a, type: 2}
   statusBar: {fileID: 6658489587478642456}

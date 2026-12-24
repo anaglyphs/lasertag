@@ -3185,6 +3185,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   ShowTopMostFoldoutHeaderGroup: 1
   headTransform: {fileID: 1420149355333452064}
+  helmet: {fileID: 6111228259534650957}
   bodyTransform: {fileID: 4338230215912558260}
   leftHandTransform: {fileID: 7101617277615030970}
   rightHandTransform: {fileID: 3726543627519253456}

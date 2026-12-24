@@ -15,6 +15,7 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 	public class BulletPool : MonoBehaviour
 	{
 		public static BulletPool Instance { get; private set; }
+		public event Action<ulong, Bullet.ShotData> ShotLaunched = delegate { };
 
 		[Tooltip("Every bullet a weapon may fire. Shots name their bullet by its place in this list, so it must match on every headset.")]
 		[SerializeField] private Bullet[] prefabs = Array.Empty<Bullet>();
@@ -91,7 +92,9 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 		/// <param name="prefab">A bullet prefab listed in this pool.</param>
 		/// <param name="groupSize">Bullets fired together that share one light, such as a shotgun blast.</param>
 		/// <param name="hitsShooter">For shots fired by something other than the shooter's body, such as a turret.</param>
-		public void Fire(GameObject prefab, Ray ray, ushort groupId = 0, ushort groupSize = 1, bool hitsShooter = false)
+		/// <param name="fromBot">The sending peer simulates the shot without taking credit for it.</param>
+		public ushort Fire(GameObject prefab, Ray ray, ushort groupId = 0, ushort groupSize = 1,
+			bool hitsShooter = false, bool fromBot = false)
 		{
 			int prefabIndex = IndexOf(prefab);
 			ShotMessage message = new()
@@ -102,7 +105,8 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 					serverTimeShot = SharedNetworkTime.TimeAsFloat,
 					groupId = groupId,
 					groupSize = groupSize,
-					hitsShooter = hitsShooter,
+					hitsShooter = hitsShooter || fromBot,
+					fromBot = fromBot,
 				},
 				shotId = nextShotId++,
 				prefabIndex = (byte)prefabIndex,
@@ -110,6 +114,7 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 
 			Launch(SyncBus.LocalClientId, message);
 			shotEvent.Raise(message);
+			return message.shotId;
 		}
 
 		private int IndexOf(GameObject prefab)
@@ -133,6 +138,7 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 			Bullet bullet = pools[message.prefabIndex].Get();
 			flying[(owner, message.shotId)] = bullet;
 			bullet.Launch(owner, message.shotId, message.shot);
+			ShotLaunched.Invoke(owner, message.shot);
 		}
 
 		/// <summary>Called by the shooter's own bullet when it hits something that can take damage.</summary>

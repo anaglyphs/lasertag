@@ -5,8 +5,11 @@ namespace Anaglyph.LaserTag.Weapons
 {
 	public struct ProjectileHit : INetworkSerializeByMemcpy
 	{
+		public const ulong BotId = ulong.MaxValue - 1;
+
 		public IDamageable.Data damage;
 		public Vector3 position;
+		public ushort shotId;
 
 		/// <summary>Damages whatever <paramref name="hit"/> belongs to, on the client dealing the damage.</summary>
 		public static void Deliver(Component hit, ProjectileHit projectileHit)

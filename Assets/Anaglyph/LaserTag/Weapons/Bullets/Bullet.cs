@@ -39,6 +39,7 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 			public ushort groupId;
 			public ushort groupSize;
 			public bool hitsShooter;
+			public bool fromBot;
 
 			public bool IsGrouped => groupSize > 1;
 
@@ -111,8 +112,18 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 				return;
 			}
 
-			if (travelDist > MaxTravelDist)
+			if (travelDist > MaxTravelDist && (!Shot.fromBot || !HasPlayerAhead()))
 				Release();
+		}
+
+		private bool HasPlayerAhead()
+		{
+			Vector3 position = transform.position;
+			Vector3 direction = Shot.ray.direction;
+			foreach (PlayerAvatar player in PlayerAvatar.All.Values)
+				if (player.CanInteract && Vector3.Dot(player.HeadCenter - position, direction) >= 0)
+					return true;
+			return false;
 		}
 
 		// physics otherwise sees moved colliders only after a fixed step
@@ -165,14 +176,17 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 				return;
 
 			float dist = Vector3.Distance(Shot.ray.origin, physHit.point);
+			if (Shot.fromBot && target.GetComponentInParent<PlayerAvatar>() == null) return;
+
 			ProjectileHit.Deliver(target, new ProjectileHit
 			{
 				damage = new IDamageable.Data
 				{
-					playerID = OwnerClientId,
-					damage = damageOverDistance.Evaluate(dist)
+					playerID = Shot.fromBot ? ProjectileHit.BotId : OwnerClientId,
+					damage = Shot.fromBot ? 16 : damageOverDistance.Evaluate(dist)
 				},
-				position = physHit.point
+				position = physHit.point,
+				shotId = ShotId
 			});
 			BulletPool.Instance.SendHit(ShotId, physHit.point, physHit.normal);
 		}
