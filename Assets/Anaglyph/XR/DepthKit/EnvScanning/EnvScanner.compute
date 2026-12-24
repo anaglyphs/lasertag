@@ -84,10 +84,9 @@ bool isMasked(const float2 uv, const float distFromEye)
 //
 // The sensor smears depth across silhouettes: pixels beside a near object read
 // depths between it and the background, which integrate as surfaces trailing back
-// from the edge. Samples within depthJumpRadius sensor pixels of a jump are trusted
-// only to carve free space in front of the jump's near side. Behind it they are not
-// integrated: one viewpoint can't tell open space from space beside a surface that
-// runs along the rays.
+// from the edge. Far-side samples only carve free space in front of the near side.
+// Near-side samples still build surfaces, but their negative band can't extend
+// into previously observed free space.
 //
 // A jump is a step of more than depthJumpRatio of the depth over two pixels. On a
 // 320-pixel, 90° sensor a floor stays under that until about 5° from grazing, which
@@ -271,11 +270,12 @@ float3 frameUVToWorld(const float2 uv, const float z)
 // sharp. false when no usable tap
 // isMask: the nearest pixel is a mask pixel; z is then the mask surface depth and
 // normal faces the eye, and no blending is done
-bool sampleFrame(const float2 uv, out float z, out float3 normal, out bool isMask)
+bool sampleFrame(const float2 uv, out float z, out float3 normal, out bool isMask, out bool nearDepthJump)
 {
 	z = 0;
 	normal = 0;
 	isMask = false;
+	nearDepthJump = false;
 
 	const uint2 nearest = min((uint2)(uv * frameSize), frameSize - 1);
 	const float zNearest = frameDepth[nearest];
@@ -296,6 +296,7 @@ bool sampleFrame(const float2 uv, out float z, out float3 normal, out bool isMas
 	float wSum = 0;
 	float zSum = 0;
 	float3 nSum = 0;
+	const float jump = zNearest * depthJumpRatio;
 
 	[unroll] for (int dy = 0; dy < 2; dy++)
 	[unroll] for (int dx = 0; dx < 2; dx++)
@@ -304,6 +305,9 @@ bool sampleFrame(const float2 uv, out float z, out float3 normal, out bool isMas
 		if (any(p < 0) || any(p >= (int2)frameSize)) continue;
 
 		const float zp = frameDepth[(uint2)p];
+		// A masked jump stores its near depth negated. Invalid pixels carry no depth.
+		if (zp - zNearest > jump || (zp < 0 && abs(-zp - zNearest) <= jump))
+			nearDepthJump = true;
 		if (zp <= 0 || abs(zp - zNearest) > zNearest * 0.05) continue;
 
 		const float4 np = frameNormal[(uint2)p];
@@ -788,7 +792,8 @@ void CullBlocks(uint3 groupID : SV_GroupID)
 // the distance is measured along the surface normal, so the band beside the
 // surface they graze is kept
 void integrateVoxel(const int chunkIdx, const uint3 voxDataCoord, const float3 voxCenterPos,
-	const float3 eyePos, const float3 depthPos, const float3 depthNorm, const uint weight, const bool carveOnly)
+	const float3 eyePos, const float3 depthPos, const float3 depthNorm, const uint weight,
+	const bool carveOnly, const bool nearDepthJump)
 {
 	const float3 eyeToVox = voxCenterPos - eyePos;
 	const float voxEyeDist = length(eyeToVox);
@@ -828,7 +833,8 @@ void integrateVoxel(const int chunkIdx, const uint3 voxDataCoord, const float3 v
 	const uint prevIntegCount = SNorm8toCount(prevDataVal.g);
 
 	const bool seenEmpty = prevIntegCount > 0 && prevDistVal > 0;
-	if (sDist < -backTruncation && seenEmpty) return;
+	const float allowedBackDistance = nearDepthJump ? 0.0 : backTruncation;
+	if (seenEmpty && sDist < -allowedBackDistance) return;
 
 	// a frame standing for several sensor frames pulls as far as integrating that many
 	// near-identical frames one after another would have
@@ -883,7 +889,7 @@ void IntegrateSensor(uint3 threadID : SV_GroupThreadID, uint3 groupID : SV_Group
 	if (!agDepthIsKnown(depthNDC)) return;
 
 	const float3 depthNorm = agDepthNormalSample(voxNDC.xy).xyz;
-	const float3 depthPos = agDepthNDCtoWorld(float3(voxNDC.xy, depthNDC));
+	float3 depthPos = agDepthNDCtoWorld(float3(voxNDC.xy, depthNDC));
 	const float3 eyePos = agDepthEyePos();
 
 	// voxels behind a mask surface aren't integrated.
@@ -892,15 +898,12 @@ void IntegrateSensor(uint3 threadID : SV_GroupThreadID, uint3 groupID : SV_Group
 
 	const float depthZ = agDepthNDCToLinear(depthNDC);
 	float jumpNearZ;
-	if (isBehindDepthJump(voxNDC.xy, depthZ, jumpNearZ))
-	{
-		// the same ray, cut at the jump's near side
-		const float3 jumpNearPos = lerp(eyePos, depthPos, jumpNearZ / depthZ);
-		integrateVoxel(chunkIdx, voxDataCoord, voxCenterPos, eyePos, jumpNearPos, depthNorm, 1, true);
-		return;
-	}
+	const bool behindJump = isBehindDepthJump(voxNDC.xy, depthZ, jumpNearZ);
+	if (behindJump)
+		depthPos = lerp(eyePos, depthPos, jumpNearZ / depthZ);
 
-	integrateVoxel(chunkIdx, voxDataCoord, voxCenterPos, eyePos, depthPos, depthNorm, 1, false);
+	integrateVoxel(chunkIdx, voxDataCoord, voxCenterPos, eyePos, depthPos, depthNorm,
+		1, behindJump, jumpNearZ < NO_DEPTH_JUMP);
 }
 
 #pragma kernel Integrate
@@ -921,14 +924,15 @@ void Integrate(uint3 threadID : SV_GroupThreadID, uint3 groupID : SV_GroupID)
 
 	float depthZ;
 	float3 depthNorm;
-	bool isMask;
-	if (!sampleFrame(uv, depthZ, depthNorm, isMask)) return;
+	bool isMask, nearDepthJump;
+	if (!sampleFrame(uv, depthZ, depthNorm, isMask, nearDepthJump)) return;
 
 	// the surface point along THIS voxel's ray, as the sensor path does, not the
 	// center of whichever pixel the voxel happened to land in
 	const float3 depthPos = frameUVToWorld(uv, depthZ);
 
-	integrateVoxel(chunkIdx, voxDataCoord, voxCenterPos, frameEyePos(), depthPos, depthNorm, max(frameWeight, 1), isMask);
+	integrateVoxel(chunkIdx, voxDataCoord, voxCenterPos, frameEyePos(), depthPos, depthNorm,
+		max(frameWeight, 1), isMask, nearDepthJump);
 }
 
 #pragma kernel CollectDirtyChunks

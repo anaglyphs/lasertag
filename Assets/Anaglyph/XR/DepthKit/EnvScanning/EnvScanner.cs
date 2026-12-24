@@ -33,14 +33,12 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		private float minDist => updateRange.x;
 		private float maxDist => updateRange.y;
 
-		// sensor pixels around a depth jump whose samples only carve free space in front
-		// of the jump's near side. Covers how far the sensor smears an edge
+		// Radius in sensor pixels where depth jumps protect previously observed free space.
 		[SerializeField] private int depthJumpRadius = 8;
 
 		[SerializeField] private float voxSize = 0.1f;
 		[SerializeField] private float distanceTruncationBand = 0.2f;
-		// how far a surface's negative band reaches into space already seen as empty.
-		// At least about a voxel and a half, so the voxel just behind a surface is always written
+		// How far the negative band reaches into observed free space away from depth jumps.
 		[SerializeField] private float backTruncation = 0.15f;
 		[SerializeField] private int voxPerChunkDim = 32;
 		private float chunkWorldSizeDim;
