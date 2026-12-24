@@ -15,6 +15,7 @@ GameObject:
   - component: {fileID: 8031605675589883834}
   - component: {fileID: 2714278592351720407}
   - component: {fileID: 2664092783629042336}
+  - component: {fileID: 5830039352300773923}
   m_Layer: 0
   m_Name: XR Interaction Simulator
   m_TagString: Untagged
@@ -1031,7 +1032,7 @@ MonoBehaviour:
   m_QuickActionControllerInputModes: 01000000020000000300000004000000i
   m_UsePointAndClick: 0
   m_DeviceAimCameraRadius: 0.5
-  m_DefaultPointAndClickHandedness: 2
+  m_DefaultPointAndClickHandedness: 1
   m_PointAndClickHandExpression:
     m_Name: pinch-pointandclick
     m_ToggleInput:
@@ -1308,6 +1309,7 @@ MonoBehaviour:
   poseOffsMax: 1
   poseYawMax: 60
   headOffs: -1.7
+  simCameraRendererIndex: 2
 --- !u!114 &2664092783629042336
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -1320,16 +1322,24 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: a19f464b909da499f8878ecfe352c267, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Anaglyph.XR::Anaglyph.XR.SimTrackingDrift
-  translationPerMeter: 0.01
-  translationPerDegree: 0.0002
-  translationPerSecond: 0.001
-  verticalScale: 0.3
-  yawPerMeter: 0.003
-  yawPerDegree: 0.005
-  yawPerSecond: 0.02
-  tiltScale: 0
-  wander: 50
-  wanderPerSecond: 0
+  translationRate: 0.018
+  verticalRate: 0.006
+  heightClimbSpread: 0.0015
+  translationCorrelation: 5
+  yawRate: 0.05
+  stillMetersPerSecond: 0.05
   jumpThreshold: 0.5
   driftPosition: {x: 0, y: 0, z: 0}
   driftYaw: 0
+--- !u!114 &5830039352300773923
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8135023674665499069}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 2bd4cd96150af47749a7e938d1713f8a, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Anaglyph.Lasertag::Anaglyph.LaserTag.SimFpsControls

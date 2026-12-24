@@ -18,9 +18,17 @@
     -unity-text-align: middle-center;
 }
 
-#menu-tabs > .game-menu-tab {
-    padding-top: 8px;
-    height: 100%;
+#menu-tabs {
+    flex-grow: 0;
+    flex-shrink: 0;
+    height: 48px;
+    margin-left: 10px;
+    margin-right: 10px;
+}
+
+/* Keep the content aligned with Secrets when viewed from behind. */
+.menu-tabs-rear {
+    visibility: hidden;
 }
 
 #menu-tabs > #session-tab {

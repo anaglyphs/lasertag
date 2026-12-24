@@ -29,9 +29,6 @@ namespace Anaglyph.LaserTag.Interface
 		[SerializeField] private float radius = 1;
 		[SerializeField] private float autoCloseDistance = 2f;
 		[SerializeField] private UIToolkitPanelXRSetup gamePanel;
-		[SerializeField] private UIToolkitPanelXRSetup tabsPanel;
-		[SerializeField] private float tabsDepthInMeters = 0.01f;
-		[SerializeField] private float tabsOverlapInMeters = 0.012f;
 		[SerializeField] private float transitionLength = 0.2f;
 		[SerializeField] private AnimationCurve transitionCurve = AnimationCurve.EaseInOut(0, 0, 1, 1);
 
@@ -155,6 +152,7 @@ namespace Anaglyph.LaserTag.Interface
 		private NavPage matchPage;
 		private IVisualElementScheduledItem showProgress;
 		private VisualElement settingsView;
+		private VisualElement tabBar;
 		private Button sessionTab;
 		private Button settingsTab;
 		private readonly UIEventBindings tabBindings = new();
@@ -185,7 +183,7 @@ namespace Anaglyph.LaserTag.Interface
 			connectPage = sessionNavigation.GetPage("home-page");
 			progressPage = sessionNavigation.GetPage("session-page");
 			matchPage = sessionNavigation.GetPage("match-session-page");
-			VisualElement tabBar = tabsPanel.GetComponent<UIDocument>().rootVisualElement;
+			tabBar = Require<VisualElement>(root, "menu-tabs");
 			sessionTab = Require<Button>(tabBar, "session-tab");
 			settingsTab = Require<Button>(tabBar, "settings-tab");
 			tabBar.MakeButtonsActOnPress();
@@ -203,6 +201,7 @@ namespace Anaglyph.LaserTag.Interface
 			showProgress?.Pause();
 			showProgress = null;
 			sessionNavigation = null;
+			tabBar = null;
 		}
 
 		public void StyleSessionTab(Button tab)
@@ -254,8 +253,8 @@ namespace Anaglyph.LaserTag.Interface
 			if (gatePanel == null || sessionDiscoveryController == null)
 				throw new InvalidOperationException(
 					"MainMenuController requires a gate panel and SessionConnectionController.");
-			if (gamePanel == null || tabsPanel == null)
-				throw new InvalidOperationException("MainMenuController requires a main panel and tabs.");
+			if (gamePanel == null)
+				throw new InvalidOperationException("MainMenuController requires a main panel.");
 			if (statusBar == null || secretsPanel == null)
 				throw new InvalidOperationException("MainMenuController requires a status bar and a secrets panel.");
 
@@ -449,10 +448,9 @@ namespace Anaglyph.LaserTag.Interface
 		{
 			Transform front = gamePanel.transform;
 			bool behind = Vector3.Dot(viewerPosition - front.position, front.forward) > 0;
-			bool show = MenuAtCenter && displayedAccess == GateMenu.AccessState.Granted;
-			bool showTabs = show && !behind;
-			bool showSecrets = show && behind;
-			tabsPanel.SetVisible(IsVisible && showTabs, IsClosing && showTabs);
+			bool showSecrets = MenuAtCenter && behind && displayedAccess == GateMenu.AccessState.Granted;
+			tabBar?.EnableInClassList("game-menu-hidden", !MenuAtCenter);
+			tabBar?.EnableInClassList("menu-tabs-rear", behind);
 			secretsPanel.SetVisible(IsVisible && showSecrets, IsClosing && showSecrets);
 		}
 
@@ -611,7 +609,10 @@ namespace Anaglyph.LaserTag.Interface
 			float lerp = transitionCurve.Evaluate(transitionProgress);
 			float centerDistance = Mathf.Lerp(radius + 0.2f, radius, lerp);
 			PlaceInCenterSlot(gatePanel, 0, centerDistance);
-			PlaceInCenterSlot(gamePanel, 0, centerDistance);
+			// Align the top edges so the tabs extend below the content and the rear panel.
+			float contentTop = secretsPanel.EdgeHeightAbovePivot(1);
+			float panelTop = gamePanel.PanelSizeInLocalUnits.y * 0.5f * gamePanelScale.y;
+			PlaceInCenterSlot(gamePanel, contentTop - panelTop, centerDistance);
 
 			float onHandLerp = gamePanelOnHandProgress;
 			Transform gamePanelTransform = gamePanel.transform;
@@ -626,12 +627,10 @@ namespace Anaglyph.LaserTag.Interface
 				scale = Vector3.Lerp(scale, gamePanelScale * gamePanelScaleOnHand, onHandLerp * onHandLerp);
 			}
 			gamePanelTransform.localScale = scale;
-			float tabsTop = gamePanel.EdgeHeightAbovePivot(-1) + tabsOverlapInMeters;
-			PlaceInCenterSlot(tabsPanel, tabsTop - tabsPanel.EdgeHeightAbovePivot(1), centerDistance + tabsDepthInMeters);
 			secretsPanel.transform.SetLocalPositionAndRotation(
 				new Vector3(0, 0, centerDistance + secretsPanelGapBehindGamePanelInMeters), Quaternion.Euler(0, 180, 0));
-			UIToolkitPanelXRSetup front = displayedAccess == GateMenu.AccessState.Granted ? gamePanel : gatePanel;
-			float statusBarBottom = front.EdgeHeightAbovePivot(1) + barGapInMeters;
+			float statusBarBottom = (displayedAccess == GateMenu.AccessState.Granted
+				? contentTop : gatePanel.EdgeHeightAbovePivot(1)) + barGapInMeters;
 			PlaceInCenterSlot(statusBar, statusBarBottom - statusBar.EdgeHeightAbovePivot(-1), centerDistance);
 		}
 

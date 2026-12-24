@@ -10,7 +10,6 @@ namespace Anaglyph.LaserTag.Interface
 	/// Wires a world-space <see cref="UIDocument"/> up for XR poking, and hides it without
 	/// deactivating the GameObject - <see cref="UIDocument"/> discards its visual tree when
 	/// disabled, which would invalidate every element reference the panel's menu script holds.
-	/// An opaque back face covers the panel from behind while it is placed in the world.
 	/// </summary>
 	// runs after UIDocument has built its visual tree
 	[DefaultExecutionOrder(100)]
@@ -22,35 +21,13 @@ namespace Anaglyph.LaserTag.Interface
 	public sealed class UIToolkitPanelXRSetup : MonoBehaviour
 	{
 		private const float PixelsPerUnit = 100f;
-		private const float BackFaceDepthInMeters = 0.002f;
-
-		[SerializeField] private Material backFaceMaterial;
-		[SerializeField, Min(0)] private float backFaceGapInPixels;
-
-		private UIDocument document;
-		private GameObject backFace;
 
 		public bool IsVisible { get; private set; } = true;
 		private bool isRendered = true;
 
 		public event Action<bool> VisibleChanged = delegate { };
 
-		private void Awake()
-		{
-			document = GetComponent<UIDocument>();
-			Configure();
-			CreateBackFace();
-		}
-
-		private void LateUpdate()
-		{
-			bool showBackFace = isRendered && IsPlacedInWorld;
-			if (backFace != null && backFace.activeSelf != showBackFace)
-				backFace.SetActive(showBackFace);
-		}
-
-		public bool IsPlacedInWorld =>
-			document.panelSettings != null && document.panelSettings.renderMode == PanelRenderMode.WorldSpace;
+		private void Awake() => Configure();
 
 		private void OnEnable()
 		{
@@ -83,55 +60,6 @@ namespace Anaglyph.LaserTag.Interface
 			{
 				root.style.display = isRendered ? DisplayStyle.Flex : DisplayStyle.None;
 			}
-		}
-
-		// the built-in quad faces -Z, so turning it around makes it visible only from behind the panel
-		private void CreateBackFace()
-		{
-			if (backFaceMaterial == null)
-			{
-				Debug.LogError($"{name}: {nameof(UIToolkitPanelXRSetup)} has no back face material.", this);
-				return;
-			}
-
-			BoxCollider panelCollider = GetComponent<BoxCollider>();
-			float depthInLocalUnits = BackFaceDepthInMeters / Mathf.Max(transform.lossyScale.z, 1e-4f);
-
-			backFace = new GameObject("Back Face");
-			backFace.layer = gameObject.layer;
-			backFace.transform.SetParent(transform, false);
-			backFace.transform.localPosition = panelCollider.center + Vector3.forward * depthInLocalUnits;
-			backFace.transform.localRotation = Quaternion.Euler(0, 180, 0);
-			float gap = backFaceGapInPixels / PixelsPerUnit;
-			Vector3 size = new(panelCollider.size.x, panelCollider.size.y, 1);
-			if (gap > 0)
-			{
-				size.x = (size.x - gap) * 0.5f;
-				float offset = (size.x + gap) * 0.5f;
-				CreateBackQuad("Left", -offset, size);
-				CreateBackQuad("Right", offset, size);
-			}
-			else AddBackQuad(backFace, size);
-			backFace.SetActive(isRendered && IsPlacedInWorld);
-		}
-
-		private void CreateBackQuad(string name, float offset, Vector3 size)
-		{
-			GameObject quad = new(name);
-			quad.layer = backFace.layer;
-			quad.transform.SetParent(backFace.transform, false);
-			quad.transform.localPosition = Vector3.right * offset;
-			AddBackQuad(quad, size);
-		}
-
-		private void AddBackQuad(GameObject quad, Vector3 size)
-		{
-			quad.transform.localScale = size;
-			quad.AddComponent<MeshFilter>().sharedMesh = Resources.GetBuiltinResource<Mesh>("Quad.fbx");
-			MeshRenderer backFaceRenderer = quad.AddComponent<MeshRenderer>();
-			backFaceRenderer.sharedMaterial = backFaceMaterial;
-			backFaceRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-			backFaceRenderer.receiveShadows = false;
 		}
 
 		public Vector2 PanelSizeInLocalUnits => GetComponent<UIDocument>().worldSpaceSize / PixelsPerUnit;

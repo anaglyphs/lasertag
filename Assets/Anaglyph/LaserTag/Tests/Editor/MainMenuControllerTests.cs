@@ -19,7 +19,6 @@ namespace Anaglyph.LaserTag.Tests
 		private UIToolkitPanelXRSetup gatePanel;
 		private UIToolkitPanelXRSetup panel;
 		private VisualElement menu;
-		private UIToolkitPanelXRSetup tabsPanel;
 		private UIToolkitPanelXRSetup secretsPanel;
 		private VisualElement tabs;
 		private NavView session;
@@ -36,9 +35,8 @@ namespace Anaglyph.LaserTag.Tests
 			panel = controller.GamePanel;
 			menu = panel.GetComponent<UIDocument>().rootVisualElement;
 			session = menu.Q<NavView>("session-nav");
-			tabsPanel = (UIToolkitPanelXRSetup)Get(controller, "tabsPanel");
 			secretsPanel = (UIToolkitPanelXRSetup)Get(controller, "secretsPanel");
-			tabs = tabsPanel.GetComponent<UIDocument>().rootVisualElement.Q("menu-tabs");
+			tabs = menu.Q("menu-tabs");
 			previousConfiguration = HeadsetConfiguration.Instance;
 			HeadsetConfiguration configuration = root.GetComponent<HeadsetConfiguration>();
 			Set(configuration, "requireMenuPassword", true);
@@ -81,7 +79,7 @@ namespace Anaglyph.LaserTag.Tests
 			Assert.That(gate.Access, Is.EqualTo(GateMenu.AccessState.Password));
 			AssertPanel(gatePanel, false, false);
 			AssertPanel(panel, false, true);
-			AssertPanel(tabsPanel, false, true);
+			Assert.That(tabs.ClassListContains("game-menu-hidden"), Is.False);
 			Set(controller, "transitionLength", 0f);
 			Call(controller, "Update");
 			Assert.That(controller.IsClosing, Is.False);
@@ -114,24 +112,23 @@ namespace Anaglyph.LaserTag.Tests
 			AssertPanel(panel, false, false);
 			Call(controller, "ApplyMenuSides", panel.transform.position + panel.transform.forward);
 			AssertPanel(secretsPanel, false, false);
-			AssertPanel(tabsPanel, false, false);
+			Assert.That(tabs.ClassListContains("menu-tabs-rear"), Is.True);
 			Assert.That(panel.transform.localPosition, Is.EqualTo(position));
 		}
 
 		[Test]
-		public void SessionNavigationReturnsToConnectAndKeepsTabsBehindThePanel()
+		public void SessionNavigationReturnsToConnectWithTabsInTheMainDocument()
 		{
 			Set(controller, "transitionProgress", 1f);
 			Call(controller, "OnNetworkStateChanged", NetcodeState.Disconnected);
 			Call(controller, "SetVisibility", true, false);
 			AssertPanel(panel, true, true);
-			AssertPanel(tabsPanel, true, true);
+			Assert.That(tabs.ClassListContains("game-menu-hidden"), Is.False);
 			Assert.That(tabs.childCount, Is.EqualTo(2));
-			Assert.That(tabsPanel.transform.localPosition.z - panel.transform.localPosition.z, Is.EqualTo(0.01f).Within(0.0001f));
-			Assert.That(secretsPanel.transform.localPosition, Is.EqualTo(panel.transform.localPosition + Vector3.forward * 0.01f));
+			Assert.That(secretsPanel.transform.localPosition.z - panel.transform.localPosition.z, Is.EqualTo(0.01f).Within(0.0001f));
+			Assert.That(panel.transform.localPosition.y + panel.EdgeHeightAbovePivot(1),
+				Is.EqualTo(secretsPanel.transform.localPosition.y + secretsPanel.EdgeHeightAbovePivot(1)).Within(0.0001f));
 			Assert.That(Vector3.Dot(secretsPanel.transform.forward, panel.transform.forward), Is.EqualTo(-1f).Within(0.0001f));
-			Assert.That(tabsPanel.transform.localPosition.y + tabsPanel.EdgeHeightAbovePivot(1),
-				Is.GreaterThan(panel.EdgeHeightAbovePivot(-1)));
 			AssertView("connection-view");
 			AssertMenuSides();
 			Vector3 position = panel.transform.localPosition;
@@ -171,10 +168,10 @@ namespace Anaglyph.LaserTag.Tests
 		{
 			Transform front = panel.transform;
 			Call(controller, "ApplyMenuSides", front.position + front.forward);
-			AssertPanel(tabsPanel, false, false);
+			Assert.That(tabs.ClassListContains("menu-tabs-rear"), Is.True);
 			AssertPanel(secretsPanel, true, true);
 			Call(controller, "ApplyMenuSides", front.position - front.forward);
-			AssertPanel(tabsPanel, true, true);
+			Assert.That(tabs.ClassListContains("menu-tabs-rear"), Is.False);
 			AssertPanel(secretsPanel, false, false);
 		}
 
@@ -200,13 +197,13 @@ namespace Anaglyph.LaserTag.Tests
 			controller.SetGamePanelOnHand(true);
 			Assert.That(changes, Is.EqualTo(1));
 			AssertPanel(panel, true, true);
-			AssertPanel(tabsPanel, false, false);
+			Assert.That(tabs.ClassListContains("game-menu-hidden"), Is.True);
 			controller.SelectSettings(true);
 			AssertView("match-view");
 
 			controller.SetGamePanelOnHand(false);
 			Assert.That(changes, Is.EqualTo(2));
-			AssertPanel(tabsPanel, true, true);
+			Assert.That(tabs.ClassListContains("game-menu-hidden"), Is.False);
 			AssertPanel(panel, true, true);
 		}
 
@@ -231,7 +228,7 @@ namespace Anaglyph.LaserTag.Tests
 		{
 			controller.ShowOnScreen();
 			AssertView("match-view");
-			AssertPanel(tabsPanel, false, false);
+			Assert.That(tabs.ClassListContains("game-menu-hidden"), Is.True);
 			Call(controller, "OnNetworkStateChanged", NetcodeState.Disconnected);
 			AssertView("connection-view");
 		}

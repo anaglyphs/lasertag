@@ -1,16 +1,16 @@
 # Main menu structure
 
-The central document in `Menu.prefab` is 400 × 400. Its first tab uses one
+The central document in `Menu.prefab` is 400 × 448. Its first tab uses one
 `NavView` for Connect, manual joins, hosting, progress and Match. Match keeps
 Connect as its back destination. The header button, controller Back and a
 committed back swipe all disconnect from the match root. Settings and closing
 the menu keep the session. After leaving a host, Search again or closing the
 menu resumes discovery.
 
-Both tabs share one XR layer 1 cm behind the panel. The top 8 pixels overlap
-the panel, leaving a 48-pixel target. Walking behind the menu hides the tabs
-and reveals Secrets on the back of Connect, Match and Settings. The gate,
-hand palette and touchscreens hide both the XR tabs and Secrets.
+The two tabs share the main XR layer and touch area. They sit flush below
+the 400 × 400 content area in a 48-pixel row. Walking behind the menu hides
+the tabs and reveals Secrets on the back of Connect, Match and Settings.
+The gate, hand palette and touchscreens hide both the XR tabs and Secrets.
 
 ## Ownership
 

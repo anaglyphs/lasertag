@@ -61,7 +61,7 @@ namespace Anaglyph.LaserTag.Tests
 			VisualElement shell = AssetDatabase.LoadAssetAtPath<VisualTreeAsset>(
 				"Assets/Anaglyph/LaserTag/Interface/Main Menu/MainMenu.uxml").CloneTree();
 			shell.style.width = 400;
-			shell.style.height = 400;
+			shell.style.height = 448;
 			window.rootVisualElement.Add(shell);
 			NavView session = shell.Q<NavView>("session-nav");
 			session.GoToPage("match-session-page");
@@ -129,6 +129,11 @@ namespace Anaglyph.LaserTag.Tests
 			Assert.That(menu.AtMatchRoot, Is.True);
 			Assert.That(match.CurrentPage.Q<NavHeader>().resolvedStyle.display, Is.EqualTo(DisplayStyle.None));
 			Assert.That(page.layout.size, Is.EqualTo(new Vector2(400, 400)));
+			VisualElement tabs = window.rootVisualElement.Q("menu-tabs");
+			Assert.That(tabs.layout.size, Is.EqualTo(new Vector2(400, 48)));
+			foreach (VisualElement tab in tabs.Children())
+				Assert.That(tab.worldBound.yMin, Is.EqualTo(page.worldBound.yMax).Within(0.1f));
+			Assert.That(tabs[0].worldBound.xMax, Is.LessThan(tabs[1].worldBound.xMin));
 			Assert.That(page.resolvedStyle.borderTopWidth, Is.EqualTo(2));
 			Assert.That(root.Q("game-menu-panel").resolvedStyle.borderTopWidth, Is.Zero);
 			Assert.That(root.Q("game-menu-panel").layout.height + header.layout.height, Is.EqualTo(page.contentRect.height).Within(0.1f));
@@ -188,7 +193,7 @@ namespace Anaglyph.LaserTag.Tests
 			Assert.That(panel.GetComponent<ConnectionMenu>(), Is.Not.Null);
 			Assert.That(panel.GetComponent<SettingsMenu>(), Is.Not.Null);
 			Assert.That(panel.GetComponent<GameMenu>(), Is.Not.Null);
-			Assert.That(panel.GetComponent<UIDocument>().worldSpaceSize, Is.EqualTo(new Vector2(400, 400)));
+			Assert.That(panel.GetComponent<UIDocument>().worldSpaceSize, Is.EqualTo(new Vector2(400, 448)));
 			BoxCollider collider = panel.GetComponent<BoxCollider>();
 			Assert.That(collider.size.x, Is.EqualTo(panel.PanelSizeInLocalUnits.x).Within(.001f));
 			Assert.That(collider.size.y, Is.EqualTo(panel.PanelSizeInLocalUnits.y).Within(.001f));

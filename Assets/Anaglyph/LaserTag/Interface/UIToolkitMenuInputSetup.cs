@@ -65,9 +65,9 @@ namespace Anaglyph.LaserTag.Interface
 
 				MainMenuController mainMenu = document.GetComponentInParent<MainMenuController>();
 				if (mainMenu == null || !mainMenu.IsVisible || mainMenu.Gate.Access != GateMenu.AccessState.Granted) return;
-				if (document.gameObject == mainMenu.GamePanel.gameObject)
-					mainMenu.BackFromRoot(result == NavView.PointerBackResult.Blocked);
-				else if (result == NavView.PointerBackResult.AllAtFirstPage) mainMenu.SetVisible(false);
+				// Back over the tabs is outside the session navigation and only closes the menu.
+				if (result == NavView.PointerBackResult.AllAtFirstPage) mainMenu.SetVisible(false);
+				else if (document.gameObject == mainMenu.GamePanel.gameObject) mainMenu.BackFromRoot(blocked: true);
 				return;
 			}
 		}
