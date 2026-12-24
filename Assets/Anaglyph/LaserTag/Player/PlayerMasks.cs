@@ -1,0 +1,398 @@
+using System.Collections.Generic;
+using System.IO;
+using Anaglyph.Debugging;
+using Anaglyph.Netcode;
+using Anaglyph.XR;
+using Anaglyph.XR.DepthKit.Occlusion;
+using Anaglyph.XR.PassthroughCamera;
+using Anaglyph.XR.VisualLocalization;
+using UnityEngine;
+using UnityEngine.XR.ARFoundation;
+using UnityEngine.XR.ARSubsystems;
+
+namespace Anaglyph.LaserTag.Player
+{
+	/// <summary>Local, session-only player silhouettes shared by occlusion and the shooter's bullets.</summary>
+	[DefaultExecutionOrder(-200)]
+	public sealed class PlayerMasks : MonoBehaviour
+	{
+		public static PlayerMasks Instance { get; private set; }
+
+		private struct Request
+		{
+			public PlayerMask player;
+			public PlayerMask.PlaneCrop crop;
+			public int device;
+		}
+
+		[System.Serializable]
+		private struct Trial
+		{
+			public int completedCrops, accepted, absent, expired;
+			public float meanAgeMs;
+			public int aimRays, fallbackRays, neitherHitPlayer, samePlayer;
+			public int addedPlayerHit, removedPlayerHit, changedPlayer;
+		}
+
+		private Trial trial;
+		private bool trialChanged;
+		private readonly List<PlayerMask> players = new();
+		private readonly List<PersonSegmenter.Device> devices = new();
+		private readonly List<Request> candidates = new();
+		private readonly Request[] pending = new Request[PersonSegmenter.MaxBatch];
+		private readonly List<Material> planes = new();
+		private readonly List<PlayerMask> targets = new();
+		private ARCameraManager cameraManager;
+		private HeadPoseHistory poses;
+		private Camera view;
+		private Shader shader;
+		private PersonSegmenter model;
+		private int pendingCount;
+		private int hitFrame = -1;
+		private long lastExposure, order;
+		private LensPosition? lens;
+		private Pose lensInHead;
+		private bool suppliedPose;
+		private Vector2Int imageSize;
+
+		[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+		private static void ResetStatics() => Instance = null;
+
+		private void Awake() => Instance = this;
+
+		private void Start()
+		{
+			cameraManager = FindFirstObjectByType<ARCameraManager>();
+			poses = HeadPoseHistory.Instance;
+			view = MainXRRig.Camera;
+			shader = Resources.Load<Shader>("PlayerMask");
+			Subscribe();
+		}
+
+		private void OnEnable()
+		{
+			if (didStart) Subscribe();
+		}
+
+		private void Subscribe()
+		{
+			MainXRRig.Recentered += Clear;
+			NetcodeManagement.StateChanged += HandleNetworkState;
+			AnaglyphDebugging.DebugModeChanged += HandleDebugMode;
+			try
+			{
+				model = new PersonSegmenter("custom64");
+			}
+			catch
+			{
+				enabled = false;
+				throw;
+			}
+		}
+
+		private void OnDisable()
+		{
+			MainXRRig.Recentered -= Clear;
+			NetcodeManagement.StateChanged -= HandleNetworkState;
+			AnaglyphDebugging.DebugModeChanged -= HandleDebugMode;
+			Clear();
+			model?.Dispose();
+			model = null;
+		}
+
+		private void OnDestroy()
+		{
+			if (Instance == this) Instance = null;
+		}
+
+		private void HandleNetworkState(NetcodeState state)
+		{
+			if (state == NetcodeState.Disconnected) Clear();
+		}
+
+		private void OnApplicationPause(bool paused)
+		{
+			if (paused) Clear();
+		}
+
+		private void OnApplicationFocus(bool focused)
+		{
+			if (AppFocus.IsLoss(focused)) Clear();
+		}
+
+		private void Clear()
+		{
+			SaveTrial();
+			DepthKitEnvironmentOcclusionFeature.ClearPlanes(view);
+			planes.Clear();
+			targets.Clear();
+			hitFrame = -1;
+			foreach (PlayerMask player in players) player.Dispose();
+			players.Clear();
+			devices.Clear();
+			candidates.Clear();
+			System.Array.Clear(pending, 0, pendingCount);
+			pendingCount = 0;
+			lastExposure = 0;
+			order = 0;
+			lens = null;
+		}
+
+		private void Update()
+		{
+			targets.Clear();
+			hitFrame = -1;
+			if (!AppFocus.IsFocused || !PlayerHeadsetStatus.LocalViewAligned || PassthroughFrames.UsesCamera2(cameraManager))
+			{
+				if (players.Count != 0) Clear();
+				return;
+			}
+
+			long now = HeadPoseHistory.MonotonicNs();
+			for (int i = players.Count - 1; i >= 0; i--)
+			{
+				PlayerMask player = players[i];
+				if (player.avatar && player.avatar.CanInteract && PlayerAvatar.OtherPlayers.Contains(player.avatar)) continue;
+				for (int slot = 0; slot < pendingCount; slot++)
+					if (pending[slot].player == player) pending[slot] = default;
+				player.Dispose();
+				players.RemoveAt(i);
+			}
+			foreach (PlayerAvatar avatar in PlayerAvatar.OtherPlayers)
+			{
+				if (!avatar || !avatar.CanInteract) continue;
+				PlayerMask player = Find(avatar);
+				if (player == null)
+				{
+					player = new PlayerMask(avatar, shader);
+					players.Add(player);
+				}
+				player.Record(now);
+			}
+
+			if (model.Ready)
+			{
+				model.Complete();
+				long completed = HeadPoseHistory.MonotonicNs();
+				for (int slot = 0; slot < pendingCount; slot++)
+				{
+					Request request = pending[slot];
+					pending[slot] = default;
+					if (request.player == null) continue;
+					long age = completed - request.crop.time;
+					bool expired = age < 0 || age > PlayerMask.LifetimeNs;
+					PersonSegmenter.Observation result = expired ? PersonSegmenter.Observation.Rejected
+						: request.player.Publish(model, slot, request.crop);
+					if (AnaglyphDebugging.DebugMode) CountCrop(result, age, expired);
+				}
+				pendingCount = 0;
+			}
+			if (players.Count != 0 && !model.Busy) Capture(now);
+		}
+
+		private PlayerMask Find(PlayerAvatar avatar)
+		{
+			foreach (PlayerMask player in players)
+				if (player.avatar == avatar) return player;
+			return null;
+		}
+
+		private void LateUpdate()
+		{
+			planes.Clear();
+			long now = HeadPoseHistory.MonotonicNs();
+			foreach (PlayerMask player in players)
+			{
+				if (!player.avatar || !player.avatar.CanInteract || !player.Usable(now, view.transform.position, false)) continue;
+				player.Draw(AnaglyphDebugging.DebugMode, view);
+				planes.Add(player.material);
+			}
+			DepthKitEnvironmentOcclusionFeature.SetPlanes(view, planes);
+		}
+
+		private void Capture(long now)
+		{
+			if (!PassthroughFrames.TryAcquire(cameraManager, out PassthroughFrame frame)) return;
+			using XRCpuImage image = frame.image;
+			long time = frame.timestampNs;
+			if (time > 0 && time < lastExposure || lens.HasValue && (lens != frame.lensPosition ||
+			    image.dimensions != imageSize || frame.lensInHead.HasValue != suppliedPose))
+			{
+				Clear();
+				return;
+			}
+			if (time == lastExposure && candidates.Count == 0) return;
+			if (time <= 0 || time > now || now - time > PlayerMask.LifetimeNs ||
+			    image.format != XRCpuImage.Format.AndroidYuv420_888 || image.planeCount < 3 ||
+			    !poses.TryGetWorldPose(time, out Pose head)) return;
+			if (frame.lensInHead.HasValue)
+				lensInHead = frame.lensInHead.Value;
+			else if (!lens.HasValue && !AndroidCamExtrinsicsHelper.TryFindCameraExtrinsics(
+				         cameraManager.currentFacingDirection, image.dimensions, frame.lensPosition, out lensInHead, out _))
+				return;
+
+			lens = frame.lensPosition;
+			imageSize = image.dimensions;
+			suppliedPose = frame.lensInHead.HasValue;
+			Pose camera = lensInHead.GetTransformedBy(head);
+			XRCameraIntrinsics k = frame.intrinsics;
+			if (k.focalLength.x <= 0 || k.focalLength.y <= 0 ||
+			    !float.IsFinite(k.focalLength.sqrMagnitude + k.principalPoint.sqrMagnitude)) return;
+			float sx = k.resolution.x > 0 ? (float)image.width / k.resolution.x : 1;
+			float sy = k.resolution.y > 0 ? (float)image.height / k.resolution.y : 1;
+			PinholeCamera intrinsics = new(k.focalLength.x * sx, k.focalLength.y * sy,
+				k.principalPoint.x * sx, k.principalPoint.y * sy);
+			devices.Clear();
+			candidates.Clear();
+			foreach (PlayerMask player in players)
+			{
+				if (player.TryProject(time, camera, intrinsics, imageSize, out PlayerMask.PlaneCrop crop,
+					    out PersonSegmenter.Device device))
+					candidates.Add(new Request { player = player, crop = crop, device = devices.Count });
+				devices.Add(device);
+			}
+
+			// One render tick can see the same exposure as the last. Only unserved players remain eligible.
+			int count = Mathf.Min(PersonSegmenter.MaxBatch, candidates.Count);
+			if (count == 0) return;
+			int priority = time > lastExposure ? NearestAim() : -1;
+			for (int slot = 0; slot < count; slot++)
+			{
+				int index = slot == 0 && priority >= 0 ? priority : Oldest();
+				Request request = candidates[index];
+				candidates.RemoveAt(index);
+				PlayerMask.PlaneCrop crop = request.crop;
+				model.SetCrop(slot, crop.centerPixel, crop.widthPixels, crop.heightPixels, devices, request.device);
+				request.player.Scheduled(time, ++order);
+				pending[slot] = request;
+			}
+			pendingCount = count;
+			lastExposure = time;
+			model.Schedule(image, count);
+		}
+
+		private int Oldest()
+		{
+			int oldest = 0;
+			for (int i = 1; i < candidates.Count; i++)
+				if (candidates[i].player.LastOrder < candidates[oldest].player.LastOrder) oldest = i;
+			return oldest;
+		}
+
+		private int NearestAim()
+		{
+			if (candidates.Count <= PersonSegmenter.MaxBatch) return -1;
+			PlayerAvatar local = PlayerAvatar.Local;
+			Ray? left = null;
+			Ray? right = null;
+			if (local && local.CanInteract)
+			{
+				left = local.LeftHandTransform.GetComponent<AvatarWeaponVisual>().Aim;
+				right = local.RightHandTransform.GetComponent<AvatarWeaponVisual>().Aim;
+			}
+			if (!left.HasValue && !right.HasValue)
+				right = new Ray(view.transform.position, view.transform.forward);
+
+			int nearest = -1;
+			float best = 0;
+			for (int i = 0; i < candidates.Count; i++)
+			{
+				PlayerAvatar avatar = candidates[i].player.avatar;
+				if (local && local.Team != 0 && avatar.Team == local.Team) continue;
+				Vector3 upper = avatar.HeadTransform.position - Vector3.up * 0.29f;
+				float score = Mathf.Max(Alignment(left, upper), Alignment(right, upper));
+				if (score <= best) continue;
+				best = score;
+				nearest = i;
+			}
+			return nearest;
+		}
+
+		private static float Alignment(Ray? aim, Vector3 point) => aim is Ray ray
+			? Vector3.Dot(ray.direction, (point - ray.origin).normalized) : 0;
+
+		public bool PrepareHits()
+		{
+			if (players.Count == 0) return false;
+			if (hitFrame == Time.frameCount) return targets.Count != 0;
+			hitFrame = Time.frameCount;
+			long now = HeadPoseHistory.MonotonicNs();
+			Vector3 viewer = view.transform.position;
+			foreach (PlayerMask player in players)
+				if (player.avatar && player.avatar.CanInteract && player.Usable(now, viewer, true)) targets.Add(player);
+			return targets.Count != 0;
+		}
+
+		public bool Replaces(Collider collider)
+		{
+			foreach (PlayerMask target in targets)
+				if (target.avatar && target.avatar.CanInteract && collider.transform.IsChildOf(target.avatar.transform)) return true;
+			return false;
+		}
+
+		public PlayerAvatar Cast(Ray ray, float distance, float radius, out RaycastHit hit)
+		{
+			hit = default;
+			PlayerAvatar nearest = null;
+			foreach (PlayerMask target in targets)
+			{
+				if (!target.avatar || !target.avatar.CanInteract ||
+				    !target.TryHit(ray, distance, radius, out RaycastHit candidate)) continue;
+				nearest = target.avatar;
+				distance = candidate.distance;
+				hit = candidate;
+			}
+			return nearest;
+		}
+
+		private void CountCrop(PersonSegmenter.Observation result, long age, bool expired)
+		{
+			trialChanged = true;
+			trial.completedCrops++;
+			trial.meanAgeMs += (age / 1_000_000f - trial.meanAgeMs) / trial.completedCrops;
+			if (expired) trial.expired++;
+			if (result == PersonSegmenter.Observation.Accepted) trial.accepted++;
+			if (result == PersonSegmenter.Observation.Absent) trial.absent++;
+		}
+
+		public void CountFallbackRay()
+		{
+			trialChanged = true;
+			trial.aimRays++;
+			trial.fallbackRays++;
+		}
+
+		public void CompareRay(Collider ordinary, Component proposed)
+		{
+			trialChanged = true;
+			trial.aimRays++;
+			PlayerAvatar before = ordinary ? ordinary.GetComponentInParent<PlayerAvatar>() : null;
+			PlayerAvatar after = proposed ? proposed.GetComponentInParent<PlayerAvatar>() : null;
+			if (!before && !after) trial.neitherHitPlayer++;
+			else if (!before) trial.addedPlayerHit++;
+			else if (!after) trial.removedPlayerHit++;
+			else if (before != after) trial.changedPlayer++;
+			else trial.samePlayer++;
+		}
+
+		private void HandleDebugMode(bool enabled)
+		{
+			if (!enabled) SaveTrial();
+		}
+
+		private void SaveTrial()
+		{
+			if (!trialChanged) return;
+			try
+			{
+				string path = Path.Combine(Application.persistentDataPath, "player-mask-trial.json");
+				File.WriteAllText(path, JsonUtility.ToJson(trial, true));
+				trialChanged = false;
+			}
+			catch (System.Exception e) when (e is IOException or System.UnauthorizedAccessException)
+			{
+				Debug.LogWarning($"Cannot save the player mask comparison. {e.Message}", this);
+			}
+		}
+	}
+}

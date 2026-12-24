@@ -8,13 +8,15 @@ using UnityEngine.Serialization;
 
 namespace Anaglyph.LaserTag.Weapons.Automatic
 {
+	/// <summary>Fires repeated rounds from the held barrel while the trigger is down.</summary>
 	[RequireComponent(typeof(HandSubject))]
-	public class Automatic : MonoBehaviour, IWeapon
+	public class Automatic : MonoBehaviour, IBulletWeapon
 	{
 		private HandSubject hand;
 
 		[SerializeField] private GameObject boltPrefab = null;
 		[SerializeField] private Transform muzzle = null;
+		public Transform Muzzle => muzzle;
 		[FormerlySerializedAs("view")] [SerializeField] private WeaponVisual visual = null;
 		public GameObject VisualObject => visual.gameObject;
 		[SerializeField] private UnityEvent onFire = new();

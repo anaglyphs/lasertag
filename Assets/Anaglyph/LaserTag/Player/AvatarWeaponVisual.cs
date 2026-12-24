@@ -33,7 +33,19 @@ namespace Anaglyph.LaserTag.Player
 
 		// owner only
 		private GameObject selectedPrefab;
+		private Transform muzzle;
 		private bool weaponsActive = true;
+
+		public Ray? Aim
+		{
+			get
+			{
+				if (!muzzle || !instance.activeInHierarchy) return null;
+				HandInput hand = HandInput.Get(handedness);
+				if (!hand || !hand.IsTracking || hand.IsTrackedHand) return null;
+				return new Ray(muzzle.position, muzzle.forward);
+			}
+		}
 
 		private Pose flyStartWorldPose;
 		private Pose visualPoseInParent;
@@ -156,6 +168,7 @@ namespace Anaglyph.LaserTag.Player
 
 			instance = null;
 			visual = null;
+			muzzle = null;
 
 			GameObject prefab = IsOwner ? database.GetWeapon(id) : database.GetView(id);
 
@@ -176,6 +189,7 @@ namespace Anaglyph.LaserTag.Player
 			if (instance.TryGetComponent(out HandSubject handSubject))
 				handSubject.Assign(HandInput.Get(handedness));
 
+			if (instance.TryGetComponent(out IBulletWeapon gun)) muzzle = gun.Muzzle;
 			presentationRoot.SetActive(avatar.CanInteract && weaponsActive);
 
 			if (visual != null)

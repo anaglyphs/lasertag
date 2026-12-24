@@ -7,13 +7,15 @@ using UnityEngine.InputSystem;
 
 namespace Anaglyph.LaserTag.Weapons.Blaster
 {
+	/// <summary>Fires one round per trigger pull.</summary>
 	[RequireComponent(typeof(HandSubject))]
-	public class Blaster : MonoBehaviour, IWeapon
+	public class Blaster : MonoBehaviour, IBulletWeapon
 	{
 		private HandSubject hand;
 
 		[SerializeField] private GameObject boltPrefab;
 		[SerializeField] private Transform muzzle;
+		public Transform Muzzle => muzzle;
 		[SerializeField] private WeaponVisual visual;
 		public GameObject VisualObject => visual.gameObject;
 		[SerializeField] private UnityEvent onFire = new();

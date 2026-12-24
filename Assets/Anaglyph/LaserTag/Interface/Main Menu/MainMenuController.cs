@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Anaglyph.LaserTag.Interface.HUD;
+using Anaglyph.LaserTag.Player;
 using Anaglyph.LaserTag.Weapons;
 using Anaglyph.Menu;
 using Anaglyph.Netcode;
@@ -410,6 +411,32 @@ namespace Anaglyph.LaserTag.Interface
 
 		private void OnHostExperimentalFeaturesChanged(bool enabled) => hostExperimentalFeaturesToggle.SetValueWithoutNotify(enabled);
 
+		private void BindPlayerMasks()
+		{
+			VisualElement root = secretsPanel.GetComponent<UIDocument>().rootVisualElement;
+			Toggle toggle = Require<Toggle>(root, "player-masks-toggle");
+			if (Application.platform != RuntimePlatform.Android || HandheldAR.IsActive || CameraLessHeadset.IsThisDevice)
+			{
+				toggle.style.display = DisplayStyle.None;
+				return;
+			}
+
+			Toggle forceCamera2 = Require<Toggle>(settingsView, "force-camera2-toggle");
+			toggle.SetEnabled(!forceCamera2.value);
+			toggle.SetValueWithoutNotify(PlayerMasks.Instance && PlayerMasks.Instance.enabled);
+			tabBindings.Value(toggle, change =>
+			{
+				PlayerMasks masks = PlayerMasks.Instance;
+				if (!masks && change.newValue) masks = LocalRig.Instance.gameObject.AddComponent<PlayerMasks>();
+				if (masks) masks.enabled = change.newValue;
+			});
+			tabBindings.Value(forceCamera2, change =>
+			{
+				if (change.newValue) toggle.value = false;
+				toggle.SetEnabled(!change.newValue);
+			});
+		}
+
 		private bool MenuAtCenter => !OnScreen && !GamePanelOnHand && gamePanelOnHandProgress == 0;
 
 		private void UpdateMenuFacing()
@@ -436,6 +463,7 @@ namespace Anaglyph.LaserTag.Interface
 			HeadsetConfiguration.MenuAccessChanged += OnMenuAccessChanged;
 			NetcodeManagement.StateChanged += OnNetworkStateChanged;
 			BindTabs();
+			BindPlayerMasks();
 		}
 
 		private async Awaitable SetPoseAfterStartupDelay()

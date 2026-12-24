@@ -1,0 +1,373 @@
+using System;
+using System.Collections.Generic;
+using Unity.Burst;
+using Unity.Collections;
+using Unity.Collections.LowLevel.Unsafe;
+using Unity.InferenceEngine;
+using Unity.Jobs;
+using Unity.Mathematics;
+using Unity.Profiling;
+using UnityEngine;
+using UnityEngine.XR.ARSubsystems;
+
+namespace Anaglyph.XR.VisualLocalization
+{
+	/// <summary>Segments up to four people from one exposure and the devices projected into it.</summary>
+	public sealed class PersonSegmenter : IDisposable
+	{
+		public const int MaxBatch = 4;
+		public const int Size = 128;
+		private const int InputSize = 64;
+		private const int InputPixels = InputSize * InputSize;
+		private const int MaskPixels = Size * Size;
+		private const int MapSize = 16;
+		private const int MapPixels = MapSize * MapSize;
+		private const int Channels = 8;
+		private const int DevicesPerCrop = 6;
+		private static readonly ProfilerMarker ScheduleMarker = new("PersonSegmenter.Schedule");
+		private static readonly ProfilerMarker CompleteMarker = new("PersonSegmenter.Complete");
+
+		public enum Observation : byte { Rejected, Absent, Accepted }
+
+		public struct Device
+		{
+			public Vector2 pixel, down;
+			public float depth;
+			public bool handheld;
+		}
+
+		private struct Window
+		{
+			public float2 center, right, down;
+		}
+
+		private struct Guide
+		{
+			public float2 position;
+			public float scale, depth, phone;
+		}
+
+		private struct Result
+		{
+			public Observation observation;
+			public float2 centroid;
+		}
+
+		private readonly Worker worker;
+		private readonly Tensor<float> imageInput, deviceInput;
+		private NativeArray<Window> windows;
+		private NativeArray<Guide> guides;
+		private NativeArray<float> rgb, maps;
+		private NativeArray<byte> binary;
+		private NativeArray<Result> results;
+		private Tensor<float> logits, checks;
+		private int2 lastPixel;
+		private int count;
+
+		public bool Busy => logits != null;
+		public bool Ready => Busy && logits.IsReadbackRequestDone() && checks.IsReadbackRequestDone();
+
+		public PersonSegmenter(string resource)
+		{
+			Model model = ModelLoader.Load(Resources.Load<ModelAsset>(resource));
+			if (model.inputs.Count != 2 || model.inputs[0].name != "rgb" || model.inputs[1].name != "devices" ||
+			    !model.outputs.Exists(output => output.name == "logit") ||
+			    !model.outputs.Exists(output => output.name == "checks"))
+				throw new ArgumentException("Expected RGB and device inputs with mask and quality outputs.", nameof(resource));
+
+			TensorShape images = AllowPartialBatch(model, 0, 3, InputSize);
+			TensorShape devices = AllowPartialBatch(model, 1, Channels, MapSize);
+			worker = new Worker(model, BackendType.CPU);
+			imageInput = new Tensor<float>(images);
+			deviceInput = new Tensor<float>(devices);
+			windows = new(MaxBatch, Allocator.Persistent);
+			guides = new(MaxBatch * DevicesPerCrop, Allocator.Persistent);
+			rgb = new(images.length, Allocator.Persistent);
+			maps = new(devices.length, Allocator.Persistent);
+			binary = new(MaxBatch * MaskPixels, Allocator.Persistent);
+			results = new(MaxBatch, Allocator.Persistent);
+		}
+
+		private static TensorShape AllowPartialBatch(Model model, int index, int channels, int side)
+		{
+			Model.Input input = model.inputs[index];
+			TensorShape shape = input.shape.ToTensorShape();
+			if (shape != new TensorShape(MaxBatch, channels, side, side) || input.dataType != DataType.Float)
+				throw new ArgumentException($"Unexpected person segmentation input {input.name} {shape}");
+
+			// The exports differ only in their batch dimension. All spatial resizes use scale factors.
+			input.shape = new DynamicTensorShape(-1, channels, side, side);
+			model.inputs[index] = input;
+			return shape;
+		}
+
+		public void Dispose()
+		{
+			worker.Dispose();
+			imageInput.Dispose();
+			deviceInput.Dispose();
+			windows.Dispose();
+			guides.Dispose();
+			rgb.Dispose();
+			maps.Dispose();
+			binary.Dispose();
+			results.Dispose();
+		}
+
+		public void SetCrop(int slot, Vector2 center, Vector2 right, Vector2 down,
+			IReadOnlyList<Device> devices, int target)
+		{
+			windows[slot] = new Window { center = center - Vector2.one * 0.5f, right = right, down = down };
+
+			// Different focal lengths can make the two crop axes non-orthogonal in sensor pixels.
+			float determinant = right.x * down.y - right.y * down.x;
+			Vector2 rowX = new Vector2(down.y, -down.x) / determinant;
+			Vector2 rowY = new Vector2(-right.y, right.x) / determinant;
+			Vector2 InCrop(Vector2 v) => new(Vector2.Dot(rowX, v), Vector2.Dot(rowY, v));
+			Guide Project(Device device) => new()
+			{
+				position = InCrop(device.pixel - center) + Vector2.one * 0.5f,
+				scale = InCrop(device.down).magnitude,
+				depth = device.depth,
+				phone = device.handheld ? 1 : 0
+			};
+
+			int first = slot * DevicesPerCrop;
+			int end = first + DevicesPerCrop;
+			guides[first] = Project(devices[target]);
+			int used = first + 1;
+			for (int i = 0; i < devices.Count; i++)
+			{
+				if (i == target || devices[i].depth <= 0) continue;
+				Guide guide = Project(devices[i]);
+				float2 position = guide.position;
+				if (position.x <= -0.85f || position.x >= 1.85f || position.y <= -1.25f || position.y >= 1.8f)
+					continue;
+
+				// The target owns the first slot. Prefer the closest projections in a crowd.
+				int at = used;
+				float distance = math.lengthsq(position - 0.5f);
+				while (at > first + 1 && math.lengthsq(guides[at - 1].position - 0.5f) > distance)
+				{
+					if (at < end) guides[at] = guides[at - 1];
+					at--;
+				}
+				if (at == end) continue;
+				guides[at] = guide;
+				if (used < end) used++;
+			}
+			while (used < end) guides[used++] = default;
+		}
+
+		public void Schedule(XRCpuImage image, int batch)
+		{
+			if (Busy || batch < 1 || batch > MaxBatch) throw new InvalidOperationException();
+			using ProfilerMarker.AutoScope marker = ScheduleMarker.Auto();
+			XRCpuImage.Plane y = image.GetPlane(0);
+			XRCpuImage.Plane u = image.GetPlane(1);
+			XRCpuImage.Plane v = image.GetPlane(2);
+			lastPixel = new int2(image.width - 1, image.height - 1);
+			count = batch;
+
+			// Finish all reads from borrowed camera memory before returning it to the provider.
+			new CropJob
+			{
+				luma = y.data, blue = u.data, red = v.data,
+				row = new int3(y.rowStride, u.rowStride, v.rowStride),
+				step = new int3(y.pixelStride, u.pixelStride, v.pixelStride),
+				lastPixel = lastPixel, windows = windows, guides = guides, rgb = rgb, maps = maps
+			}.Schedule(batch, 1).Complete();
+
+			imageInput.Reshape(new TensorShape(batch, 3, InputSize, InputSize));
+			deviceInput.Reshape(new TensorShape(batch, Channels, MapSize, MapSize));
+			imageInput.Upload(rgb.GetSubArray(0, imageInput.shape.length));
+			deviceInput.Upload(maps.GetSubArray(0, deviceInput.shape.length));
+			worker.SetInput(0, imageInput);
+			worker.SetInput(1, deviceInput);
+			worker.Schedule();
+			logits = (Tensor<float>)worker.PeekOutput("logit");
+			checks = (Tensor<float>)worker.PeekOutput("checks");
+			if (logits.shape.length != batch * InputPixels || checks.shape.length != batch * 2)
+				throw new InvalidOperationException("Unexpected person segmentation output shape.");
+			JobHandle.ScheduleBatchedJobs();
+		}
+
+		public void Complete()
+		{
+			using ProfilerMarker.AutoScope marker = CompleteMarker.Auto();
+			logits.CompleteAllPendingOperations();
+			checks.CompleteAllPendingOperations();
+			new MaskJob
+			{
+				logits = logits.AsReadOnlyNativeArray(), checks = checks.AsReadOnlyNativeArray(),
+				windows = windows, lastPixel = lastPixel, pixels = binary, results = results, count = count
+			}.Run();
+			logits = null;
+			checks = null;
+		}
+
+		public Observation CopyResult(int slot, NativeArray<byte> pixels, out Vector2 centroid)
+		{
+			Result result = results[slot];
+			centroid = result.centroid;
+			if (result.observation == Observation.Accepted)
+				NativeArray<byte>.Copy(binary, slot * MaskPixels, pixels, 0, MaskPixels);
+			return result.observation;
+		}
+
+		/// <summary>Each lane owns one contiguous RGB crop and its eight spatial channels.</summary>
+		[BurstCompile]
+		private struct CropJob : IJobParallelFor
+		{
+			[ReadOnly] public NativeArray<byte> luma, blue, red;
+			[ReadOnly] public NativeArray<Window> windows;
+			[ReadOnly] public NativeArray<Guide> guides;
+			[WriteOnly, NativeDisableParallelForRestriction] public NativeArray<float> rgb, maps;
+			public int3 row, step;
+			public int2 lastPixel;
+
+			private float3 Color(int x, int y)
+			{
+				if (x < 0 || y < 0 || x > lastPixel.x || y > lastPixel.y) return new float3(114);
+				int3 i = row * new int3(y, y / 2, y / 2) + step * new int3(x, x / 2, x / 2);
+				float brightness = (luma[i.x] - 16) * 1.164f;
+				float u = blue[i.y] - 128;
+				float v = red[i.z] - 128;
+				return math.clamp(brightness + new float3(1.596f * v, -0.392f * u - 0.813f * v, 2.017f * u), 0, 255);
+			}
+
+			public void Execute(int slot)
+			{
+				Window window = windows[slot];
+				for (int y = 0; y < InputSize; y++)
+				for (int x = 0; x < InputSize; x++)
+				{
+					float2 uv = (new float2(x, y) + 0.5f) / InputSize - 0.5f;
+					float2 p = window.center + uv.x * window.right + uv.y * window.down;
+					int2 a = (int2)math.floor(p);
+					float2 t = p - a;
+					float3 top = math.lerp(Color(a.x, a.y), Color(a.x + 1, a.y), t.x);
+					float3 bottom = math.lerp(Color(a.x, a.y + 1), Color(a.x + 1, a.y + 1), t.x);
+					float3 c = math.lerp(top, bottom, t.y) / 127.5f - 1;
+					int i = slot * 3 * InputPixels + y * InputSize + x;
+					rgb[i] = c.x;
+					rgb[i + InputPixels] = c.y;
+					rgb[i + 2 * InputPixels] = c.z;
+				}
+				EncodeDevices(slot);
+			}
+
+			private static float2 Stamp(float2 offset, float scale, float phone)
+			{
+				float2 p = offset / scale;
+				float2 device = p / new float2(0.097f, 0.106f);
+				float2 torso = (p - new float2(0, 0.294f - 0.126f * phone)) / new float2(0.139f + 0.04f * phone, 0.28f);
+				return math.exp(-0.5f * new float2(math.lengthsq(device), math.lengthsq(torso)));
+			}
+
+			private void EncodeDevices(int slot)
+			{
+				int first = slot * DevicesPerCrop;
+				Guide target = guides[first];
+				float scale = math.clamp(target.scale, 0.24f, 1.35f);
+				float2 aspect = new(1.0472f / 1.54f, 1);
+				for (int y = 0; y < MapSize; y++)
+				for (int x = 0; x < MapSize; x++)
+				{
+					float2 uv = (new float2(x, y) + 0.5f) / MapSize;
+					float2 own = Stamp((uv - target.position) * aspect, scale, target.phone);
+					float3 other = 0;
+					float2 depth = 0;
+					for (int j = first + 1; j < first + DevicesPerCrop; j++)
+					{
+						Guide guide = guides[j];
+						if (guide.depth <= 0) break;
+						float2 offset = (uv - guide.position) * aspect;
+						float2 prior = Stamp(offset, scale, guide.phone);
+						other = math.max(other, new float3(prior, prior.y * guide.phone));
+						// Only the depth channels vary the footprint with the other person's distance.
+						float2 body = Stamp(offset, math.clamp(guide.scale, 0.12f, 2.5f), guide.phone);
+						float delta = target.depth - guide.depth;
+						float weight = math.cmax(body) * math.min(math.abs(delta) / 1.4f, 1);
+						if (delta > 0) depth.x = math.max(depth.x, weight);
+						else depth.y = math.max(depth.y, weight);
+					}
+					int pixel = slot * Channels * MapPixels + y * MapSize + x;
+					maps[pixel] = own.x;
+					maps[pixel + MapPixels] = own.y;
+					maps[pixel + 2 * MapPixels] = own.y * target.phone;
+					maps[pixel + 3 * MapPixels] = other.x;
+					maps[pixel + 4 * MapPixels] = other.y;
+					maps[pixel + 5 * MapPixels] = other.z;
+					maps[pixel + 6 * MapPixels] = depth.x;
+					maps[pixel + 7 * MapPixels] = depth.y;
+				}
+			}
+		}
+
+		/// <summary>Upsamples logits at pixel centers and validates only the part inside the camera.</summary>
+		[BurstCompile]
+		private struct MaskJob : IJob
+		{
+			[ReadOnly] public NativeArray<float>.ReadOnly logits, checks;
+			[ReadOnly] public NativeArray<Window> windows;
+			[WriteOnly] public NativeArray<byte> pixels;
+			[WriteOnly] public NativeArray<Result> results;
+			public int2 lastPixel;
+			public int count;
+
+			public void Execute()
+			{
+				for (int slot = 0; slot < count; slot++) results[slot] = Measure(slot);
+			}
+
+			private Result Measure(int slot)
+			{
+				float presence = checks[2 * slot];
+				if (presence < 0) return new Result { observation = Observation.Absent };
+				if (!(presence >= 0 && checks[2 * slot + 1] >= -0.5f)) return default;
+				int start = slot * InputPixels;
+				float peak = -float.MaxValue;
+				for (int i = 0; i < InputPixels; i++) peak = math.max(peak, logits[start + i]);
+				if (!(peak >= 2.625f)) return default;
+
+				Window window = windows[slot];
+				float2 extent = (math.abs(window.right) + math.abs(window.down)) * 0.5f;
+				bool clipped = math.any(window.center - extent < 0) || math.any(window.center + extent > (float2)lastPixel);
+				int3 sums = 0;
+				for (int y = 0; y < Size; y++)
+				{
+					int y0 = start + InputSize * math.max(0, (y - 1) >> 1);
+					int y1 = start + InputSize * math.min(InputSize - 1, (y + 1) >> 1);
+					float ty = (y & 1) == 0 ? 0.75f : 0.25f;
+					for (int x = 0; x < Size; x++)
+					{
+						int pixel = slot * MaskPixels + y * Size + x;
+						if (clipped)
+						{
+							float2 uv = (new float2(x, y) + 0.5f) / Size - 0.5f;
+							float2 p = window.center + uv.x * window.right + uv.y * window.down;
+							if (math.any(p < 0) || math.any(p > (float2)lastPixel))
+							{
+								pixels[pixel] = 0;
+								continue;
+							}
+						}
+						int x0 = math.max(0, (x - 1) >> 1);
+						int x1 = math.min(InputSize - 1, (x + 1) >> 1);
+						float tx = (x & 1) == 0 ? 0.75f : 0.25f;
+						float top = math.lerp(logits[y0 + x0], logits[y0 + x1], tx);
+						float bottom = math.lerp(logits[y1 + x0], logits[y1 + x1], tx);
+						float value = math.lerp(top, bottom, ty);
+						pixels[pixel] = (byte)(value >= 0 ? 255 : 0);
+						if (value >= 1.046f) sums += new int3(x, y, 1);
+					}
+				}
+				if (sums.z < 41) return default;
+				float2 center = ((float2)sums.xy / sums.z + 0.5f) / Size - 0.5f;
+				if (math.abs(center.x) * 1.0472f > 0.245f) return default;
+				return new Result { observation = Observation.Accepted, centroid = center };
+			}
+		}
+	}
+}

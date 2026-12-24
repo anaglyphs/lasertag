@@ -7,12 +7,14 @@ using UnityEngine.Events;
 using UnityEngine.InputSystem;
 using UnityEngine.Serialization;
 
-public class Shotgun : MonoBehaviour, IWeapon
+/// <summary>Fires a group of pellets around the barrel direction.</summary>
+public class Shotgun : MonoBehaviour, IBulletWeapon
 {
 	private HandSubject hand;
 
 	[SerializeField] private GameObject boltPrefab;
 	[SerializeField] private Transform muzzle;
+	public Transform Muzzle => muzzle;
 	[SerializeField] private WeaponVisual visual;
 	public GameObject VisualObject => visual.gameObject;
 	[SerializeField] private UnityEvent onFire = new();

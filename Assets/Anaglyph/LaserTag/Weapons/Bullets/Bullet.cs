@@ -57,8 +57,9 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 
 		private bool isAlive;
 		private bool hasCollided;
+		private bool firstCast;
 		private float travelDist;
-		private readonly RaycastHit[] castHits = new RaycastHit[8];
+		private RaycastHit[] castHits = new RaycastHit[8];
 		private static int frameCollidersWereSynced = -1;
 
 		public event Action OnFire = delegate { };
@@ -74,6 +75,7 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 			Shot = shot;
 			isAlive = true;
 			hasCollided = false;
+			firstCast = true;
 
 			// start at the muzzle so the first Update casts the whole path flown before this headset heard of the shot
 			UpdatePosition(new Pose(shot.ray.origin, Quaternion.LookRotation(shot.ray.direction)));
@@ -104,10 +106,10 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 			UpdatePosition(Shot);
 			SyncCollidersOncePerFrame();
 
-			if (TryCastAlongFlight(prevPos, transform.position, out RaycastHit physHit))
+			if (TryCastAlongFlight(prevPos, transform.position, out RaycastHit physHit, out Component target))
 			{
 				// on other headsets this is a prediction: the shooter's hit message moves a hit on something damageable
-				if (IsShooters) ApplyHit(physHit);
+				if (IsShooters) ApplyHit(physHit, target);
 				Collide(physHit.point, physHit.normal);
 				return;
 			}
@@ -135,43 +137,91 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 			Physics.SyncTransforms();
 		}
 
-		private bool TryCastAlongFlight(Vector3 from, Vector3 to, out RaycastHit nearestHit)
+		private bool TryCastAlongFlight(Vector3 from, Vector3 to, out RaycastHit nearestHit, out Component target)
 		{
+			target = null;
 			nearestHit = default;
 			Vector3 travel = to - from;
 			float distance = travel.magnitude;
 			if (distance <= 0) return false;
-			Vector3 direction = travel / distance;
-
-			int hitCount = collisionRadius > 0
-				? Physics.SphereCastNonAlloc(from, collisionRadius, direction, castHits, distance,
-					Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)
-				: Physics.RaycastNonAlloc(from, direction, castHits, distance,
-					Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
-
 			Transform shooter = !Shot.hitsShooter && PlayerAvatar.All.TryGetValue(OwnerClientId, out PlayerAvatar avatar) && avatar != null
 				? avatar.transform
 				: null;
+			// A turret or bot can see a different side of cover from the headset.
+			PlayerMasks masks = IsShooters && !Shot.fromBot && !Shot.hitsShooter ? PlayerMasks.Instance : null;
+			if (masks && masks.isActiveAndEnabled)
+			{
+				bool active = masks.PrepareHits();
+				if (firstCast && AnaglyphDebugging.DebugMode)
+				{
+					// Compare the whole aim ray at one instant. A collider and its plane often lie in different flight steps.
+					if (active) Trace(Shot.ray, MaxTravelDist, shooter, masks, true, out _, out _);
+					else masks.CountFallbackRay();
+				}
+				if (!active) masks = null;
+			}
+			else masks = null;
+			firstCast = false;
+			return Trace(new Ray(from, travel / distance), distance, shooter, masks, false, out nearestHit, out target);
+		}
+
+		private bool Trace(Ray ray, float distance, Transform shooter, PlayerMasks masks, bool compare,
+			out RaycastHit nearestHit, out Component target)
+		{
+			nearestHit = default;
+			int hitCount;
+			while (true)
+			{
+				hitCount = collisionRadius > 0
+					? Physics.SphereCastNonAlloc(ray, collisionRadius, castHits, distance,
+						Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)
+					: Physics.RaycastNonAlloc(ray, castHits, distance,
+						Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+				if (!masks || hitCount < castHits.Length) break;
+				// A full, unsorted result can omit the wall behind a replaced avatar collider.
+				Array.Resize(ref castHits, castHits.Length * 2);
+			}
+
+			Collider ordinary = null;
+			float ordinaryDistance = float.PositiveInfinity;
 			bool found = false;
 			for (int i = 0; i < hitCount; i++)
 			{
 				RaycastHit hit = castHits[i];
 				// a remote shooter's avatar lags behind their real body, so their own shot can cross it
 				if (shooter != null && hit.collider.transform.IsChildOf(shooter)) continue;
+				if (compare && hit.distance < ordinaryDistance)
+				{
+					ordinaryDistance = hit.distance;
+					ordinary = hit.collider;
+				}
+				if (masks && masks.Replaces(hit.collider)) continue;
 				// sweeps that start overlapping report a zero point; keep the bullet on its path instead
-				if (hit.distance <= 0) hit.point = from;
+				if (hit.distance <= 0) hit.point = ray.origin;
 				if (!found || hit.distance < nearestHit.distance)
 				{
 					nearestHit = hit;
 					found = true;
 				}
 			}
+			target = nearestHit.collider;
+			if (masks)
+			{
+				PlayerAvatar player = masks.Cast(ray, found ? nearestHit.distance : distance,
+					collisionRadius, out RaycastHit maskHit);
+				if (player && (!found || maskHit.distance < nearestHit.distance))
+				{
+					target = player;
+					nearestHit = maskHit;
+					found = true;
+				}
+				if (compare) masks.CompareRay(ordinary, target);
+			}
 			return found;
 		}
 
-		private void ApplyHit(RaycastHit physHit)
+		private void ApplyHit(RaycastHit physHit, Component target)
 		{
-			Collider target = physHit.collider;
 			if (target.GetComponentInParent<IProjectileDamageReceiver>() == null && target.GetComponentInParent<IDamageable>() == null)
 				return;
 

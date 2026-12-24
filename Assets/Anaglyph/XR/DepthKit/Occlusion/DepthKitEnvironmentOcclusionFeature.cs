@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Unity.Mathematics;
 using UnityEngine;
 using UnityEngine.Experimental.Rendering;
@@ -9,6 +10,21 @@ namespace Anaglyph.XR.DepthKit.Occlusion
 {
 	public class DepthKitEnvironmentOcclusionFeature : ScriptableRendererFeature
 	{
+		private static Camera planeCamera;
+		private static IReadOnlyList<Material> maskedPlanes;
+
+		// Each material draws six procedural vertices with agOcclusionVP in its first pass.
+		public static void SetPlanes(Camera camera, IReadOnlyList<Material> planes)
+		{
+			planeCamera = camera;
+			maskedPlanes = planes;
+		}
+
+		public static void ClearPlanes(Camera camera)
+		{
+			if (planeCamera == camera) SetPlanes(null, null);
+		}
+
 		public Shader zDepthShader;
 		public Shader depthPrimeShader;
 		public float relativeTexSize = 0.5f;
@@ -52,8 +68,11 @@ namespace Anaglyph.XR.DepthKit.Occlusion
 
 		// a play session starts with no camera's occlusion bound, even after earlier sessions in the editor
 		[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-		private static void UnbindOcclusion() =>
+		private static void UnbindOcclusion()
+		{
+			SetPlanes(null, null);
 			Shader.SetGlobalVector(DepthKitEnvironmentOcclusionPass.OcclusionTexSizeID, Vector4.zero);
+		}
 
 		public override void AddRenderPasses(ScriptableRenderer renderer, ref RenderingData renderingData)
 		{
@@ -117,6 +136,7 @@ namespace Anaglyph.XR.DepthKit.Occlusion
 				public TextureHandle occlusionTexHandle;
 				public RendererListHandle rendererListHandle;
 				public Material primeMat;
+				public IReadOnlyList<Material> planes;
 				public ComputeShader compute;
 				public int2 texSize;
 				public Matrix4x4[] occlusionVP;
@@ -186,6 +206,7 @@ namespace Anaglyph.XR.DepthKit.Occlusion
 					if (primeRawDepth)
 						rawDepthPrimeMat.SetFloat(MaxDistanceID, rawDepthMaxDistance);
 					data.primeMat = primeRawDepth ? rawDepthPrimeMat : null;
+					data.planes = cameraData.camera == planeCamera ? maskedPlanes : null;
 
 					builder.SetRenderAttachmentDepth(data.occlusionTexHandle, AccessFlags.Write);
 					builder.AllowGlobalStateModification(true);
@@ -208,6 +229,9 @@ namespace Anaglyph.XR.DepthKit.Occlusion
 								MeshTopology.Triangles, 6, 1);
 
 						ctx.cmd.DrawRendererList(passData.rendererListHandle);
+						if (passData.planes == null) return;
+						for (int i = 0; i < passData.planes.Count; i++)
+							ctx.cmd.DrawProcedural(Matrix4x4.identity, passData.planes[i], 0, MeshTopology.Triangles, 6, 1);
 					});
 				}
 			}
