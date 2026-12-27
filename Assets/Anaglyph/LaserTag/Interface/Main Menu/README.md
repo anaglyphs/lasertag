@@ -26,7 +26,7 @@ the menu resumes discovery after leaving a host.
 
 Home, Join, Match and alerts use the same left-aligned `action-list`. Its labels are
 64 px in XR and scale down on phones. The chevron and label turn red together on hover.
-Prose and logs use Audiowide Regular at 18px.
+Prose uses Audiowide Regular and console logs use JetBrains Mono Regular, both at 18px.
 
 In XR, the page expands from the pressed action as its label becomes the
 background heading. The heading scales down to fit twice the page's content

@@ -12,7 +12,7 @@ See [Main menu structure](Main%20Menu/README.md) for controller composition, sha
 | Change | Start here |
 | --- | --- |
 | Reusable controls, navigation and input | [Anaglyph.Menu](../../Menu). Controls expose USS classes for the game to style. |
-| Player typography | `.main-menu.player-ui` in [MainMenu.uss](Main%20Menu/MainMenu.uss) selects [Delta Ray](../../../Resources/Fonts/DeltaRay%20SDF.asset) for XR and phones with DINish Expanded and Zector fallbacks. Menu prose, instructions and logs use [Audiowide Regular](../../../Resources/Fonts/Audiowide-Regular.ttf) at 18px. Other player screens use [SquareType B](../../../Resources/Fonts/SquareTypeB%20SDF.asset). Operator keeps its DINish faces. |
+| Player typography | `.main-menu.player-ui` in [MainMenu.uss](Main%20Menu/MainMenu.uss) selects [Delta Ray](../../../Resources/Fonts/DeltaRay%20SDF.asset) for XR and phones with DINish Expanded and Zector fallbacks. Menu prose and instructions use [Audiowide Regular](../../../Resources/Fonts/Audiowide-Regular.ttf) at 18px. Console logs use [JetBrains Mono Regular](../../../Resources/Fonts/JetBrainsMono-Regular.ttf) at 18px. Other player screens use [SquareType B](../../../Resources/Fonts/SquareTypeB%20SDF.asset). Operator keeps its DINish faces. |
 | Interaction sounds and touch visibility | `LaserTagRuntimeTheme.tss`, `Resources/LaserTagTouchTheme.tss` and `Sounds/UI Sounds.asset` |
 | Common control styles and panel colors | [LaserTagStyle.uss](LaserTagStyle.uss) |
 | Title, hosting and session status | [ConnectionHomePage.uxml](Main%20Menu/Connection/ConnectionHomePage.uxml), [ConnectionHostSettingsPage.uxml](Main%20Menu/Connection/ConnectionHostSettingsPage.uxml) and [ConnectionMenu.uxml](Main%20Menu/Connection/ConnectionMenu.uxml) |
