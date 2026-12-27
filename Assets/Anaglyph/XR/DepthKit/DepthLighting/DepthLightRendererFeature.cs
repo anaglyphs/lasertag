@@ -8,13 +8,13 @@ using UnityEngine.XR.ARFoundation;
 
 namespace Anaglyph.LaserTag.Shaders
 {
-	// Lights the depth map at its own resolution before the opaques (IrradiancePass), then blends that irradiance under the finished eye buffer after the
-	// transparents (CompositePass), so the light loop runs per depth texel instead of per
-	// eye pixel and coverage alpha, not depth, decides where it shows
+	/// <summary>
+	/// Lights the depth map before opaques and blends its lit regions under virtual content after transparents.
+	/// </summary>
 	[DisallowMultipleRendererFeature("Depth Lighting")]
 	public class DepthLightingRendererFeature : ScriptableRendererFeature
 	{
-		[SerializeField, Tooltip("Fullscreen depth lighting shader. Requires Forward+ and Render Graph.")]
+		[SerializeField, Tooltip("Depth lighting shader. Requires Forward+ and Render Graph.")]
 		private Shader shader;
 		[SerializeField] private RenderingLayerMask renderingLayers = RenderingLayerMask.defaultRenderingLayerMask;
 		[SerializeField, Min(1), Tooltip("Most point/spot lights evaluated per depth texel, in URP's visible-light order.")]
@@ -89,22 +89,27 @@ namespace Anaglyph.LaserTag.Shaders
 		}
 
 		private const int IrradianceShaderPass = 0;
-		private const int CompositeShaderPass = 1;
-		private const int PassthroughAlphaShaderPass = 2;
+		private const int CoverageShaderPass = 1;
+		private const int CompositeShaderPass = 2;
+		private const int PassthroughAlphaShaderPass = 3;
 
-		private static readonly int WorldToDepthClipID = Shader.PropertyToID("_WorldToDepthClip");
+		private static readonly int IrradianceID = Shader.PropertyToID("_DepthLightIrradiance");
+		private static readonly int CoverageID = Shader.PropertyToID("_DepthLightCoverage");
+		private static readonly int GridID = Shader.PropertyToID("_DepthLightGrid");
 		private static readonly int DepthClipToWorldID = Shader.PropertyToID("_DepthClipToWorld");
 
 		// hands this camera's irradiance from IrradiancePass to CompositePass
 		private sealed class DepthLightFrame : ContextItem
 		{
 			public TextureHandle irradiance;
-			public Matrix4x4[] worldToDepthClip;
+			public TextureHandle coverage;
+			public Vector4 grid;
 
 			public override void Reset()
 			{
 				irradiance = TextureHandle.nullHandle;
-				worldToDepthClip = null;
+				coverage = TextureHandle.nullHandle;
+				grid = default;
 			}
 		}
 
@@ -118,7 +123,8 @@ namespace Anaglyph.LaserTag.Shaders
 			private readonly Material material;
 			private readonly MaterialPropertyBlock properties = new();
 			private readonly GraphicsFormat format;
-			private readonly Matrix4x4[] worldToDepthClip = new Matrix4x4[2];
+			private readonly MaterialPropertyBlock coverageProperties = new();
+			private readonly ProfilingSampler coverageSampler = new("Depth Light Coverage");
 			private readonly Matrix4x4[] depthClipToWorld = new Matrix4x4[2];
 			private readonly Matrix4x4[] worldToCameraClip = new Matrix4x4[2];
 			private RTHandle depthHandle;
@@ -165,7 +171,6 @@ namespace Anaglyph.LaserTag.Shaders
 				bool singlePassStereo = camera.xr.enabled && camera.xr.singlePassEnabled;
 				for (int eye = 0; eye < 2; eye++)
 				{
-					worldToDepthClip[eye] = source.Proj[eye] * source.View[eye];
 					depthClipToWorld[eye] = source.ViewInv[eye] * source.ProjInv[eye];
 					// the unflipped matrices URP builds its clusters with
 					int view = singlePassStereo ? eye : 0;
@@ -221,7 +226,47 @@ namespace Anaglyph.LaserTag.Shaders
 
 				DepthLightFrame frame = frameData.GetOrCreate<DepthLightFrame>();
 				frame.irradiance = irradiance;
-				frame.worldToDepthClip = worldToDepthClip;
+				RecordCoverage(graph, frame, singlePassStereo);
+			}
+
+			private sealed class CoverageData
+			{
+				public Material material;
+				public MaterialPropertyBlock properties;
+				public TextureHandle irradiance;
+				public Vector4 grid;
+			}
+
+			private void RecordCoverage(RenderGraph graph, DepthLightFrame frame, bool singlePassStereo)
+			{
+				// Each composite quad covers four 8x8 mask cells. Pad partial tiles at the texture edges.
+				const int tileSize = 16;
+				TextureDesc desc = frame.irradiance.GetDescriptor(graph);
+				int columns = (desc.width + tileSize - 1) / tileSize;
+				int rows = (desc.height + tileSize - 1) / tileSize;
+				frame.grid = new Vector4(columns, rows, (float)tileSize / desc.width, (float)tileSize / desc.height);
+				desc.width = columns * 2;
+				desc.height = rows * 2;
+				desc.format = GraphicsFormat.R8_UNorm;
+				desc.name = "Depth Light Coverage";
+				frame.coverage = graph.CreateTexture(desc);
+
+				using IRasterRenderGraphBuilder builder = graph.AddRasterRenderPass<CoverageData>(
+					"Depth Light Coverage", out CoverageData data, coverageSampler);
+				data.material = material;
+				data.properties = coverageProperties;
+				data.irradiance = frame.irradiance;
+				data.grid = frame.grid;
+				builder.UseTexture(frame.irradiance, AccessFlags.Read);
+				builder.SetRenderAttachment(frame.coverage, 0, AccessFlags.WriteAll, 0, singlePassStereo ? -1 : 0);
+				builder.SetRenderFunc(static (CoverageData data, RasterGraphContext context) =>
+				{
+					data.properties.Clear();
+					data.properties.SetTexture(IrradianceID, (RTHandle)data.irradiance);
+					data.properties.SetVector(GridID, data.grid);
+					context.cmd.DrawProcedural(Matrix4x4.identity, data.material, CoverageShaderPass,
+						MeshTopology.Triangles, 3, 1, data.properties);
+				});
 			}
 
 			// the clusters ignore rendering layers, so this skips the pass when no light could
@@ -290,8 +335,6 @@ namespace Anaglyph.LaserTag.Shaders
 
 		private sealed class CompositePass : ScriptableRenderPass
 		{
-			private static readonly int IrradianceID = Shader.PropertyToID("_DepthLightIrradiance");
-
 			private readonly Material material;
 			private readonly MaterialPropertyBlock properties = new();
 
@@ -306,7 +349,8 @@ namespace Anaglyph.LaserTag.Shaders
 				public Material material;
 				public MaterialPropertyBlock properties;
 				public TextureHandle irradiance;
-				public Matrix4x4[] worldToDepthClip;
+				public TextureHandle coverage;
+				public Vector4 grid;
 				public int vertexCount;
 			}
 
@@ -325,10 +369,12 @@ namespace Anaglyph.LaserTag.Shaders
 				data.material = material;
 				data.properties = properties;
 				data.irradiance = frame.irradiance;
-				data.worldToDepthClip = frame.worldToDepthClip;
-				data.vertexCount = CompositeVertexCount(camera);
+				data.coverage = frame.coverage;
+				data.grid = frame.grid;
+				data.vertexCount = (int)frame.grid.x * (int)frame.grid.y * 6;
 
 				builder.UseTexture(frame.irradiance, AccessFlags.Read);
+				builder.UseTexture(frame.coverage, AccessFlags.Read);
 				builder.SetRenderAttachment(resources.activeColorTexture, 0, AccessFlags.ReadWrite);
 				// unused, but matching the transparent pass's attachments keeps this merged
 				// into its native render pass
@@ -347,19 +393,11 @@ namespace Anaglyph.LaserTag.Shaders
 				{
 					data.properties.Clear();
 					data.properties.SetTexture(IrradianceID, (RTHandle)data.irradiance);
-					data.properties.SetMatrixArray(WorldToDepthClipID, data.worldToDepthClip);
+					data.properties.SetTexture(CoverageID, (RTHandle)data.coverage);
+					data.properties.SetVector(GridID, data.grid);
 					context.cmd.DrawProcedural(Matrix4x4.identity, data.material, CompositeShaderPass,
 						MeshTopology.Triangles, data.vertexCount, 1, data.properties);
 				});
-			}
-
-			// One quad per tile at URP's largest possible tile count: the shader collapses the
-			// extras. Must match UniversalRenderPipeline.maxTileWords, which is internal
-			private static int CompositeVertexCount(UniversalCameraData camera)
-			{
-				int maxTileWords = (UniversalRenderPipeline.maxVisibleAdditionalLights <= 32 ? 1024 : 4096) * 4;
-				int viewCount = camera.xr.enabled && camera.xr.singlePassEnabled ? 2 : 1;
-				return maxTileWords / viewCount * 6;
 			}
 		}
 	}

@@ -62,14 +62,18 @@ GlowShape MakeGlowShape(float coreFraction, float glowFraction, float boundRadiu
 	return shape;
 }
 
-// glow is the profile, or an integral normalised to match it: 1 at the centre
-half3 LaserExposure(float glow, GlowShape shape, half3 color)
+half3 LaserSpectrum(GlowShape shape, half3 color)
 {
 	// dim colours are boosted part of the way to equal luminance: radii stay close
 	// across colours without saturated blues and reds clipping to a hard edge
 	const half3 luminanceBalancedColor = color * rsqrt(max(dot(color, half3(0.2126, 0.7152, 0.0722)), 0.001));
-	const half3 spectrum = lerp(luminanceBalancedColor, 1, shape.whiteness);
-	return 1 - exp(-glow * shape.exposure * spectrum);
+	return lerp(luminanceBalancedColor, 1, shape.whiteness);
+}
+
+// The profile or its normalised integral has unit glow at the centre.
+half3 LaserExposure(float glow, GlowShape shape, half3 color)
+{
+	return 1 - exp(-glow * shape.exposure * LaserSpectrum(shape, color));
 }
 
 #endif

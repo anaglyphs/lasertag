@@ -37,17 +37,11 @@ Shader "Anaglyph/Lasertag/Laser"
 			#include "LaserExposure.hlsl"
 			#include_with_pragmas "Assets/Anaglyph/XR/DepthKit/Occlusion/DepthKitEnvironmentOcclusion.hlsl"
 
-			/// P = world position
-			/// O = camera view pos
-			/// v = view direction
-			/// t = distance along view
-			///
-			/// A = tail end of laser
-			/// D = laser direction
-			/// L = laser length
-			/// s = distance from tail
-			///		s = 0 = tail, s = L = head
-			///	R = mesh radius
+			CBUFFER_START(UnityPerMaterial)
+				half4 _Color;
+				float _CoreRadius;
+				float _GlowRadius;
+			CBUFFER_END
 
 			struct Attributes
 			{
@@ -61,7 +55,8 @@ Shader "Anaglyph/Lasertag/Laser"
 				float4 positionHCS : SV_POSITION;
 				float3 viewVec : TEXCOORD0; // not normalized. P - O
 				nointerpolation float4 dirLen : TEXCOORD1; // xyz = D, w = L
-				nointerpolation float4 wRad : TEXCOORD2; // xyz = w (A - O), w = R
+				nointerpolation float4 centerKernelSq : TEXCOORD2;
+				nointerpolation float4 exposureAndBound : TEXCOORD3;
 				
 				UNITY_VERTEX_OUTPUT_STEREO
 			};
@@ -90,16 +85,12 @@ Shader "Anaglyph/Lasertag/Laser"
 				
 				OUT.viewVec = float3(P - O);
 				OUT.dirLen = float4(D.xyz, L);
-				OUT.wRad = float4(w.xyz, R);
+				const GlowShape shape = MakeGlowShape(_CoreRadius, _GlowRadius, R, LineGlowProfilePower);
+				OUT.centerKernelSq = float4(w, Sq(shape.kernelRadius));
+				OUT.exposureAndBound = float4(shape.exposure * LaserSpectrum(shape, _Color.rgb), shape.profileAtBound);
 				
 				return OUT;
 			}
-
-			CBUFFER_START(UnityPerMaterial)
-				half4 _Color;
-				float _CoreRadius;
-				float _GlowRadius;
-			CBUFFER_END
 
 			// w = laser centre - O, so s runs from -L/2 (tail) to +L/2 (head).
 			// Point kernel 1/(r² + eps²)²: integrated along the view ray it is
@@ -107,38 +98,41 @@ Shader "Anaglyph/Lasertag/Laser"
 			// The softer 1/r² kernel only falls off as ln(L/h), which fills the
 			// whole proxy instead of reading as a line.
 			// Returns glow scaled so the centre of a long laser seen side-on is 1,
-			// hMin = closest distance between the view ray and the segment, and
-			// sMin = where along the segment (from the centre) that happens.
-			float LaserGlow(float3 v, float3 w, float3 D, float L, float eps, out float hMin, out float sMin)
+			// hMinSq is the squared distance to the segment at glowDist along the ray.
+			float LaserGlow(float3 v, float3 w, float3 D, float L, float epsSq, out float hMinSq, out float glowDist)
 			{
-			    float Dv = dot(D, v);
-			    float3 wAcrossView = w - dot(w, v) * v;
-			    float a = 1 - Dv * Dv;                        // 0 when viewed end-on
-			    float b = 2 * dot(wAcrossView, D);
-			    float c0 = dot(wAcrossView, wAcrossView);     // h² at the centre
-			    float c = c0 + eps * eps;
-			    // distance between the view ray and the laser's line, times sin(angle)
-			    float lineToRay = dot(w, cross(D, v));
-			    // h²(s) = a s² + b s + c0, minimised over the segment;
-			    // end-on, the nearest end is the first thing the ray meets
-			    sMin = a < 1e-4 ? -0.5 * L * sign(Dv) : clamp(-b / (2 * a), -0.5 * L, 0.5 * L);
-			    hMin = sqrt(max(a * sMin * sMin + b * sMin + c0, 0));
-			    // ∫-L/2..L/2 ds / q^3/2, q = a s² + b s + c
-			    if (a < 1e-4)                                 // end-on: h is constant
-			        return 0.5 * eps * eps * L * rsqrt(c) / c;
-			    // antiderivative 2 (2as + b) / (Δ sqrt(q)), Δ = 4ac - b²
-			    float delta = max(4 * (a * eps * eps + lineToRay * lineToRay), 1e-20);
-			    float q0 = 0.25 * a * L * L - 0.5 * b * L + c;
-			    float q1 = 0.25 * a * L * L + 0.5 * b * L + c;
-			    float F0 = (-a * L + b) * rsqrt(q0);
-			    float F1 = ( a * L + b) * rsqrt(q1);
-			    return eps * eps * (F1 - F0) / delta;
+				float Dv = dot(D, v);
+				float centerDist = dot(w, v);
+				float3 wAcrossView = w - centerDist * v;
+				float a = 1 - Dv * Dv;
+				float b = 2 * dot(wAcrossView, D);
+				float c0 = dot(wAcrossView, wAcrossView);
+				float c = c0 + epsSq;
+				// End-on, the nearest end is the first thing the ray meets.
+				float sMin = a < 1e-4 ? -0.5 * L * sign(Dv) : clamp(-b / (2 * a), -0.5 * L, 0.5 * L);
+				hMinSq = max(a * sMin * sMin + b * sMin + c0, 0);
+				glowDist = max(centerDist + sMin * Dv, 0.001f);
+
+				// ∫-L/2..L/2 ds / q^3/2, q = a s² + b s + c
+				if (a < 1e-4)
+					return 0.5 * epsSq * L * rsqrt(c) / c;
+
+				float lineToRay = dot(w, cross(D, v));
+				float delta = max(4 * (a * epsSq + lineToRay * lineToRay), 1e-20);
+				float q0 = 0.25 * a * L * L - 0.5 * b * L + c;
+				float q1 = 0.25 * a * L * L + 0.5 * b * L + c;
+				float F0 = (-a * L + b) * rsqrt(q0);
+				float F1 = ( a * L + b) * rsqrt(q1);
+				return epsSq * (F1 - F0) / delta;
 			}
 
-			float ShareInFrontOfSurface(float surfaceToGlow, float hMin, float eps)
+			float ShareInFrontOfSurface(float surfaceToGlow, float widthSq)
 			{
-				const float u = surfaceToGlow * rsqrt(hMin * hMin + eps * eps);
-				return 0.5 + (atan(u) + u / (1 + u * u)) / PI;
+				// The smaller share is (acos(x) - x sqrt(1 - x²)) / π, x = 1 - t.
+				// Fit the factor of t^1.5 at t = 0, 0.5 and 1 to preserve the faint tail behind walls.
+				float t = saturate(1 - abs(surfaceToGlow) * rsqrt(Sq(surfaceToGlow) + widthSq));
+				float tail = t * sqrt(t) * (0.60021088 - t * (0.08879007 + t * 0.01142081));
+				return surfaceToGlow < 0 ? tail : 1 - tail;
 			}
 
 			half4 frag(Varyings IN, out float depth : SV_Depth) : SV_Target
@@ -149,34 +143,32 @@ Shader "Anaglyph/Lasertag/Laser"
 				const float3 v = normalize(viewVec);
 				const float3 D = IN.dirLen.xyz;
 				const float L = IN.dirLen.w;
-				const float3 w = IN.wRad.xyz;
-				const float R = IN.wRad.w;
-				const GlowShape shape = MakeGlowShape(_CoreRadius, _GlowRadius, R, LineGlowProfilePower);
-				const float eps = shape.kernelRadius;
-
-				float hMin, sMin;
-				float glow = LaserGlow(v, w, D, L, eps, hMin, sMin);
+				const float3 w = IN.centerKernelSq.xyz;
+				const float epsSq = IN.centerKernelSq.w;
+				float hMinSq, glowDist;
+				float glow = LaserGlow(v, w, D, L, epsSq, hMinSq, glowDist);
 
 				// occlude at the point on this pixel's view ray nearest the laser,
 				// which is where most of the pixel's glow comes from
 				const float3 O = _WorldSpaceCameraPos;
-				// kept in front of the eye: a laser passing through or behind the
-				// head still needs a valid clip w, and clamps to the near plane
-				const float glowDist = max(dot(w + sMin * D, v), 0.001f);
 				const float3 glowPos = O + v * glowDist;
 
 				const float4 glowClip = TransformWorldToHClip(glowPos);
 				depth = saturate(glowClip.z / glowClip.w);
 
-				// share of the kernel's ray integral that lies in front of the surface:
-				// the core cuts crisply there while the wider glow fades through it
+				// For a line, the profile is epsSq / widthSq. Cancel the division in GlowBoundFade.
+				float widthSq = hMinSq + epsSq;
+				float bound = IN.exposureAndBound.w;
+				float fade = epsSq - bound * widthSq;
+				UNITY_BRANCH if (fade <= 0)
+					return 0;
+				glow *= fade / max(epsSq * (1 - bound), 1e-6 * widthSq);
+
 				float envDist;
 				agEnvSurfaceDistance_float(O, v, envDist);
-				glow *= ShareInFrontOfSurface(envDist - glowDist, hMin, eps);
+				glow *= ShareInFrontOfSurface(envDist - glowDist, widthSq);
 
-				glow *= GlowBoundFade(hMin, shape);
-
-				return half4(LaserExposure(glow, shape, _Color.rgb), 0);
+				return half4(1 - exp(-glow * IN.exposureAndBound.rgb), 0);
 			}
 			
 			ENDHLSL

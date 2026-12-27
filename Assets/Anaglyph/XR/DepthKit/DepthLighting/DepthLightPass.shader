@@ -115,16 +115,18 @@ Shader "Anaglyph/Lasertag/DepthLight"
 				float2 cameraUV = cameraClip.xy / cameraClip.w * 0.5 + 0.5;
 				if (any(abs(cameraUV - 0.5) > 0.5 + CAMERA_UV_MARGIN)) return 0;
 
+				ClusterIterator cluster = DepthLightClusterInit(cameraUV, cameraClip.w, (uint)eye);
+				uint maxLights = (uint)_DepthLightMaxLights;
+				uint lightIndex;
+				UNITY_BRANCH if (maxLights == 0 || !ClusterNext(cluster, lightIndex)) return 0;
+
 				float3 normalWS = agDepthNormalTex.Load(int4(texel, eye, 0)).xyz;
 				if (!(dot(normalWS, normalWS) > 0)) return 0;
 				normalWS = normalize(normalWS);
 
 				half3 lighting = 0;
 				uint evaluated = 0;
-				uint maxLights = (uint)_DepthLightMaxLights;
-				uint lightIndex;
-				ClusterIterator cluster = DepthLightClusterInit(cameraUV, cameraClip.w, (uint)eye);
-				[loop] while (evaluated < maxLights && ClusterNext(cluster, lightIndex))
+				[loop] do
 				{
 					lightIndex += URP_FP_DIRECTIONAL_LIGHTS_COUNT;
 					#if defined(_LIGHT_LAYERS)
@@ -135,17 +137,73 @@ Shader "Anaglyph/Lasertag/DepthLight"
 					lighting += LightingLambert(light.color * light.distanceAttenuation, light.direction, normalWS);
 					evaluated++;
 				}
+				while (evaluated < maxLights && ClusterNext(cluster, lightIndex));
 				return half4(lighting, 1);
 				#endif
 			}
 			ENDHLSL
 		}
 
-		// Pass 1: adds the irradiance under everything already drawn, weighted by how much
-		// passthrough each pixel still shows (1 - eye alpha). Coverage alpha already encodes
-		// virtual objects in front, occluded ones (alpha = occlusion) and transparents, so
-		// no depth test is needed. Drawn as one quad per Forward+ tile, collapsing quads no
-		// light can reach
+		// One mask pixel covers 8x8 irradiance texels plus a one-texel border for bilinear filtering.
+		Pass
+		{
+			Name "DepthLightCoverage"
+			ZWrite Off
+			ZTest Always
+			Cull Off
+
+			HLSLPROGRAM
+			#pragma target 4.5
+			#pragma vertex Vert
+			#pragma fragment Frag
+			#pragma multi_compile_instancing
+
+			#include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+			#include "Assets/Anaglyph/XR/DepthKit/DepthKit.hlsl"
+
+			Texture2DArray<float4> _DepthLightIrradiance;
+			float4 _DepthLightGrid; // xy: quad count, zw: quad size in depth UVs
+
+			struct Attributes
+			{
+				uint vertexID : SV_VertexID;
+				UNITY_VERTEX_INPUT_INSTANCE_ID
+			};
+
+			struct Varyings
+			{
+				float4 positionCS : SV_POSITION;
+				UNITY_VERTEX_OUTPUT_STEREO
+			};
+
+			Varyings Vert(Attributes input)
+			{
+				Varyings output;
+				UNITY_SETUP_INSTANCE_ID(input);
+				UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);
+				output.positionCS = GetFullScreenTriangleVertexPosition(input.vertexID);
+				return output;
+			}
+
+			float Frag(Varyings input) : SV_Target
+			{
+				UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
+				// Irradiance is nonnegative, so one bilinear sample tests all four texels.
+				float2 startUV = floor(input.positionCS.xy) * (0.5 * _DepthLightGrid.zw);
+				float2 stepUV = _DepthLightGrid.zw / 8;
+				float3 peak = 0;
+				[unroll] for (int y = 0; y < 5; y++)
+				[unroll] for (int x = 0; x < 5; x++)
+				{
+					float2 uv = startUV + float2(x, y) * stepUV;
+					peak = max(peak, _DepthLightIrradiance.SampleLevel(agBilinearClampSampler, float3(uv, unity_StereoEyeIndex), 0).rgb);
+				}
+				return any(peak > 0) ? 1 : 0;
+			}
+			ENDHLSL
+		}
+
+		// Blend under virtual content according to the passthrough still visible in each pixel.
 		Pass
 		{
 			Name "DepthLightComposite"
@@ -160,7 +218,6 @@ Shader "Anaglyph/Lasertag/DepthLight"
 			#pragma vertex Vert
 			#pragma fragment Frag
 			#pragma multi_compile_instancing
-			#pragma multi_compile _ _CLUSTER_LIGHT_LOOP
 			#include_with_pragmas "Packages/com.unity.render-pipelines.core/ShaderLibrary/FoveatedRenderingKeywords.hlsl"
 
 			#include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
@@ -168,7 +225,8 @@ Shader "Anaglyph/Lasertag/DepthLight"
 			#include "Assets/Anaglyph/XR/DepthKit/DepthKit.hlsl"
 
 			Texture2DArray<half4> _DepthLightIrradiance;
-			float4x4 _WorldToDepthClip[2];
+			Texture2DArray<float> _DepthLightCoverage;
+			float4 _DepthLightGrid;
 
 			struct Attributes
 			{
@@ -179,39 +237,9 @@ Shader "Anaglyph/Lasertag/DepthLight"
 			struct Varyings
 			{
 				float4 positionCS : SV_POSITION;
-				float4 depthClip : TEXCOORD0;
+				float2 depthUV : TEXCOORD0;
 				UNITY_VERTEX_OUTPUT_STEREO
 			};
-
-			#if USE_CLUSTER_LIGHT_LOOP
-			// Tile masks hold lights in the low bits and reflection probes above them
-			bool TileHasLight(int2 tile, uint tileCountX, uint tileCountY, uint view)
-			{
-				if (any(tile < 0) || tile.x >= (int)tileCountX || tile.y >= (int)tileCountY) return false;
-
-				uint firstWord = (tile.y * tileCountX + tile.x + URP_FP_TILE_COUNT * view) * URP_FP_WORDS_PER_TILE;
-				uint lightCount = URP_FP_PROBES_BEGIN;
-				uint lightWords = min(URP_FP_WORDS_PER_TILE, (lightCount + 31) / 32);
-				for (uint word = 0; word < lightWords; word++)
-				{
-					uint lightBits = lightCount - word * 32;
-					uint lightMask = lightBits >= 32 ? 0xFFFFFFFFu : (1u << lightBits) - 1;
-					uint wordIndex = firstWord + word;
-					if ((Select4(asuint(urp_Tiles[wordIndex / 4]), wordIndex % 4) & lightMask) != 0) return true;
-				}
-				return false;
-			}
-
-			// a pixel can read a texel whose surface projects into the next tile, from depth
-			// map pose lag and parallax
-			bool TileOrNeighborHasLight(int2 tile, uint tileCountX, uint tileCountY, uint view)
-			{
-				for (int y = -1; y <= 1; y++)
-					for (int x = -1; x <= 1; x++)
-						if (TileHasLight(tile + int2(x, y), tileCountX, tileCountY, view)) return true;
-				return false;
-			}
-			#endif
 
 			Varyings Vert(Attributes input)
 			{
@@ -219,43 +247,38 @@ Shader "Anaglyph/Lasertag/DepthLight"
 				UNITY_SETUP_INSTANCE_ID(input);
 				UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);
 
-				#if USE_CLUSTER_LIGHT_LOOP
 				static const float2 corners[6] =
 				{
 					float2(0, 0), float2(1, 0), float2(1, 1),
 					float2(0, 0), float2(1, 1), float2(0, 1)
 				};
 
+				int eye = unity_StereoEyeIndex;
 				uint tileIndex = input.vertexID / 6;
-				if (tileIndex >= URP_FP_TILE_COUNT) return output;
+				uint columns = (uint)_DepthLightGrid.x;
+				uint2 tile = uint2(tileIndex % columns, tileIndex / columns);
 
-				uint tileCountX = URP_FP_TILE_COUNT_X;
-				uint tileCountY = URP_FP_TILE_COUNT / tileCountX;
-				int2 tile = int2(tileIndex % tileCountX, tileIndex / tileCountX);
-				#if defined(USING_STEREO_MATRICES)
-				uint view = unity_StereoEyeIndex;
-				#else
-				uint view = 0;
-				#endif
-				if (!TileOrNeighborHasLight(tile, tileCountX, tileCountY, view)) return output;
+				// The quad centre samples all four mask cells in a single lookup.
+				float2 maskUV = (tile + 0.5) / _DepthLightGrid.xy;
+				if (_DepthLightCoverage.SampleLevel(agBilinearClampSampler, float3(maskUV, eye), 0) == 0)
+				{
+					output.positionCS = float4(2, 2, 0, 1);
+					return output;
+				}
 
-				// Tiles are y-up in the unflipped projection. A flipped target negates the
-				// projection's whole y row, so the sign of _m11 recovers the unflipped row
-				float4x4 projection = UNITY_MATRIX_P;
-				float ySign = projection._m11 < 0 ? -1 : 1;
-				float2 cameraNDC = (tile + corners[input.vertexID % 6]) / URP_FP_TILE_SCALE * 2 - 1;
-				float2 viewPlane = float2(
-					(cameraNDC.x + projection._m02) / projection._m00,
-					(cameraNDC.y + ySign * projection._m12) / abs(projection._m11));
+				output.depthUV = min((tile + corners[input.vertexID % 6]) * _DepthLightGrid.zw, 1);
 
-				float quadDistance = 2.0 * _ProjectionParams.y;
-				output.positionCS = mul(projection, float4(viewPlane * quadDistance, -quadDistance, 1));
-
-				// the surface is guessed on a plane 1 m along the view axis
-				float3 guessedViewPos = float3(viewPlane, -1);
-				float3 guessedSurfaceWS = mul(UNITY_MATRIX_I_V, float4(guessedViewPos, 1)).xyz;
-				output.depthClip = mul(_WorldToDepthClip[unity_StereoEyeIndex], float4(guessedSurfaceWS, 1));
-				#endif
+				// Project the depth tile onto the eye's z = -1 plane. Keeping the ray
+				// intersection homogeneous gives perspective-correct UVs across the quad.
+				float3 ray = mul(agDepthProjInv[eye], float4(output.depthUV * 2 - 1, 0, 1)).xyz;
+				float3 rayWS = mul((float3x3)agDepthViewInv[eye], ray);
+				float3 rayVS = mul((float3x3)UNITY_MATRIX_V, rayWS);
+				float3 originVS = mul(UNITY_MATRIX_V, float4(agDepthEyePos(eye), 1)).xyz;
+				float planeDistance = 1 + originVS.z;
+				float w = planeDistance >= 0 ? -rayVS.z : rayVS.z;
+				float2 xy = originVS.xy * w + rayVS.xy * abs(planeDistance);
+				output.positionCS = mul(UNITY_MATRIX_P, float4(xy, -w, w));
+				output.positionCS.z = 0.5 * output.positionCS.w;
 				return output;
 			}
 
@@ -264,7 +287,7 @@ Shader "Anaglyph/Lasertag/DepthLight"
 				UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
 
 				int eye = unity_StereoEyeIndex;
-				float4 depthClip = input.depthClip;
+				float2 depthUV = input.depthUV;
 				#if defined(SUPPORTS_FOVEATED_RENDERING_NON_UNIFORM_RASTER)
 				UNITY_BRANCH if (_FOVEATED_RENDERING_NON_UNIFORM_RASTER)
 				{
@@ -273,13 +296,12 @@ Shader "Anaglyph/Lasertag/DepthLight"
 					float3 cameraWS = GetCameraPositionWS();
 					float3 viewRayWS = ComputeWorldSpacePosition(linearUV, UNITY_NEAR_CLIP_VALUE, UNITY_MATRIX_I_VP) - cameraWS;
 					float3 guessedSurfaceWS = cameraWS + viewRayWS / dot(viewRayWS, GetViewForwardDir());
-					depthClip = mul(_WorldToDepthClip[eye], float4(guessedSurfaceWS, 1));
+					float4 depthClip = agDepthWorldToHCS(guessedSurfaceWS, eye);
+					if (!(depthClip.w > 0)) discard;
+					depthUV = agDepthHCStoNDC(depthClip).xy;
+					if (any(depthUV != saturate(depthUV))) discard;
 				}
 				#endif
-
-				if (!(depthClip.w > 0)) discard;
-				float2 depthUV = agDepthHCStoNDC(depthClip).xy;
-				if (!all(depthUV >= 0) || !all(depthUV <= 1)) discard;
 
 				half3 lighting = _DepthLightIrradiance.SampleLevel(agBilinearClampSampler, float3(depthUV, eye), 0).rgb;
 				if (!any(lighting > 0)) discard;
@@ -288,7 +310,7 @@ Shader "Anaglyph/Lasertag/DepthLight"
 			ENDHLSL
 		}
 
-		// Pass 2: zeroes alpha under a camera image drawn opaque into the eye buffer, marking it
+		// Zeroes alpha under a camera image drawn opaque into the eye buffer, marking it
 		// all passthrough before virtual objects write their coverage
 		Pass
 		{

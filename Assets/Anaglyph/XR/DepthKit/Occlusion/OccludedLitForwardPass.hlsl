@@ -267,18 +267,22 @@ void LitPassFragment(
 
 	InitializeBakedGIData(input, inputData);
 
-	half4 color = UniversalFragmentPBR(inputData, surfaceData);
-	color.rgb = MixFog(color.rgb, inputData.fogCoord);
-	color.a = OutputAlpha(color.a, IsSurfaceTypeTransparent(_Surface));
-
-	// projected through agOcclusionTex's own matrices, not this target's window
-	// coordinates, which only line up with it when both share a y-flip
-	color *= agSoftEnvOcclusion(inputData.positionWS, unity_StereoEyeIndex);
-	outColor = color;
-
 	#ifdef _WRITE_RENDERING_LAYERS
 	outRenderingLayers = EncodeMeshRenderingLayer();
 	#endif
+
+	// Fully occluded surfaces still write depth and transparent black for passthrough.
+	float visibility = agSoftEnvOcclusion(inputData.positionWS, unity_StereoEyeIndex);
+	UNITY_BRANCH if (visibility == 0)
+	{
+		outColor = 0;
+		return;
+	}
+
+	half4 color = UniversalFragmentPBR(inputData, surfaceData);
+	color.rgb = MixFog(color.rgb, inputData.fogCoord);
+	color.a = OutputAlpha(color.a, IsSurfaceTypeTransparent(_Surface));
+	outColor = color * visibility;
 }
 
 #endif
