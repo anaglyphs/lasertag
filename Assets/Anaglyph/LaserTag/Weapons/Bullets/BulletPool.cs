@@ -92,9 +92,9 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 		/// <param name="prefab">A bullet prefab listed in this pool.</param>
 		/// <param name="groupSize">Bullets fired together that share one light, such as a shotgun blast.</param>
 		/// <param name="hitsShooter">For shots fired by something other than the shooter's body, such as a turret.</param>
-		/// <param name="fromBot">The sending peer simulates the shot without taking credit for it.</param>
+		/// <param name="firingBot">The local bot to exclude from its own shot on the simulating peer.</param>
 		public ushort Fire(GameObject prefab, Ray ray, ushort groupId = 0, ushort groupSize = 1,
-			bool hitsShooter = false, bool fromBot = false)
+			bool hitsShooter = false, Transform firingBot = null)
 		{
 			int prefabIndex = IndexOf(prefab);
 			ShotMessage message = new()
@@ -105,14 +105,14 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 					serverTimeShot = SharedNetworkTime.TimeAsFloat,
 					groupId = groupId,
 					groupSize = groupSize,
-					hitsShooter = hitsShooter || fromBot,
-					fromBot = fromBot,
+					hitsShooter = hitsShooter || firingBot != null,
+					fromBot = firingBot != null,
 				},
 				shotId = nextShotId++,
 				prefabIndex = (byte)prefabIndex,
 			};
 
-			Launch(SyncBus.LocalClientId, message);
+			Launch(SyncBus.LocalClientId, message, firingBot);
 			shotEvent.Raise(message);
 			return message.shotId;
 		}
@@ -133,11 +133,11 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 			Launch(sender, message);
 		}
 
-		private void Launch(ulong owner, ShotMessage message)
+		private void Launch(ulong owner, ShotMessage message, Transform firingBot = null)
 		{
 			Bullet bullet = pools[message.prefabIndex].Get();
 			flying[(owner, message.shotId)] = bullet;
-			bullet.Launch(owner, message.shotId, message.shot);
+			bullet.Launch(owner, message.shotId, message.shot, firingBot);
 			ShotLaunched.Invoke(owner, message.shot);
 		}
 

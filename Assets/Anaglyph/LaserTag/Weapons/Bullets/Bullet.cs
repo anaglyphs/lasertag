@@ -58,6 +58,7 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 		private bool isAlive;
 		private bool hasCollided;
 		private bool firstCast;
+		private Transform firingBot;
 		private float travelDist;
 		private RaycastHit[] castHits = new RaycastHit[8];
 		private static int frameCollidersWereSynced = -1;
@@ -68,8 +69,9 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 
 		private bool IsShooters => OwnerClientId == SyncBus.LocalClientId;
 
-		internal void Launch(ulong owner, ushort shotId, ShotData shot)
+		internal void Launch(ulong owner, ushort shotId, ShotData shot, Transform firingBot)
 		{
+			this.firingBot = firingBot;
 			OwnerClientId = owner;
 			ShotId = shotId;
 			Shot = shot;
@@ -146,7 +148,7 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 			if (distance <= 0) return false;
 			Transform shooter = !Shot.hitsShooter && PlayerAvatar.All.TryGetValue(OwnerClientId, out PlayerAvatar avatar) && avatar != null
 				? avatar.transform
-				: null;
+				: firingBot;
 			// A turret or bot can see a different side of cover from the headset.
 			PlayerMasks masks = IsShooters && !Shot.fromBot && !Shot.hitsShooter ? PlayerMasks.Instance : null;
 			if (masks && masks.isActiveAndEnabled)
@@ -177,8 +179,8 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 						Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)
 					: Physics.RaycastNonAlloc(ray, castHits, distance,
 						Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
-				if (!masks || hitCount < castHits.Length) break;
-				// A full, unsorted result can omit the wall behind a replaced avatar collider.
+				if (hitCount < castHits.Length) break;
+				// A full, unsorted cast can omit the nearest body part or an intervening wall.
 				Array.Resize(ref castHits, castHits.Length * 2);
 			}
 
@@ -227,13 +229,15 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 
 			float dist = Vector3.Distance(Shot.ray.origin, physHit.point);
 			if (Shot.fromBot && target.GetComponentInParent<PlayerAvatar>() == null) return;
+			float hitDamage = Shot.fromBot ? 16 : damageOverDistance.Evaluate(dist);
+			if (target.TryGetComponent(out BulletDamageMultiplier region)) hitDamage *= region.multiplier;
 
 			ProjectileHit.Deliver(target, new ProjectileHit
 			{
 				damage = new IDamageable.Data
 				{
 					playerID = Shot.fromBot ? ProjectileHit.BotId : OwnerClientId,
-					damage = Shot.fromBot ? 16 : damageOverDistance.Evaluate(dist)
+					damage = hitDamage
 				},
 				position = physHit.point,
 				shotId = ShotId

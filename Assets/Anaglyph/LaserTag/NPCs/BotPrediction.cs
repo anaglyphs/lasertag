@@ -12,7 +12,9 @@ namespace Anaglyph.LaserTag.NPCs
 		private readonly float bulletSpeed;
 		private Vector3 velocity;
 		private Vector3? previousGuess;
+		private Vector3 steadyHead;
 
+		public float SteadySeconds { get; private set; }
 		public float LastSeen { get; private set; }
 		public Vector3 Head { get; private set; }
 		public float Age => Time.time - LastSeen;
@@ -27,9 +29,18 @@ namespace Anaglyph.LaserTag.NPCs
 		{
 			float elapsed = Age;
 			Vector3 step = head - Head;
+			bool tracking = continuous && elapsed > 0 && elapsed <= 0.5f;
+			// Allow small headset movements, but measure from one point so a slow walk breaks the hold.
+			if (!tracking || (head - steadyHead).sqrMagnitude > 0.09f * 0.09f)
+			{
+				steadyHead = head;
+				SteadySeconds = 0;
+			}
+			else SteadySeconds += elapsed;
+
 			step.y = 0;
 			// Crouching, tracking corrections and time spent hidden aren't evidence of a sprint.
-			if (!continuous || elapsed <= 0 || elapsed > 0.5f || step.magnitude > 6 * elapsed)
+			if (!tracking || step.magnitude > 6 * elapsed)
 				velocity = Vector3.zero;
 			else
 			{
@@ -46,6 +57,7 @@ namespace Anaglyph.LaserTag.NPCs
 
 		public void Remember(Vector3 head, float time)
 		{
+			SteadySeconds = 0;
 			Head = head;
 			LastSeen = time;
 			velocity = Vector3.zero;

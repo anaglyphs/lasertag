@@ -45,6 +45,7 @@ namespace Anaglyph.LaserTag.NPCs
 		private NavMeshPath crossingPath = new();
 		private Vector3 origin, observer;
 		private Vector3? otherThreat;
+		private Vector3? guardBase;
 		private float angle, bestDistance;
 		private float probeOffset;
 		private int sample, count;
@@ -88,6 +89,7 @@ namespace Anaglyph.LaserTag.NPCs
 
 		public void Begin(Vector3 origin, Vector3 observer, Vector3? otherThreat, bool urgent)
 		{
+			guardBase = null;
 			this.urgent = urgent;
 			needsShot = !urgent && squad.InEngagement(self);
 			this.origin = origin;
@@ -100,10 +102,24 @@ namespace Anaglyph.LaserTag.NPCs
 			best = new Position { score = float.NegativeInfinity };
 		}
 
+		public Vector3 BeginGuard(NavMeshAgent agent, Vector3 enemyBase)
+		{
+			// Watch the approach through the map, even when the base is around a bend.
+			Vector3 approach = enemyBase;
+			if (agent.CalculatePath(enemyBase, path) && path.status == NavMeshPathStatus.PathComplete)
+			{
+				int length = path.GetCornersNonAlloc(corners);
+				if (length >= 2) approach = PointOnRoute(length, 5, out _);
+			}
+			Begin(self.transform.position, approach + Vector3.up * EyeHeight, null, false);
+			guardBase = enemyBase;
+			return observer;
+		}
+
 		public bool Advance(NavMeshAgent agent, Vector3 forecastHead, out Position result)
 		{
 			result = default;
-			int budget = urgent || needsShot ? 2 : 1;
+			int budget = urgent || needsShot || guardBase.HasValue ? 2 : 1;
 			while (sample < Samples && budget-- > 0)
 			{
 				Sample();
@@ -254,7 +270,7 @@ namespace Anaglyph.LaserTag.NPCs
 				float distance = travel.magnitude;
 				if (distance < 0.45f || Vector3.Dot(travel.normalized, blockedDirection) > 0.82f ||
 				    NavMesh.Raycast(start, point, out _, NavMesh.AllAreas) ||
-				    !squad.ClearOfPlayers(start, point, 1.35f, true)) continue;
+				    !squad.ClearOfPlayers(self, start, point, 1.35f, true)) continue;
 				float spacing = squad.Spacing(self, point);
 				if (spacing < 0.95f || !CanStand(point) || !CanTraverse(start, point)) continue;
 
@@ -354,7 +370,7 @@ namespace Anaglyph.LaserTag.NPCs
 					float advantage = squad.CrossingAdvantage(self, head, (firstOpen + open) * 0.5f, point);
 					if (UnsafeStop(point) ||
 					    squad.Memory.Familiarity(point) > 0.75f + advantage * 0.3f || RouteRisk(start, point) > 0.75f ||
-					    Vector3.Distance(open, point) > 1.6f || !squad.ClearOfPlayers(start, point, 1.8f) ||
+					    Vector3.Distance(open, point) > 1.6f || !squad.ClearOfPlayers(self, start, point, 1.8f) ||
 					    !CanStand(point) || !CanStand(open) || !CanTraverse(start, point)) break;
 					Position crossing = FindEdge(point, open, head);
 					if (crossing.retreatOnly || UnsafeStop(crossing.peek) || !squad.Available(self, crossing)) break;
@@ -634,6 +650,7 @@ namespace Anaglyph.LaserTag.NPCs
 		public bool TryReach(Vector3 shoulder, Vector3 target, Vector3 preferredSide, out Vector3 reach)
 		{
 			Vector3 side = Vector3.Cross(Vector3.up, target - shoulder).normalized;
+			if (side == Vector3.zero) side = self.transform.right;
 			if (Vector3.Dot(preferredSide, side) < 0) side = -side;
 			float width = preferredSide == Vector3.zero ? 0.14f : 0.23f;
 			reach = side * width + Vector3.up * 0.09f;
@@ -644,7 +661,7 @@ namespace Anaglyph.LaserTag.NPCs
 			return ClearShot(shoulder, reach, target);
 		}
 
-		private bool ClearShot(Vector3 shoulder, Vector3 reach, Vector3 target) =>
+		public bool ClearShot(Vector3 shoulder, Vector3 reach, Vector3 target) =>
 			Clear(shoulder, shoulder + reach) && Clear(shoulder + reach, target);
 
 		private bool CanShoot(Vector3 point, Vector3 lean, Vector3 target, float depth = 0)
@@ -681,6 +698,7 @@ namespace Anaglyph.LaserTag.NPCs
 			if (sample >= 10 && flank != Vector3.zero)
 				direction = Quaternion.Euler(0, Random.Range(-40f, 40f), 0) * flank;
 			Vector3 point = sample == 0 ? origin : origin + direction * Random.Range(1.2f, 5f);
+			if (guardBase.HasValue && sample >= 12) point = origin + direction * Random.Range(5f, 7.5f);
 			// Probe the near side of obstructions. A NavMesh boundary alone offers no cover.
 			if (sample is 10 or 11 && Range(origin, observer) < 5)
 			{
@@ -735,7 +753,7 @@ namespace Anaglyph.LaserTag.NPCs
 				return;
 			}
 
-			if (!exposed && sheltered && sample > 0)
+			if (!exposed && sheltered && (sample > 0 || guardBase.HasValue))
 				Consider(new Position { stop = point, peek = point, hasCover = true, retreatOnly = true });
 			else if (exposed && !sheltered && sample > 0)
 				Consider(new Position { stop = point, peek = point });
@@ -813,6 +831,12 @@ namespace Anaglyph.LaserTag.NPCs
 		private void Consider(Position candidate)
 		{
 			if (UnsafeStop(candidate.stop) || UnsafeStop(candidate.peek)) return;
+			if (guardBase is Vector3 spawn)
+			{
+				if (Range(candidate.stop, spawn) < 3 || Range(candidate.peek, spawn) < 3) return;
+				// In open space spread out once, then wait for usable cover to appear.
+				if (!candidate.hasCover && Range(origin, spawn) >= 3 && squad.Spacing(self, origin) >= 2.5f) return;
+			}
 			Vector3 up = (Vector3.up * EyeHeight + candidate.lean).normalized;
 			if (candidate.hasCover && !candidate.retreatOnly) candidate.peekDepth = FitPeek(candidate, observer);
 			bool bodyVisible = BodyVisible(candidate.peek, up, candidate.peekDepth, observer);
@@ -832,7 +856,8 @@ namespace Anaglyph.LaserTag.NPCs
 			float score = Random.Range(0f, 2f);
 			score -= RouteRisk(origin, candidate.peek) * 10;
 			score -= squad.Memory.Familiarity(candidate.stop) * (urgent ? 2 : 6);
-			score += Mathf.Min(4, squad.Spacing(self, candidate.stop)) * 1.5f;
+			float spacing = squad.Spacing(self, candidate.stop);
+			score += guardBase.HasValue ? Mathf.Min(7, spacing) * 4 : Mathf.Min(4, spacing) * 1.5f;
 			float lateral = Mathf.Clamp(Vector3.Dot(candidate.peek - origin, flank), -3, 3);
 			score += lateral;
 			if (!bodyVisible && !candidate.retreatOnly) score += 9;
@@ -850,7 +875,13 @@ namespace Anaglyph.LaserTag.NPCs
 				if (!Clear(observer, shoulder - side)) score += 1;
 			}
 			if (otherThreat.HasValue && !Hidden(candidate.stop, otherThreat.Value)) score -= 14;
-			candidate.score = score - RangeCost(range) - Vector3.Distance(candidate.stop, origin) * 0.2f;
+			if (guardBase.HasValue)
+			{
+				Vector3 eye = candidate.stop + Vector3.up * (EyeHeight * scale);
+				if (candidate.hasCover && Sheltered(candidate.stop, Vector3.MoveTowards(eye, observer, 2.5f))) score += 12;
+			}
+			else score -= RangeCost(range);
+			candidate.score = score - Vector3.Distance(candidate.stop, origin) * 0.2f;
 
 			int index = count;
 			while (index > 0 && shortlist[index - 1].score < candidate.score)
@@ -874,7 +905,7 @@ namespace Anaglyph.LaserTag.NPCs
 			if (length < 2 || length >= corners.Length) return false;
 			// A wall collider can change before its cut reaches the NavMesh.
 			for (int i = 1; i < length; i++)
-				if (!squad.ClearOfPlayers(corners[i - 1], corners[i], radius) ||
+				if (!squad.ClearOfPlayers(self, corners[i - 1], corners[i], radius) ||
 				    CrossesWall(corners[i - 1], corners[i], StandingHeight * scale)) return false;
 			return true;
 		}
@@ -915,6 +946,12 @@ namespace Anaglyph.LaserTag.NPCs
 			float distance = 0;
 			if (!AtStop(candidate) && !TryRoute(agent, candidate.stop, out length, out distance)) return;
 			if (distance > 8) return;
+			if (guardBase is Vector3 spawn)
+			{
+				Vector3 entrance = spawn + Vector3.up * EyeHeight;
+				for (int i = 1; i < length; i++)
+					if (!BotSquad.PassesClear(corners[i - 1], corners[i], entrance, 2)) return;
+			}
 
 			for (int i = 1; length > 1 && i <= 3; i++)
 			{
@@ -925,7 +962,7 @@ namespace Anaglyph.LaserTag.NPCs
 				candidate.score -= squad.Memory.Risk(point, out _) * 2;
 				candidate.score -= Mathf.Max(0, 1.8f - squad.Spacing(self, point)) * 1.5f;
 			}
-			if (length > 1)
+			if (length > 1 && !guardBase.HasValue)
 			{
 				float exposure = ExposureSeconds(agent, length, distance, observer);
 				candidate.score -= exposure * 2 + Mathf.Max(0, exposure - 1) * 10;

@@ -3,10 +3,12 @@ using Anaglyph.LaserTag.Player;
 using Anaglyph.LaserTag.Player.Teams;
 using Anaglyph.LaserTag.Weapons;
 using Anaglyph.LaserTag.Weapons.Bullets;
+using Anaglyph.Netcode;
 using Anaglyph.Netcode.SyncVariables;
 using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.AI;
+using UnityEngine.Serialization;
 
 namespace Anaglyph.LaserTag.NPCs
 {
@@ -14,9 +16,11 @@ namespace Anaglyph.LaserTag.NPCs
 	[RequireComponent(typeof(NavMeshAgent), typeof(TeamOwner))]
 	public sealed class Bot : NetworkBehaviour, IDamageable
 	{
-		private enum Action { Search, Plan, Move, Flank, Hide, Peek, Fire, Return, Pinned, Evade }
+		private enum Action { Search, FindGuard, Guard, Plan, Move, Flank, Hide, Peek, Fire, Return, Pinned, Evade }
 
-		[SerializeField] private CapsuleCollider hitbox;
+		[FormerlySerializedAs("hitbox")]
+		[SerializeField] private Transform stance;
+		[SerializeField] private Transform helmet;
 		[SerializeField] private WeaponVisual weaponPrefab;
 		[SerializeField] private GameObject bulletPrefab;
 		private const float StartingHealth = 150;
@@ -24,6 +28,7 @@ namespace Anaglyph.LaserTag.NPCs
 		private readonly NetworkVariable<float> crouchDepth = new();
 		private readonly NetworkVariable<Vector3> lean = new();
 		private readonly NetworkVariable<Vector3> reach = new();
+		private readonly NetworkVariable<Vector3> leftReach = new();
 		private readonly NetworkVariable<Vector3> aimPoint = new();
 		public PlayerAvatar Target => target;
 		public bool IsFlanking => action == Action.Flank;
@@ -43,10 +48,10 @@ namespace Anaglyph.LaserTag.NPCs
 		public int PreferredSide { get; private set; }
 		public float Caution { get; private set; }
 		public float BodyScale { get; private set; }
-		public Vector3 Chest => Stance.TransformPoint(0, BotCover.ChestHeight - lowering * 0.7f, 0);
+		public Vector3 Chest => stance.TransformPoint(0, BotCover.ChestHeight - lowering * 0.7f, 0);
 		public BotCover.Position? Reserved => action switch
 		{
-			Action.Plan or Action.Pinned => null,
+			Action.Plan or Action.Pinned or Action.FindGuard => null,
 			Action.Search => searchGoal,
 			_ => plan
 		};
@@ -55,6 +60,7 @@ namespace Anaglyph.LaserTag.NPCs
 		public event System.Action<Bot> Despawned = delegate { };
 
 		public const float CoverSpeed = 4.5f;
+		private const float CloseRange = 2f;
 		private const float CrouchPenalty = 0.94f;
 		private float patrolSpeed, moveSpeed;
 		private TeamOwner teamOwner;
@@ -66,7 +72,7 @@ namespace Anaglyph.LaserTag.NPCs
 		private Vector3 tacticStart;
 		private int attempt;
 		private BulletPool bullets;
-		private WeaponVisual weapon;
+		private BotBlaster primary, leftBlaster, lastBlaster;
 		private BotPose pose;
 		private Renderer[] renderers;
 		private BotCover cover;
@@ -83,24 +89,23 @@ namespace Anaglyph.LaserTag.NPCs
 		private float lastFired = float.NegativeInfinity;
 		private float waitForCoverUntil;
 		private bool prefiring;
-		private Vector3 lastOpening;
-		private float openingSeen = float.NegativeInfinity;
-		private PlayerAvatar openingTarget;
 		private bool hitPending;
 		private Vector3 hitPosition;
 		private float escapeRemaining, progressUntil;
 		private bool Evading => hitPending || action == Action.Evade;
-		private bool visible;
+		private bool visible, close;
 		private int scanIndex, shotsLeft;
 		private Action action;
 		private float deadline, nextCheck;
+		private float resumePatrol;
+		private Vector3 guardApproach;
+		private bool watching;
 		private int peeks;
 		private float lowering;
-		private Vector3 currentLean, currentReach;
-		private Transform Stance => hitbox.transform;
+		private Vector3 currentLean;
+		private readonly RaycastHit[] sightHits = new RaycastHit[24];
 		private Vector3 Eye => pose.Eyes;
-		private Vector3 Gun => Stance.TransformPoint(0, BotCover.ShoulderHeight(lowering), 0);
-		private Vector3 Muzzle => weapon.transform.TransformPoint(0, 0.057f, 0.134f);
+		private Vector3 Gun => stance.TransformPoint(0, BotCover.ShoulderHeight(lowering), 0);
 
 		private void Awake()
 		{
@@ -108,11 +113,12 @@ namespace Anaglyph.LaserTag.NPCs
 			agent = GetComponent<NavMeshAgent>();
 			moveSpeed = patrolSpeed = agent.speed;
 			agent.updateRotation = false;
-			weapon = Instantiate(weaponPrefab, transform);
-			GameObject body = Instantiate(Resources.Load<GameObject>("Bot/Male_Adult_01"), Stance);
+			GameObject body = Instantiate(Resources.Load<GameObject>("Bot/CubeBot"), stance);
+			body.GetComponentInChildren<SkinnedMeshRenderer>().gameObject.AddComponent<TeamColorer>();
+			// The prefab places the helmet in the rig's bind pose.
+			helmet.SetParent(body.GetComponent<Animator>().GetBoneTransform(HumanBodyBones.Head), true);
 			pose = body.AddComponent<BotPose>();
-			pose.Initialize(weapon, agent.acceleration);
-			renderers = GetComponentsInChildren<Renderer>();
+			pose.enabled = false;
 		}
 
 		public void Spawn(byte team, Vector3 enemyBase, BotSquad squad)
@@ -149,13 +155,26 @@ namespace Anaglyph.LaserTag.NPCs
 
 		public override void OnNetworkSpawn()
 		{
-			// The shared spawn ID keeps sizes consistent on late joins and spreads adjacent IDs apart.
+			// Every peer derives the same height and loadout, including late joiners.
 			int heightStep = (int)(NetworkObjectId % 7) * 3 % 7;
 			float height = 1.54f + heightStep * 0.03f;
 			BodyScale = height / BotCover.StandingHeight;
-			Stance.localScale = Vector3.one * BodyScale;
+			stance.localScale = Vector3.one * BodyScale;
 			agent.height = height;
-			UpdateHitbox();
+
+			lastBlaster = null;
+			primary ??= new BotBlaster(Instantiate(weaponPrefab, transform));
+			if (NetworkObjectId % 3 == 0)
+				leftBlaster ??= new BotBlaster(Instantiate(weaponPrefab, transform));
+			else if (leftBlaster != null)
+			{
+				leftBlaster.Visual.gameObject.SetActive(false);
+				Destroy(leftBlaster.Visual.gameObject);
+				leftBlaster = null;
+			}
+			pose.Initialize(primary, leftBlaster, agent.acceleration);
+			pose.enabled = true;
+			renderers = GetComponentsInChildren<Renderer>();
 		}
 
 		private void Start()
@@ -172,6 +191,8 @@ namespace Anaglyph.LaserTag.NPCs
 		public override void OnNetworkDespawn()
 		{
 			squad?.Release(this);
+			squad?.ForgetObserver(this);
+			pose.enabled = false;
 			agent.enabled = false;
 			Despawned.Invoke(this);
 		}
@@ -193,25 +214,37 @@ namespace Anaglyph.LaserTag.NPCs
 				float crouch = depth / BotCover.Duck;
 				agent.speed = moveSpeed * (1 - CrouchPenalty * crouch * crouch);
 				Vector3 facing = target ? aim - Gun : agent.velocity;
-				if (!target && action == Action.Search && !agent.hasPath) facing = enemyBase - transform.position;
+				if (!target && !agent.hasPath)
+				{
+					if (action == Action.Search) facing = enemyBase - transform.position;
+					if (action is Action.FindGuard or Action.Guard) facing = guardApproach - transform.position;
+				}
 				facing.y = 0;
 				if (facing.sqrMagnitude > 0.001f)
 				{
 					Quaternion desired = Quaternion.LookRotation(facing);
 					float freeAim = target ? 18 : 0;
 					float turn = Mathf.Max(0, Quaternion.Angle(transform.rotation, desired) - freeAim);
-					transform.rotation = Quaternion.RotateTowards(transform.rotation, desired, Mathf.Min(turn, 240 * Time.deltaTime));
+					float turnSpeed = close ? 400 : 240;
+					transform.rotation = Quaternion.RotateTowards(transform.rotation, desired, Mathf.Min(turn, turnSpeed * Time.deltaTime));
 				}
 			}
 
 			pose.Depth = lowering;
 			float leanSpeed = lean.Value == Vector3.zero ? 3.2f : 1.95f;
 			currentLean = Vector3.MoveTowards(currentLean, lean.Value, leanSpeed * Time.deltaTime);
-			Stance.rotation = Quaternion.FromToRotation(Vector3.up, Vector3.up * BotCover.EyeHeight + currentLean)
+			stance.rotation = Quaternion.FromToRotation(Vector3.up, Vector3.up * BotCover.EyeHeight + currentLean)
 			                  * transform.rotation;
-			UpdateHitbox();
-			currentReach = Vector3.MoveTowards(currentReach, reach.Value, 2.1f * Time.deltaTime);
-			pose.AimWeapon(Gun, currentReach, aimPoint.Value, transform.rotation);
+			Vector3 forward = transform.forward;
+			Vector3 look = aimPoint.Value - Eye;
+			if (reach.Value == Vector3.zero && leftReach.Value == Vector3.zero)
+			{
+				float phase = SharedNetworkTime.TimeAsFloat * 1.6f + NetworkObjectId % 17;
+				look = Quaternion.AngleAxis(32 * Mathf.Sin(phase), Vector3.up) * forward;
+			}
+			pose.TurnHead(forward, look);
+			primary.Aim(Gun, reach.Value, aimPoint.Value, transform.rotation, leftBlaster == null ? 0 : 1);
+			leftBlaster?.Aim(Gun, leftReach.Value, aimPoint.Value, transform.rotation, -1);
 		}
 
 		private static float MaxDepthAtPace(float fraction) =>
@@ -225,14 +258,6 @@ namespace Anaglyph.LaserTag.NPCs
 			crouchDepth.Value = distance <= 0.15f ? depth : Mathf.Min(depth, MaxDepthAtPace(pace));
 		}
 
-		private void UpdateHitbox()
-		{
-			float height = BotCover.StandingHeight - lowering;
-			if (hitbox.height == height) return;
-			hitbox.height = height;
-			hitbox.center = Vector3.up * (height * 0.5f);
-		}
-
 		public void Think()
 		{
 			if (!didStart || !IsOwner) return;
@@ -242,33 +267,50 @@ namespace Anaglyph.LaserTag.NPCs
 				return;
 			}
 
+			if (squad.WaitingForRespawn && !Evading)
+			{
+				if (watching || action is not (Action.FindGuard or Action.Guard)) BeginGuard();
+				if (Time.time >= nextSight)
+				{
+					nextSight = Time.time + 0.1f;
+					if (agent.hasPath && !NextStepClear()) BeginGuard();
+				}
+				resumePatrol = Time.time + 3 + Caution * 4;
+				Guard();
+				return;
+			}
+
 			if (Time.time >= nextSight)
 			{
-				nextSight = Time.time + 0.1f;
 				if ((transform.position - lastStep).sqrMagnitude > 1.44f)
 				{
 					previousStep = lastStep;
 					lastStep = transform.position;
 				}
 				LookForPlayers();
+				nextSight = Time.time + (close ? 0.05f : 0.1f);
 				if (Evading)
 				{
 					Evade();
 					hitPending = false;
-					return;
+					if (!visible)
+					{
+						LowerWeapons();
+						return;
+					}
 				}
-				if (agent.hasPath && !NextStepClear())
-				{
-					agent.ResetPath();
-					if (target) Plan();
-					else deadline = 0;
-				}
-				if (target) RespondToContact();
-				if (target && (visible || action is Action.Fire or Action.Peek or Action.Hide)) ReactToExposure();
+				else ReactToPlayers();
 				AimWeapon();
 			}
-			if (Evading) return;
 			if (Time.time >= nextShot && (visible || prefiring)) TryFire();
+			if (Evading) return;
+
+			if (action is Action.FindGuard or Action.Guard)
+			{
+				if (Time.time < resumePatrol) Guard();
+				else Search();
+				return;
+			}
 
 			if (IsFlanking)
 			{
@@ -296,7 +338,7 @@ namespace Anaglyph.LaserTag.NPCs
 					else
 					{
 						action = Action.Pinned;
-						crouchDepth.Value = BotCover.Duck;
+						crouchDepth.Value = close ? 0 : BotCover.Duck;
 						deadline = Time.time + 0.45f;
 					}
 					return;
@@ -398,10 +440,35 @@ namespace Anaglyph.LaserTag.NPCs
 		private bool StillBraking => agent.hasPath && agent.velocity.sqrMagnitude > 0.25f;
 
 		private bool ExposedTo(Vector3 head) =>
-			cover.BodyVisible(transform.position, Stance.up, lowering, head);
+			cover.BodyVisible(transform.position, stance.up, lowering, head);
 
 		private bool HiddenFrom(Vector3 head) =>
 			cover.FullyHidden(transform.position, head, pose, lowering);
+
+		private void ReactToPlayers()
+		{
+			if (agent.hasPath && !NextStepClear())
+			{
+				agent.ResetPath();
+				if (target) Plan();
+				else deadline = 0;
+			}
+			if (!target) return;
+			if (!close)
+			{
+				RespondToContact();
+				if (visible || action is Action.Fire or Action.Peek or Action.Hide) ReactToExposure();
+				return;
+			}
+
+			if (action == Action.Hide)
+			{
+				if (plan.retreatOnly) Plan();
+				else Step(Action.Peek, plan.peek);
+			}
+			if (action is Action.Plan or Action.Pinned or Action.Search)
+				crouchDepth.Value = 0;
+		}
 
 		private void ReactToExposure()
 		{
@@ -439,7 +506,7 @@ namespace Anaglyph.LaserTag.NPCs
 		{
 			Vector3 feet = transform.position;
 			if (hitPending) cover.RejectHitSpot(hitPosition);
-			Vector3? threat = squad.LastThreat(attacker);
+			Vector3? threat = squad.LastThreat(this, attacker);
 			Vector3? second = target && target != attacker && threat.HasValue ? prediction.Head : otherThreat;
 			if (!threat.HasValue && target) threat = prediction.Head;
 			if (action != Action.Evade)
@@ -495,6 +562,7 @@ namespace Anaglyph.LaserTag.NPCs
 			{
 				if (safe && plan.hasCover) RecordArrival();
 				if (target) Plan();
+				else if (squad.WaitingForRespawn) BeginGuard();
 				else Search();
 				return;
 			}
@@ -515,7 +583,7 @@ namespace Anaglyph.LaserTag.NPCs
 		{
 			squad.Release(this);
 			lean.Value = Vector3.zero;
-			if (!visible) reach.Value = Vector3.zero;
+			if (!visible) LowerWeapons();
 			if (!plan.hasCover)
 			{
 				Plan();
@@ -531,7 +599,7 @@ namespace Anaglyph.LaserTag.NPCs
 			moveSpeed = patrolSpeed;
 			crouchDepth.Value = 0;
 			lean.Value = Vector3.zero;
-			reach.Value = Vector3.zero;
+			if (!visible) LowerWeapons();
 		}
 
 		private void Plan()
@@ -540,9 +608,9 @@ namespace Anaglyph.LaserTag.NPCs
 			agent.isStopped = false;
 			agent.ResetPath();
 			lean.Value = Vector3.zero;
-			if (!visible) reach.Value = Vector3.zero;
+			if (!visible) LowerWeapons();
 			bool exposed = ExposedTo(prediction.Head) || (otherThreat.HasValue && ExposedTo(otherThreat.Value));
-			if (exposed) crouchDepth.Value = BotCover.Duck;
+			if (exposed) crouchDepth.Value = close ? 0 : BotCover.Duck;
 			cover.Begin(transform.position, prediction.Head, otherThreat, exposed);
 			action = Action.Plan;
 		}
@@ -564,12 +632,78 @@ namespace Anaglyph.LaserTag.NPCs
 		{
 			Vector3 feet = transform.position;
 			Vector3 next = agent.steeringTarget;
-			return squad.ClearOfPlayers(feet, Vector3.MoveTowards(feet, next, 2), IsFlanking ? 1.8f : 1.35f, true) &&
+			return squad.ClearOfPlayers(this, feet, Vector3.MoveTowards(feet, next, 2), IsFlanking ? 1.8f : 1.35f, true) &&
 			       cover.CanTraverse(feet, Vector3.MoveTowards(feet, next, 0.55f));
 		}
 
 		private bool MoveTo(Vector3 point) =>
 			agent.CalculatePath(point, path) && cover.SetRoute(agent, path);
+
+		private void BeginGuard()
+		{
+			if (IsCrossing) squad.EndCrossing(this, false);
+			target = attacker = null;
+			visible = close = prefiring = false;
+			ResetStance();
+			agent.ResetPath();
+			otherThreat = null;
+			action = Action.FindGuard;
+			guardApproach = cover.BeginGuard(agent, enemyBase);
+			watching = false;
+		}
+
+		private void Guard()
+		{
+			if (action == Action.FindGuard)
+			{
+				if (!cover.Advance(agent, guardApproach, out plan)) return;
+				if (float.IsNegativeInfinity(plan.score))
+					plan = new BotCover.Position { stop = transform.position, peek = transform.position };
+				action = Action.Guard;
+				ChooseTravelStance(plan.stop, plan.hideDepth, true);
+				deadline = Time.time + 4;
+				nextCheck = Time.time + (plan.hasCover ? 0.8f : Random.Range(1.5f, 2.5f));
+			}
+
+			if (Time.time >= nextCheck)
+			{
+				nextCheck = Time.time + 0.8f;
+				bool valid = plan.hasCover ? cover.StillUseful(plan, guardApproach) : agent.hasPath;
+				if (!valid)
+				{
+					BeginGuard();
+					return;
+				}
+			}
+
+			Vector3 destination = watching ? plan.peek : plan.stop;
+			if ((transform.position - destination).sqrMagnitude > 0.0225f || StillBraking)
+			{
+				if (!agent.hasPath || agent.isPathStale || agent.pathStatus != NavMeshPathStatus.PathComplete ||
+				    Time.time >= deadline)
+				{
+					cover.RejectHide(destination);
+					BeginGuard();
+				}
+				return;
+			}
+
+			if (agent.hasPath) agent.ResetPath();
+			if (!watching && !squad.WaitingForRespawn && plan.hasCover && !plan.retreatOnly)
+			{
+				if (plan.stop != plan.peek && (agent.Raycast(plan.peek, out _) || !MoveTo(plan.peek)))
+				{
+					BeginGuard();
+					return;
+				}
+				watching = true;
+				deadline = Time.time + 1.8f;
+				ChooseTravelStance(plan.peek, plan.peekDepth, false);
+				return;
+			}
+			crouchDepth.Value = watching ? plan.peekDepth : plan.hideDepth;
+			lean.Value = watching ? plan.lean : Vector3.zero;
+		}
 
 		private void Search()
 		{
@@ -663,9 +797,27 @@ namespace Anaglyph.LaserTag.NPCs
 			player.CanInteract && player.IsRoundParticipant && player.Team != teamOwner.Team &&
 			(!player.IsInFriendlyBase || MatchReferee.Settings.respawnCondition == RespawnCondition.NextRound);
 
+		private PlayerAvatar NearestClosePlayer(Vector3 center)
+		{
+			PlayerAvatar nearest = null;
+			float best = CloseRange * CloseRange;
+			foreach (PlayerAvatar player in PlayerAvatar.All.Values)
+			{
+				if (!CanEngage(player)) continue;
+				float distanceSquared = (player.HeadCenter - center).sqrMagnitude;
+				if (distanceSquared > best) continue;
+				best = distanceSquared;
+				nearest = player;
+			}
+			return nearest;
+		}
+
 		private void LookForPlayers()
 		{
+			Vector3 center = transform.position + Vector3.up * (BotCover.GunHeight * BodyScale);
+			PlayerAvatar nearby = NearestClosePlayer(center);
 			PlayerAvatar selected = null;
+			bool selectedClose = false;
 			Vector3 selectedHead = default;
 			float best = float.PositiveInfinity;
 			otherThreat = null;
@@ -675,35 +827,46 @@ namespace Anaglyph.LaserTag.NPCs
 			{
 				// Keep checking the target while rotating through the rest of the roster.
 				int offset = (index++ + total - scanIndex % total) % total;
-				if (offset >= 3 && player != target && !(Evading && player == attacker)) continue;
+				if (offset >= 3 && player != target && player != nearby && !(Evading && player == attacker)) continue;
 				if (!CanEngage(player)) continue;
 				Vector3 head = player.HeadCenter;
+				float radius = close && player == target ? CloseRange + 0.3f : CloseRange;
+				bool isClose = (head - center).sqrMagnitude <= radius * radius;
+				if (!isClose && !(Evading && player == attacker) && Vector3.Angle(pose.LookDirection, head - Eye) > 95) continue;
 				if (!CanSee(player, Eye, head)) continue;
-
-				squad.Report(this, player, head);
 				float distance = Vector3.Distance(Eye, head);
 				float score = player == target ? distance * (IsFlanking ? 0.35f : 0.7f) : distance;
 				if (Evading && player == attacker) score = 0;
 				else if (!Evading && squad.CanAssist(this, player)) score *= 0.4f;
-				if (score >= best)
+				bool better = isClose != selectedClose ? isClose : score < best;
+				if (!better)
 				{
+					squad.Report(this, player, head, head);
 					otherThreat = head;
 					continue;
 				}
-				if (selected) otherThreat = selectedHead;
+				if (selected)
+				{
+					squad.Report(this, selected, selectedHead, selectedHead);
+					otherThreat = selectedHead;
+				}
 				best = score;
 				selected = player;
+				selectedClose = isClose;
 				selectedHead = head;
 			}
 			scanIndex = total == 0 ? 0 : (scanIndex + 3) % total;
 
-			if (hitPending && attacker && attacker != selected && CanEngage(attacker) &&
-			    squad.TryLastSighting(attacker, out Vector3 last, out float seen))
+			bool wasClose = close;
+			close = selectedClose || (!selected && nearby);
+			if (nearby && !selectedClose && selected) otherThreat = nearby.HeadCenter;
+			if (close && IsCrossing) squad.EndCrossing(this, false);
+			if (!close && hitPending && attacker && !selected && CanEngage(attacker) &&
+			    squad.TrySighting(this, attacker, out BotSquad.Sighting last))
 			{
-				if (selected) otherThreat = selectedHead;
 				target = attacker;
-				prediction.Remember(last, seen);
-				aim = forecastHead = last;
+				prediction.Remember(last.head, last.time);
+				aim = forecastHead = last.head;
 				visible = false;
 				return;
 			}
@@ -711,21 +874,37 @@ namespace Anaglyph.LaserTag.NPCs
 			if (selected)
 			{
 				bool switched = selected != target;
-				if (switched || !visible)
+				if (switched || !visible) shotsLeft = Random.Range(5, 9);
+				if (close && (!wasClose || switched || !visible))
 				{
-					shotsLeft = Random.Range(5, 9);
-					nextShot = Mathf.Max(nextShot, Time.time + Random.Range(0.10f, 0.18f));
+					float ready = float.IsFinite(lastFired) ? lastFired + 0.1f : nextShot;
+					nextShot = Mathf.Max(ready, Time.time + 0.05f);
 				}
+				else if (switched || !visible)
+					nextShot = Mathf.Max(nextShot, Time.time + Random.Range(0.10f, 0.18f));
 				prediction.Observe(selectedHead, visible && !switched);
-				openingTarget = selected;
-				lastOpening = selectedHead;
-				openingSeen = Time.time;
 				target = selected;
 				forecastHead = prediction.ForecastHead();
-				squad.Forecast(selected, forecastHead);
-				aim = prediction.LeadShot(Muzzle);
-				if ((switched || (!visible && action == Action.Search)) && !Evading) Plan();
+				squad.Report(this, selected, selectedHead, forecastHead);
+				aim = prediction.LeadShot(NextBlaster.Muzzle);
+				if (action == Action.Guard && !Evading && !close && plan.hasCover && !plan.retreatOnly &&
+				    (transform.position - plan.peek).sqrMagnitude < 0.04f && cover.StillUseful(plan, selectedHead))
+				{
+					peeks = ChoosePeeks();
+					Step(Action.Peek, plan.peek);
+				}
+				else if ((switched || (!visible && action == Action.Search) || (close && IsFlanking)) && !Evading) Plan();
 				visible = true;
+			}
+			else if (nearby)
+			{
+				// Proximity gives this bot a bearing without reporting a sighting to the squad.
+				bool replan = !wasClose || nearby != target || IsFlanking;
+				target = nearby;
+				visible = false;
+				aim = forecastHead = nearby.HeadCenter;
+				prediction.Remember(aim, Time.time);
+				if (replan && !Evading) Plan();
 			}
 			else
 			{
@@ -782,8 +961,9 @@ namespace Anaglyph.LaserTag.NPCs
 		private bool TryRelocate()
 		{
 			if (!target || Time.time < nextFlank || squad.HasPartner(this) || squad.HoldAngle(this) || squad.DrawingFire(this, target) ||
-			    otherThreat.HasValue || !squad.TryLastSighting(target, out Vector3 head, out _)) return false;
+			    otherThreat.HasValue || !squad.TrySighting(this, target, out BotSquad.Sighting sight)) return false;
 
+			Vector3 head = sight.head;
 			float risk = squad.Memory.Risk(plan.peek, out _);
 			float chance = 0.75f - Caution * 0.5f + risk * 0.5f;
 			chance += Learning.FlankAdvantage() * 0.35f - squad.HoldBias(target) * 0.25f;
@@ -826,7 +1006,8 @@ namespace Anaglyph.LaserTag.NPCs
 			               (!visible || action is Action.Fire or Action.Pinned);
 			if (!squad.TryFlankOrder(this, out Vector3 head, out Vector3 front, out Vector3 side))
 			{
-				if (!squad.TryLastSighting(target, out head, out _)) return;
+				if (!squad.TrySighting(this, target, out BotSquad.Sighting sight)) return;
+				head = sight.head;
 				if (!advance)
 				{
 					if (engaged || action is not (Action.Search or Action.Plan or Action.Pinned)) return;
@@ -871,8 +1052,8 @@ namespace Anaglyph.LaserTag.NPCs
 		private void ContinueFlank()
 		{
 			bool arrived = Vector3.Distance(transform.position, plan.stop) <= (plan.hasCover ? 0.09f : 0.18f) && !StillBraking;
-			bool recent = squad.TryLastSighting(target, out Vector3 head, out _);
-			bool lostAngle = recent ? (head - flankHead).sqrMagnitude > 6.25f : !plan.hasCover;
+			bool recent = squad.TrySighting(this, target, out BotSquad.Sighting sight);
+			bool lostAngle = recent ? (sight.head - flankHead).sqrMagnitude > 6.25f : !plan.hasCover;
 			bool threatened = squad.DrawingFire(this, target) || (otherThreat.HasValue && ExposedTo(otherThreat.Value));
 			bool finishCrossing = plan.hasCover && !lostAngle;
 			if (agent.isStopped && (Time.time >= waitForCoverUntil || visible || threatened || !squad.WaitForCover(this)))
@@ -916,19 +1097,21 @@ namespace Anaglyph.LaserTag.NPCs
 		private void AimWeapon()
 		{
 			prefiring = false;
-			bool protectedShot = action == Action.Fire && plan.hasCover && Time.time < deadline;
+			bool protectedShot = !close && action == Action.Fire && plan.hasCover && Time.time < deadline;
 			bool pushing = IsFlanking || (agent.hasPath && (action is Action.Search or Action.Move));
-			bool canPrefire = !visible && action is not (Action.Hide or Action.Return) &&
+			bool canPrefire = !visible && !close && action is not (Action.Hide or Action.Return) &&
 			                  (pushing || RecentlyFired || squad.HoldAngle(this) || action is Action.Peek or Action.Fire);
 			if (target && CanEngage(target) && (protectedShot || canPrefire) &&
-			    squad.TrySighting(this, out Vector3 last, out Vector3 forecast))
+			    squad.TrySighting(this, target, out BotSquad.Sighting sight))
 			{
+				Vector3 last = sight.head;
+				Vector3 forecast = sight.forecast;
 				bool anticipate = pushing && squad.ReturnBias(target) < 0.3f;
 				if (anticipate && action == Action.Search && searchHead == last && (forecast - last).sqrMagnitude < 0.04f)
 					forecast = searchAim;
 				Vector3 point = visible ? prediction.Head : cover.SuppressionPoint(Eye, last, forecast, anticipate);
 				// A teammate's newer sighting can be behind the wall on this side of the crossing.
-				if (!visible && openingTarget == target && Time.time - openingSeen < 2.5f &&
+				if (!visible && squad.LastOpening(this) is Vector3 lastOpening &&
 				    (lastOpening - last).sqrMagnitude < 4 && !cover.Clear(Eye, point))
 					point = lastOpening;
 				if ((!protectedShot || (!ExposedTo(last) && !ExposedTo(point))) && CanSee(target, Eye, point) &&
@@ -941,71 +1124,110 @@ namespace Anaglyph.LaserTag.NPCs
 						aim = point;
 						shotsLeft = Mathf.Clamp(shotsLeft, 1, 4);
 					}
-					aimPoint.Value = visible && cover.Clear(Gun + hold, aim) ? aim : point;
-					reach.Value = hold;
+					RaiseWeapons(point, hold);
 					return;
 				}
 			}
 
 			squad.Release(this);
 			if (visible && cover.TryReach(Gun, prediction.Head, lean.Value, out Vector3 extension))
-			{
-				aimPoint.Value = aim == prediction.Head || cover.Clear(Gun + extension, aim) ? aim : prediction.Head;
-				reach.Value = extension;
-			}
-			else reach.Value = Vector3.zero;
+				RaiseWeapons(prediction.Head, extension);
+			else LowerWeapons();
 		}
 
-		private bool CanSee(PlayerAvatar player, Vector3 from, Vector3 point)
+		private void LowerWeapons()
+		{
+			reach.Value = Vector3.zero;
+			if (leftBlaster != null) leftReach.Value = Vector3.zero;
+		}
+
+		private void RaiseWeapons(Vector3 point, Vector3 hold)
+		{
+			aimPoint.Value = visible && (aim == point || cover.Clear(Gun + hold, aim)) ? aim : point;
+			if (leftBlaster == null)
+			{
+				reach.Value = hold;
+				return;
+			}
+
+			Vector3 right = Vector3.Cross(Vector3.up, point - Gun).normalized;
+			if (right == Vector3.zero) right = transform.right;
+			Vector3 other = Vector3.Reflect(hold, right);
+			if (!cover.ClearShot(Gun, other, point)) other = Vector3.zero;
+			bool left = Vector3.Dot(hold, transform.right) < 0;
+			reach.Value = left ? other : hold;
+			leftReach.Value = left ? hold : other;
+		}
+
+		private bool CanSee(PlayerAvatar player, Vector3 from, Vector3 point) =>
+			ClearLine(from, point, player.HeadTransform);
+
+		private bool ClearLine(Vector3 from, Vector3 point, Transform allowed = null)
 		{
 			if (Physics.Linecast(point, from, BotCover.ObstacleMask, QueryTriggerInteraction.Ignore)) return false;
-			return !Physics.Linecast(from, point, out RaycastHit hit, Physics.DefaultRaycastLayers,
-				QueryTriggerInteraction.Ignore) || hit.collider.transform.IsChildOf(player.HeadTransform);
+			if (!Physics.Linecast(from, point, out RaycastHit hit, Physics.DefaultRaycastLayers,
+				    QueryTriggerInteraction.Ignore)) return true;
+			if (!hit.collider.transform.IsChildOf(transform))
+				return allowed && hit.collider.transform.IsChildOf(allowed);
+
+			// A hand or shoulder can be between the eyes, gun and muzzle.
+			Vector3 ray = point - from;
+			int count = Physics.RaycastNonAlloc(from, ray, sightHits, ray.magnitude,
+				Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+			if (count == sightHits.Length) return false;
+			float nearest = float.PositiveInfinity;
+			Transform blocker = null;
+			for (int i = 0; i < count; i++)
+			{
+				RaycastHit candidate = sightHits[i];
+				if (candidate.distance >= nearest || candidate.collider.transform.IsChildOf(transform)) continue;
+				nearest = candidate.distance;
+				blocker = candidate.collider.transform;
+			}
+			return !blocker || (allowed && blocker.IsChildOf(allowed));
 		}
+
+		private BotBlaster NextBlaster => leftBlaster != null && leftReach.Value != Vector3.zero &&
+			(reach.Value == Vector3.zero || lastBlaster == primary) ? leftBlaster : primary;
 
 		private void TryFire()
 		{
-			if (reach.Value == Vector3.zero || currentReach == Vector3.zero ||
-			    !target || !CanEngage(target) || (aim - Gun).sqrMagnitude < 1) return;
+			bool rightReady = reach.Value != Vector3.zero && primary.Raised;
+			bool leftReady = leftBlaster != null && leftReach.Value != Vector3.zero && leftBlaster.Raised;
+			if ((!rightReady && !leftReady) || !target || !CanEngage(target)) return;
 
 			if (!visible && (!prefiring || action is Action.Return or Action.Hide ||
-			    !squad.TryLastSighting(target, out _, out _))) return;
+			    !squad.TrySighting(this, target, out _))) return;
 			// Unseen shots use the estimated opening even if the player has already moved away.
 			Vector3 head = visible ? target.HeadCenter : aimPoint.Value;
-			if (!CanSee(target, Eye, head)) return;
-			if (action == Action.Fire && ExposedTo(head))
+			if (Vector3.Angle(pose.LookDirection, head - Eye) > 15 || !CanSee(target, Eye, head)) return;
+			if (!close && action == Action.Fire && ExposedTo(head))
 			{
 				Retreat();
 				if (!visible) return;
 			}
-			Vector3 muzzle = Muzzle;
-			Vector3 pivot = pose.WeaponPivot;
-			if (Physics.Linecast(Gun, pivot, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) ||
-			    Physics.Linecast(pivot, Gun, BotCover.ObstacleMask, QueryTriggerInteraction.Ignore) ||
-			    Physics.Linecast(pivot, muzzle, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) ||
-			    Physics.Linecast(muzzle, pivot, BotCover.ObstacleMask, QueryTriggerInteraction.Ignore) ||
-			    !CanSee(target, muzzle, head))
+			bool both = rightReady && leftReady;
+			BotBlaster blaster = both ? NextBlaster : leftReady ? leftBlaster : primary;
+			if (!TryShoot(blaster, head, out bool blocked))
 			{
-				if (action == Action.Fire && squad.IsSuppressing(this) && !squad.HoldAngle(this)) Retreat();
-				return;
+				BotBlaster alternate = blaster == primary ? leftBlaster : primary;
+				bool alternateBlocked = true;
+				if (!both || !TryShoot(alternate, head, out alternateBlocked))
+				{
+					if (blocked && alternateBlocked && action == Action.Fire &&
+					    squad.IsSuppressing(this) && !squad.HoldAngle(this)) Retreat();
+					return;
+				}
+				blaster = alternate;
 			}
 
-			Vector3 shot = visible ? head + (aimPoint.Value - prediction.Head) : head;
-			if (shot != head && !CanSee(target, muzzle, shot)) shot = head;
-			Vector3 direction = shot - muzzle;
-			if (Vector3.Angle(weapon.transform.forward, direction) > 8) return;
-			float dispersion = agent.velocity.sqrMagnitude > 0.25f ? 0.08f : 0.05f;
-			Vector3 spread = Random.insideUnitSphere * (direction.magnitude * dispersion);
-			if ((!visible || squad.IsSuppressing(this) || squad.HoldAngle(this)) &&
-			    !CanSee(target, muzzle, shot + spread)) return;
-			ushort shotId = bullets.Fire(bulletPrefab, new Ray(muzzle, direction + spread), fromBot: true);
-			Learning.Fire(RecordAttempt(), shotId, target, transform.position, visible);
+			lastBlaster = blaster;
 			lastFiredAt = target;
 			lastFired = Time.time;
-			FireRpc();
-			if (--shotsLeft > 0)
+			FireRpc(blaster == leftBlaster);
+			if ((close && visible) || --shotsLeft > 0)
 			{
-				nextShot = Time.time + 0.1f;
+				nextShot = Time.time + (both ? 0.067f : 0.1f);
 				return;
 			}
 
@@ -1015,10 +1237,35 @@ namespace Anaglyph.LaserTag.NPCs
 			if (action == Action.Fire && plan.hasCover && !supporting && visible) deadline = Time.time;
 		}
 
-		[Rpc(SendTo.Everyone, InvokePermission = RpcInvokePermission.Owner)]
-		private void FireRpc()
+		private bool TryShoot(BotBlaster blaster, Vector3 head, out bool blocked)
 		{
-			if (PlayerHeadsetStatus.LocalViewAligned) weapon.PlayFire();
+			blocked = false;
+			if (blaster == lastBlaster && Time.time < lastFired + 0.1f) return false;
+			Vector3 muzzle = blaster.Muzzle;
+			Vector3 pivot = blaster.WeaponPivot;
+			if (Vector3.Dot(blaster.Forward, head - muzzle) <= 0) return false;
+			blocked = !ClearLine(Gun, pivot) || !ClearLine(pivot, muzzle) || !CanSee(target, muzzle, head);
+			if (blocked) return false;
+
+			Vector3 shot = visible ? head + (aimPoint.Value - prediction.Head) : head;
+			if (shot != head && !CanSee(target, muzzle, shot)) shot = head;
+			Vector3 direction = shot - muzzle;
+			if (Vector3.Angle(blaster.Forward, direction) > 8) return false;
+			bool moving = agent.velocity.sqrMagnitude > 0.25f;
+			float settled = visible ? Mathf.InverseLerp(0.1f, 0.6f, prediction.SteadySeconds) : 0;
+			float dispersion = moving ? Mathf.Lerp(0.08f, 0.045f, settled) : Mathf.Lerp(0.05f, 0.018f, settled);
+			Vector3 spread = Random.insideUnitSphere * (direction.magnitude * dispersion);
+			if ((!visible || squad.IsSuppressing(this) || squad.HoldAngle(this)) &&
+			    !CanSee(target, muzzle, shot + spread)) return false;
+			ushort shotId = bullets.Fire(bulletPrefab, new Ray(muzzle, direction + spread), firingBot: transform);
+			Learning.Fire(RecordAttempt(), shotId, target, transform.position, visible);
+			return true;
+		}
+
+		[Rpc(SendTo.Everyone, InvokePermission = RpcInvokePermission.Owner)]
+		private void FireRpc(bool left)
+		{
+			if (PlayerHeadsetStatus.LocalViewAligned) (left ? leftBlaster : primary).Visual.PlayFire();
 		}
 
 		public void Damage(IDamageable.Data data)
@@ -1049,13 +1296,14 @@ namespace Anaglyph.LaserTag.NPCs
 				nextSight = 0;
 				stayLowUntil = Time.time + 1.8f;
 				lean.Value = Vector3.zero;
-				reach.Value = Vector3.zero;
+				prefiring = false;
+				if (!visible) LowerWeapons();
 				if (action != Action.Evade) crouchDepth.Value = BotCover.Duck;
 				return;
 			}
 			Vector3? failedCover = Reserved is BotCover.Position spot && spot.hasCover &&
 			                       (spot.stop - transform.position).sqrMagnitude < 3 ? spot.stop : null;
-			squad.ReportLoss(shooter, transform.position, previousStep, failedCover);
+			squad.ReportLoss(this, shooter, transform.position, previousStep, failedCover);
 			NetworkObject.Despawn();
 			MatchReferee.Instance.Score(shooter.Team, MatchReferee.Settings.pointsPerKill);
 		}

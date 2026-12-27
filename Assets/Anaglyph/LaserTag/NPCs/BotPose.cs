@@ -1,11 +1,10 @@
-using Anaglyph.LaserTag.Weapons;
 using UnityEngine;
 using UnityEngine.Animations;
 using UnityEngine.Playables;
 
 namespace Anaglyph.LaserTag.NPCs
 {
-	/// <summary>Drives the Humanoid rig from replicated movement, with both hands on the gun.</summary>
+	/// <summary>Drives the Humanoid rig from replicated movement and blaster poses.</summary>
 	[RequireComponent(typeof(Animator))]
 	public sealed class BotPose : MonoBehaviour
 	{
@@ -14,51 +13,35 @@ namespace Anaglyph.LaserTag.NPCs
 		private float Crouch => Mathf.Clamp01(Depth / BotCover.ClipDrop);
 		private float CrouchStride => Mathf.Lerp(1.4f, 0.42f, Mathf.InverseLerp(BotCover.ClipDrop, BotCover.Duck, Depth));
 		public Vector3 Eyes => (leftEye.position + rightEye.position) * 0.5f;
+		public Vector3 LookDirection { get; private set; }
 		public Vector3 LeftShoulder => leftShoulder.position;
 		public Vector3 RightShoulder => rightShoulder.position;
-		public Vector3 WeaponPivot => gun.position + gun.up * 0.057f - gun.forward * extension;
 
 		private Animator animator;
 		private Transform leftEye, rightEye, leftShoulder, rightShoulder;
-		private Transform grip, gun;
-		private float extension, gripSide = 1;
+		private BotBlaster primary, left;
 		private PlayableGraph graph;
 		private AnimationMixerPlayable mixer;
 		private AnimationClipPlayable idle, walk, run, crouch;
 		private Vector3 previousPosition, strideDirection;
 		private float acceleration, stride, gaitYaw;
 
-		public void Initialize(WeaponVisual weapon, float acceleration)
+		public void Initialize(BotBlaster primary, BotBlaster left, float acceleration)
 		{
 			this.acceleration = acceleration;
-			grip = weapon.Handle;
-			gun = weapon.transform;
+			this.primary = primary;
+			this.left = left;
+			LookDirection = transform.parent.forward;
 		}
 
-		public void AimWeapon(Vector3 shoulder, Vector3 reach, Vector3 target, Quaternion facing)
+		public void TurnHead(Vector3 forward, Vector3 direction)
 		{
-			bool ready = reach != Vector3.zero;
-			Vector3 pivot = shoulder + reach;
-			Vector3 direction = target - pivot;
-			Quaternion rotation = facing * Quaternion.Euler(28, 0, 0);
-			if (ready && direction.sqrMagnitude > 0.01f)
-			{
-				Vector3 horizontal = Vector3.ProjectOnPlane(direction, Vector3.up);
-				float pitch = -Mathf.Atan2(direction.y, horizontal.magnitude) * Mathf.Rad2Deg;
-				float yaw = Vector3.SignedAngle(facing * Vector3.forward, horizontal, Vector3.up);
-				rotation = facing * Quaternion.Euler(pitch, Mathf.Clamp(yaw, -55, 55), 0);
-			}
-
-			float side = Vector3.Dot(reach, rotation * Vector3.right);
-			if (Mathf.Abs(side) > 0.04f)
-				gripSide = Mathf.MoveTowards(gripSide, Mathf.Sign(side), 12 * Time.deltaTime);
-			float tucked = 1 - Mathf.Clamp01(reach.magnitude / 0.15f);
-			pivot += facing * new Vector3(0.12f * gripSide, -0.09f, 0) * tucked;
-			rotation *= Quaternion.Euler(0, 0, -side * 45);
-			rotation = Quaternion.RotateTowards(gun.rotation, rotation, 420 * Time.deltaTime);
-			float desired = ready ? Mathf.Lerp(0.34f, 0.43f, Mathf.Abs(side) / 0.23f) : 0.22f;
-			extension = Mathf.MoveTowards(extension, desired, 1.6f * Time.deltaTime);
-			gun.SetPositionAndRotation(pivot + rotation * new Vector3(0, -0.057f, extension), rotation);
+			if (direction.sqrMagnitude < 0.0001f) return;
+			// For a target behind us, turn with the shoulders instead of looking over the top of the head.
+			Vector3 horizontal = Vector3.ProjectOnPlane(direction, Vector3.up);
+			float yaw = Mathf.Clamp(Vector3.SignedAngle(forward, horizontal, Vector3.up), -70, 70);
+			Vector3 look = Quaternion.AngleAxis(yaw, Vector3.up) * forward * horizontal.magnitude + Vector3.up * direction.y;
+			LookDirection = Vector3.RotateTowards(LookDirection, look.normalized, 300 * Mathf.Deg2Rad * Time.deltaTime, 0);
 		}
 
 		private void Awake()
@@ -174,14 +157,21 @@ namespace Anaglyph.LaserTag.NPCs
 		{
 			PlantFeet();
 			animator.SetLookAtWeight(1, 0.12f, 0.85f);
-			animator.SetLookAtPosition(gun.position + gun.forward * 8);
-			Vector3 trigger = grip.position - gun.forward * 0.055f;
-			Vector3 support = grip.position - gun.up * 0.02f;
-			float right = (gripSide + 1) * 0.5f;
+			animator.SetLookAtPosition(Eyes + LookDirection * 8);
 			animator.SetIKPositionWeight(AvatarIKGoal.RightHand, 1);
-			animator.SetIKPosition(AvatarIKGoal.RightHand, Vector3.Lerp(support + gun.right * 0.07f, trigger, right));
 			animator.SetIKPositionWeight(AvatarIKGoal.LeftHand, 1);
-			animator.SetIKPosition(AvatarIKGoal.LeftHand, Vector3.Lerp(trigger, support - gun.right * 0.07f, right));
+			if (left != null)
+			{
+				animator.SetIKPosition(AvatarIKGoal.RightHand, primary.Trigger);
+				animator.SetIKPosition(AvatarIKGoal.LeftHand, left.Trigger);
+				return;
+			}
+
+			Transform gun = primary.Visual.transform;
+			Vector3 support = primary.Visual.Handle.position - gun.up * 0.02f;
+			float right = (primary.GripSide + 1) * 0.5f;
+			animator.SetIKPosition(AvatarIKGoal.RightHand, Vector3.Lerp(support + gun.right * 0.07f, primary.Trigger, right));
+			animator.SetIKPosition(AvatarIKGoal.LeftHand, Vector3.Lerp(primary.Trigger, support - gun.right * 0.07f, right));
 		}
 
 		private void OnDestroy()

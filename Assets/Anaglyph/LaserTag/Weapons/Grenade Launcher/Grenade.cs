@@ -36,7 +36,7 @@ namespace Anaglyph.LaserTag.Weapons.Grenades
 		[SerializeField] private AudioClip explodeSFX;
 		[SerializeField] private int despawnDelay = 1;
 
-		private static readonly Collider[] blastOverlaps = new Collider[64];
+		private static Collider[] blastOverlaps = new Collider[64];
 		private static readonly Dictionary<Component, Vector3> nearestPointPerTarget = new();
 		// scanned room chunks are no target, and near walls would crowd targets out of blastOverlaps
 		private int blastTargets;
@@ -141,8 +141,14 @@ namespace Anaglyph.LaserTag.Weapons.Grenades
 		private void DamageWithinBlast(Vector3 center)
 		{
 			nearestPointPerTarget.Clear();
-			int count = Physics.OverlapSphereNonAlloc(center, blastRadius, blastOverlaps,
-				blastTargets, QueryTriggerInteraction.Ignore);
+			int count;
+			while (true)
+			{
+				count = Physics.OverlapSphereNonAlloc(center, blastRadius, blastOverlaps,
+					blastTargets, QueryTriggerInteraction.Ignore);
+				if (count < blastOverlaps.Length) break;
+				System.Array.Resize(ref blastOverlaps, blastOverlaps.Length * 2);
+			}
 
 			for (int i = 0; i < count; i++)
 			{

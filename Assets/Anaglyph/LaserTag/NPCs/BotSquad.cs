@@ -7,12 +7,22 @@ namespace Anaglyph.LaserTag.NPCs
 	/// <summary>Shares observations and separates approaches for the bots on the match authority.</summary>
 	public sealed class BotSquad
 	{
+		public struct Sighting
+		{
+			public Bot observer;
+			public Vector3 head, forecast;
+			public float time;
+		}
+
 		/// <summary>Only confirmed sightings and imprecise footstep locations are available to planners.</summary>
 		private sealed class Track
 		{
-			public Vector3 previousHead, sighting, forecast, noise;
-			public float sampled, seen = float.NegativeInfinity, heard = float.NegativeInfinity;
-			public float forecastTime = float.NegativeInfinity;
+			public readonly Dictionary<Bot, Sighting> personal = new();
+			public readonly Queue<Sighting> pending = new(12);
+			public Sighting shared = new() { time = float.NegativeInfinity };
+			public float nextReport;
+			public Vector3 previousHead, noise;
+			public float sampled, heard = float.NegativeInfinity;
 			public bool running, gunfire;
 			public Bot focused, previousNear, spotter;
 			public float spotted;
@@ -21,16 +31,21 @@ namespace Anaglyph.LaserTag.NPCs
 			public Vector3 victimPosition;
 			public float hitTime = float.NegativeInfinity, hitRange;
 			public Bot runner, anchor, suppressor;
-			public float crossUntil, supportUntil;
+			public float crossStarted, crossUntil, supportUntil;
 			public Vector3 crossingThreat, departure;
 			public bool arrived;
+
+			public Sighting KnownTo(Bot self) =>
+				personal.TryGetValue(self, out Sighting local) && local.time > shared.time ? local : shared;
 		}
 
+		private const float CommunicationDelay = 1;
 		private const float SuppressionMemory = 3.5f;
 		private readonly Dictionary<PlayerAvatar, Track> tracks = new();
 		private readonly List<Bot> bots;
 		private float nextSample;
 		public BotMemory Memory { get; } = new();
+		public bool WaitingForRespawn { get; private set; }
 
 		public BotSquad(List<Bot> bots) => this.bots = bots;
 
@@ -38,6 +53,8 @@ namespace Anaglyph.LaserTag.NPCs
 		{
 			Memory.Learning.ClearShots();
 			tracks.Clear();
+			WaitingForRespawn = false;
+			nextSample = 0;
 		}
 
 		public void Forget(PlayerAvatar player)
@@ -55,37 +72,44 @@ namespace Anaglyph.LaserTag.NPCs
 			return track;
 		}
 
-		public void Report(Bot observer, PlayerAvatar player, Vector3 head)
+		public void ForgetObserver(Bot observer)
+		{
+			foreach (Track track in tracks.Values) track.personal.Remove(observer);
+		}
+
+		public void Report(Bot observer, PlayerAvatar player, Vector3 head, Vector3 forecast)
 		{
 			Track track = GetTrack(player);
-			// One observation when the whole squad regains sight, regardless of the number of spotters.
-			float gap = Time.time - track.seen;
-			if (gap >= 0.55f && gap < BotPrediction.MemorySeconds)
-				track.habits.ObserveReturn((head - track.sighting).sqrMagnitude < 1.44f);
+			Sighting sight = new() { observer = observer, head = head, forecast = forecast, time = Time.time };
+			track.personal[observer] = sight;
+			// Limit the whole squad to ten messages per second per opponent, preserving brief sightings.
+			if (Time.time < track.nextReport) return;
+			track.nextReport = Time.time + 0.1f;
+			track.pending.Enqueue(sight);
+		}
 
-			float sinceHit = Time.time - track.hitTime;
+		private static void Share(Track track, Sighting sight)
+		{
+			float gap = sight.time - track.shared.time;
+			if (gap >= 0.55f && gap < BotPrediction.MemorySeconds)
+				track.habits.ObserveReturn((sight.head - track.shared.head).sqrMagnitude < 1.44f);
+
+			float sinceHit = sight.time - track.hitTime;
 			if (track.hitRange > 0 && sinceHit >= 1)
 			{
 				if (sinceHit < 3.5f)
-					track.habits.ObservePush(Vector3.Distance(head, track.victimPosition) < track.hitRange - 0.9f);
+					track.habits.ObservePush(Vector3.Distance(sight.head, track.victimPosition) < track.hitRange - 0.9f);
 				track.hitRange = 0;
 			}
-			// Keep one reference angle as several bots take turns reporting the same player.
-			if (!track.spotter || track.spotter == observer || (!observer.IsFlanking && Time.time - track.spotted > 1))
+
+			Bot observer = sight.observer;
+			if (observer && observer.IsSpawned &&
+			    (!track.spotter || track.spotter == observer || (!observer.IsFlanking && Time.time - track.spotted > 1)))
 			{
 				track.spotter = observer;
 				track.spotted = Time.time;
 			}
-			track.seen = Time.time;
-			track.sighting = head;
-			if (Time.time - track.forecastTime > 0.25f) track.forecast = head;
-		}
-
-		public void Forecast(PlayerAvatar player, Vector3 forecast)
-		{
-			Track track = tracks[player];
-			track.forecast = forecast;
-			track.forecastTime = Time.time;
+			track.shared = sight;
 		}
 
 		public void ObserveShot(PlayerAvatar player, Ray ray, int environment)
@@ -109,7 +133,7 @@ namespace Anaglyph.LaserTag.NPCs
 			}
 
 			// A burst is evidence of divided attention, never a new sighting.
-			if (bots.Count < 2 || Time.time - track.seen > 1 ||
+			if (bots.Count < 2 || Time.time - track.shared.time > CommunicationDelay + 1 ||
 			    Time.time - track.lastShot < 0.075f) return;
 
 			Bot closest = null;
@@ -140,10 +164,11 @@ namespace Anaglyph.LaserTag.NPCs
 		public void ReportHit(PlayerAvatar player, Bot victim)
 		{
 			Track track = GetTrack(player);
-			if (Time.time - track.seen < 0.5f && Time.time - track.hitTime > 3.5f)
+			Sighting sight = track.KnownTo(victim);
+			if (Time.time - sight.time < 0.5f && Time.time - track.hitTime > 3.5f)
 			{
 				track.victimPosition = victim.Chest;
-				track.hitRange = Vector3.Distance(track.sighting, track.victimPosition);
+				track.hitRange = Vector3.Distance(sight.head, track.victimPosition);
 				track.hitTime = Time.time;
 			}
 			track.focused = victim;
@@ -155,40 +180,43 @@ namespace Anaglyph.LaserTag.NPCs
 
 		public Vector3 ExpectedPush(PlayerAvatar player)
 		{
-			if (!player || !tracks.TryGetValue(player, out Track track) || Time.time - track.hitTime > 3.5f)
+			if (!player || !tracks.TryGetValue(player, out Track track) || Time.time - track.hitTime > 3.5f ||
+			    Time.time - track.shared.time >= BotPrediction.MemorySeconds)
 				return Vector3.zero;
-			Vector3 direction = Vector3.ProjectOnPlane(track.victimPosition - track.sighting, Vector3.up);
+			Vector3 direction = Vector3.ProjectOnPlane(track.victimPosition - track.shared.head, Vector3.up);
 			return direction.normalized * Mathf.Max(0, track.habits.PushBias);
 		}
 
 		public float HoldBias(PlayerAvatar player) =>
 			Mathf.Clamp(ReturnBias(player) + ExpectedPush(player).magnitude, -1, 1);
 
-		public Vector3? LastThreat(PlayerAvatar player)
+		public Vector3? LastThreat(Bot self, PlayerAvatar player)
 		{
 			if (!player || !tracks.TryGetValue(player, out Track track)) return null;
-			if (track.gunfire && track.heard > track.seen + 0.5f && Time.time - track.heard < 1.5f)
+			Sighting sight = track.KnownTo(self);
+			if (track.gunfire && track.heard > sight.time + 0.5f && Time.time - track.heard < 1.5f)
 				return track.noise;
-			return Time.time - track.seen < SuppressionMemory ? track.sighting : null;
+			return Time.time - sight.time < SuppressionMemory ? sight.head : null;
 		}
 
-		public void ReportLoss(PlayerAvatar player, Vector3 position, Vector3 approach, Vector3? cover) =>
-			Memory.RememberLoss(position, approach, cover, LastThreat(player));
+		public void ReportLoss(Bot victim, PlayerAvatar player, Vector3 position, Vector3 approach, Vector3? cover) =>
+			Memory.RememberLoss(position, approach, cover, LastThreat(victim, player));
 
-		public bool TryLastSighting(PlayerAvatar player, out Vector3 head, out float seen)
+		public bool TrySighting(Bot self, PlayerAvatar player, out Sighting sight)
 		{
-			head = default;
-			seen = 0;
-			if (!tracks.TryGetValue(player, out Track track) || Time.time - track.seen >= SuppressionMemory)
-				return false;
-			head = track.sighting;
-			seen = track.seen;
-			return true;
+			sight = default;
+			if (!player || !tracks.TryGetValue(player, out Track track)) return false;
+			sight = track.KnownTo(self);
+			return Time.time - sight.time < SuppressionMemory;
 		}
+
+		public Vector3? LastOpening(Bot self) =>
+			tracks[self.Target].personal.TryGetValue(self, out Sighting local) && Time.time - local.time < 2.5f
+				? local.head : null;
 
 		public bool CanAssist(Bot self, PlayerAvatar player) =>
 			player && tracks.TryGetValue(player, out Track track) && track.focused &&
-			track.focused != self && Time.time < track.focusUntil && Time.time - track.seen < SuppressionMemory;
+			track.focused != self && Time.time < track.focusUntil && Time.time - track.shared.time < SuppressionMemory;
 
 		public bool HasPartner(Bot self)
 		{
@@ -199,14 +227,15 @@ namespace Anaglyph.LaserTag.NPCs
 
 		public bool InEngagement(Bot self) =>
 			self.Target && tracks.TryGetValue(self.Target, out Track track) &&
-			Time.time - track.seen < 1.25f && HasPartner(self);
+			Time.time - track.shared.time < 1.25f && HasPartner(self);
 
 		private static bool Assigned(Bot bot, PlayerAvatar player) =>
 			bot && bot.IsSpawned && bot.Target == player;
 
 		private static bool Crossing(Track track, PlayerAvatar player) =>
 			Time.time < track.crossUntil && Assigned(track.runner, player) &&
-			(track.arrived || track.runner.IsCrossing) && (track.sighting - track.crossingThreat).sqrMagnitude < 6.25f;
+			(track.arrived || track.runner.IsCrossing) &&
+			(track.shared.time < track.crossStarted || (track.shared.head - track.crossingThreat).sqrMagnitude < 6.25f);
 
 		public bool CanCross(Bot self) => self.Target && tracks.TryGetValue(self.Target, out Track track) &&
 			!Crossing(track, self.Target);
@@ -253,6 +282,7 @@ namespace Anaglyph.LaserTag.NPCs
 			track.anchor = FindAnchor(runner, track.departure, runner.Reserved.Value.stop, out _);
 			track.arrived = false;
 			track.crossingThreat = head;
+			track.crossStarted = Time.time;
 			track.crossUntil = Time.time + 4.5f;
 		}
 
@@ -269,12 +299,12 @@ namespace Anaglyph.LaserTag.NPCs
 
 		public bool HoldAngle(Bot self) =>
 			self.Target && tracks.TryGetValue(self.Target, out Track track) && Crossing(track, self.Target) &&
-			Time.time - track.seen < SuppressionMemory &&
+			Time.time - track.shared.time < SuppressionMemory &&
 			(self == track.anchor || (track.arrived && self == track.runner && Assigned(track.anchor, self.Target)));
 
 		private static bool Supporting(Track track, PlayerAvatar player) =>
 			Assigned(track.suppressor, player) && Time.time < track.supportUntil &&
-			Time.time - track.seen < SuppressionMemory;
+			Time.time - track.shared.time < SuppressionMemory;
 
 		public bool IsSuppressing(Bot self) => self.Target && tracks.TryGetValue(self.Target, out Track track) &&
 			track.suppressor == self && Supporting(track, self.Target);
@@ -286,7 +316,7 @@ namespace Anaglyph.LaserTag.NPCs
 		{
 			head = front = side = default;
 			PlayerAvatar player = self.Target;
-			if (!player || !tracks.TryGetValue(player, out Track track) || Time.time - track.seen >= SuppressionMemory ||
+			if (!player || !tracks.TryGetValue(player, out Track track) || Time.time - track.shared.time >= SuppressionMemory ||
 			    DrawingFire(self, player) || IsSuppressing(self) || HoldAngle(self)) return false;
 
 			Bot anchor = track.spotter;
@@ -295,7 +325,7 @@ namespace Anaglyph.LaserTag.NPCs
 			else if (Time.time - track.spotted > 1.25f) return false;
 			if (!anchor || anchor == self || !anchor.IsSpawned) return false;
 
-			head = track.sighting;
+			head = track.KnownTo(self).head;
 			front = Vector3.ProjectOnPlane(anchor.transform.position - head, Vector3.up).normalized;
 			if (front == Vector3.zero) return false;
 			side = Vector3.Cross(front, Vector3.up);
@@ -311,22 +341,11 @@ namespace Anaglyph.LaserTag.NPCs
 			return true;
 		}
 
-		public bool TrySighting(Bot self, out Vector3 head, out Vector3 forecast)
-		{
-			head = forecast = default;
-			if (!self.Target || !tracks.TryGetValue(self.Target, out Track track) ||
-			    Time.time - track.seen >= SuppressionMemory)
-				return false;
-			head = track.sighting;
-			forecast = track.forecast;
-			return true;
-		}
-
 		public float Suppress(Bot self, float deadline)
 		{
 			Track track = tracks[self.Target];
-			if (HoldAngle(self)) return Mathf.Max(deadline, Mathf.Min(track.crossUntil, track.seen + SuppressionMemory));
-			if (!HasPartner(self)) return deadline;
+			if (HoldAngle(self)) return Mathf.Max(deadline, Mathf.Min(track.crossUntil, track.shared.time + SuppressionMemory));
+			if (Time.time - track.shared.time >= SuppressionMemory || !HasPartner(self)) return deadline;
 			if (!Supporting(track, self.Target))
 			{
 				track.suppressor = self;
@@ -343,16 +362,32 @@ namespace Anaglyph.LaserTag.NPCs
 
 		public void Listen(byte team)
 		{
+			foreach (Track track in tracks.Values)
+				while (track.pending.TryPeek(out Sighting sight) && Time.time >= sight.time + CommunicationDelay)
+					Share(track, track.pending.Dequeue());
+
 			if (Time.time < nextSample) return;
 			nextSample = Time.time + 0.2f;
+			bool hasOpponents = false;
+			bool anyAlive = false;
+			bool anyInPlay = false;
 			foreach (PlayerAvatar player in PlayerAvatar.All.Values)
 			{
-				if (!player.CanInteract || !player.IsRoundParticipant || player.Team == team)
+				if (!player.IsRoundParticipant || player.Team == team)
 				{
 					Forget(player);
 					continue;
 				}
 
+				hasOpponents = true;
+				anyAlive |= player.IsAlive;
+				if (!player.CanInteract || (WaitingForRespawn && player.IsInFriendlyBase))
+				{
+					Forget(player);
+					continue;
+				}
+
+				anyInPlay = true;
 				Track track = GetTrack(player);
 				if (Crossing(track, player) && (!Assigned(track.anchor, player) || !track.anchor.RecentlyFired))
 				{
@@ -378,6 +413,7 @@ namespace Anaglyph.LaserTag.NPCs
 				track.previousHead = head;
 				track.sampled = Time.time;
 			}
+			WaitingForRespawn = hasOpponents && (!anyAlive || (WaitingForRespawn && !anyInPlay));
 		}
 
 		public struct Contact
@@ -399,14 +435,15 @@ namespace Anaglyph.LaserTag.NPCs
 				if (self.IsFlanking && player != self.Target) continue;
 
 				Track track = entry.Value;
-				bool heard = track.heard > track.seen + 0.5f && Time.time - track.heard < 1.5f &&
+				Sighting sight = track.KnownTo(self);
+				bool heard = track.heard > sight.time + 0.5f && Time.time - track.heard < 1.5f &&
 				             (track.gunfire || (eye - track.noise).sqrMagnitude < 64);
 				if (heard && !track.gunfire && self.Target && player != self.Target) continue;
 				if (player != self.Target && self.Target && !CanAssist(self, player) &&
 				    Time.time - after < 1.25f) continue;
-				float reported = heard ? track.heard : track.seen;
+				float reported = heard ? track.heard : sight.time;
 				if (reported <= after || Time.time - reported >= BotPrediction.MemorySeconds) continue;
-				Vector3 point = heard ? track.noise : track.sighting;
+				Vector3 point = heard ? track.noise : sight.head;
 				float score = reported - Vector3.Distance(eye, point) * 0.1f;
 				if (heard) score -= track.gunfire ? 0.5f : 1.5f;
 				if (!heard && CanAssist(self, player)) score += 3;
@@ -415,7 +452,7 @@ namespace Anaglyph.LaserTag.NPCs
 				best = score;
 				contact.player = player;
 				contact.head = point;
-				contact.forecast = heard ? point : track.forecast;
+				contact.forecast = heard ? point : sight.forecast;
 				contact.time = reported;
 				contact.noise = heard;
 				contact.gunfire = heard && track.gunfire;
@@ -424,13 +461,13 @@ namespace Anaglyph.LaserTag.NPCs
 		}
 
 		// Route decisions use sightings. Only immediate collision avoidance can use an unseen body.
-		public bool ClearOfPlayers(Vector3 start, Vector3 end, float radius, bool immediate = false)
+		public bool ClearOfPlayers(Bot self, Vector3 start, Vector3 end, float radius, bool immediate = false)
 		{
 			foreach (KeyValuePair<PlayerAvatar, Track> entry in tracks)
 			{
-				Track track = entry.Value;
-				if (Time.time - track.seen < BotPrediction.MemorySeconds &&
-				    !PassesClear(start, end, track.sighting, radius)) return false;
+				Sighting sight = entry.Value.KnownTo(self);
+				if (Time.time - sight.time < BotPrediction.MemorySeconds &&
+				    !PassesClear(start, end, sight.head, radius)) return false;
 			}
 			if (!immediate) return true;
 			foreach (PlayerAvatar player in PlayerAvatar.All.Values)
@@ -439,7 +476,7 @@ namespace Anaglyph.LaserTag.NPCs
 			return true;
 		}
 
-		private static bool PassesClear(Vector3 start, Vector3 end, Vector3 head, float radius)
+		public static bool PassesClear(Vector3 start, Vector3 end, Vector3 head, float radius)
 		{
 			Vector3 step = Vector3.ProjectOnPlane(end - start, Vector3.up);
 			float along = Vector3.Dot(head - start, step);
