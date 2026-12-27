@@ -312,7 +312,9 @@ namespace Anaglyph.LaserTag.Maps
 			string path = store.VisualMapPath(space.id);
 
 			VisualMapData data;
-			// a headset standing in for this device must not found a frame the saved map is about to replace
+			bool guessed;
+			bool relocalizing;
+			// Keep the initial frame private until the saved map takes over.
 			mapsLoading++;
 			provider.SavedMapIsLoading = true;
 			try
@@ -333,7 +335,7 @@ namespace Anaglyph.LaserTag.Maps
 				catch (Exception e)
 				{
 					Debug.LogException(e);
-					Verified(space);
+					if (!token.IsCancellationRequested) Verified(space);
 					return;
 				}
 
@@ -379,6 +381,9 @@ namespace Anaglyph.LaserTag.Maps
 					Verified(space);
 					return;
 				}
+
+				guessed = isGuessed != null && isGuessed(space);
+				relocalizing = provider.RelocalizeAgainstMap(guessed);
 			}
 			finally
 			{
@@ -401,8 +406,7 @@ namespace Anaglyph.LaserTag.Maps
 			}
 			Debug.Log($"[{nameof(VisualMapPersistence)}] loaded {localizer.Map.Count} keyframes for space {space.id}: {localizer.Quality}; relocalizing");
 			provider.Note($"Map: loaded {space.name} ({space.id.Substring(0, 8)}), {localizer.Quality}");
-			bool guessed = isGuessed != null && isGuessed(space);
-			if (!provider.RelocalizeAgainstMap(guessed))
+			if (!relocalizing)
 			{
 				// a device with no rig is in the space's frame already, as the map is
 				if (!provider.IsAvailable) RelocalizedAgainst(space);

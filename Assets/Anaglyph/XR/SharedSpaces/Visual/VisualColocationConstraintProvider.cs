@@ -215,7 +215,7 @@ namespace Anaglyph.XR.SharedSpaces
 		public bool RelocalizeAgainstMap(bool mapIsAGuess = false)
 		{
 			relocalizingAgainstAGuess = mapIsAGuess;
-			return localizer.Map.Count > 0 && alignment.BeginRelocalize("saved map");
+			return localizer.Map.Count > 0 && alignment.BeginRelocalize("saved map", waitForCamera: true);
 		}
 
 		/// <summary>The map as it stands with the graph it hangs off, to save. Main thread.</summary>
@@ -377,7 +377,7 @@ namespace Anaglyph.XR.SharedSpaces
 			if (SyncBus.IsAuthority && watch.Watching) watch.End();
 			alignment.Update();
 			// a view mapped under a search or a rough alignment would hold the next alignment to where that one put it
-			localizer.MappingPaused = IsRunning && (alignment.CurrentPhase == Phase.Searching || alignmentIsRough);
+			localizer.MappingPaused = IsRunning && (SavedMapIsLoading || alignment.CurrentPhase == Phase.Searching || alignmentIsRough);
 			UpdateStandIn();
 			UpdateSessionAnchor();
 			track.Update(alignment);
@@ -687,7 +687,7 @@ namespace Anaglyph.XR.SharedSpaces
 			if (SyncBus.IsAuthority || standsIn)
 			{
 				Pose levelAtHead = head ? new Pose(head.transform.position, Quaternion.Euler(0, head.transform.eulerAngles.y, 0)) : default;
-				sessionAnchor.UpdateMaker(phase == Phase.Aligned && head, alignment.Generation, levelAtHead);
+				sessionAnchor.UpdateMaker(HasUsableAlignment && head, alignment.Generation, levelAtHead);
 				return;
 			}
 
@@ -705,8 +705,10 @@ namespace Anaglyph.XR.SharedSpaces
 		/// <summary>This headset is the one standing in for an authority with no rig.</summary>
 		public bool StandsInForAuthority => standIn.IsThisHeadset;
 
-		/// <summary>Whoever owns the map is about to restore a saved one: until it has, no headset's frame is taken in its place.</summary>
+		/// <summary>The owner's initial tracking frame is provisional until the saved map is restored.</summary>
 		public bool SavedMapIsLoading { get; set; }
+
+		private bool HasUsableAlignment => !SavedMapIsLoading && alignment.CurrentPhase == Phase.Aligned;
 
 		private void UpdateStandIn()
 		{
@@ -855,7 +857,7 @@ namespace Anaglyph.XR.SharedSpaces
 		/// <summary>Where the graph puts this headset's tracking, once it says; the found alignment's own until then.</summary>
 		public void GetColocationConstraints(List<ColocationConstraint> results)
 		{
-			if (alignment.CurrentPhase != Phase.Aligned || !IsAvailable) return;
+			if (!HasUsableAlignment || !IsAvailable) return;
 			if (ShowRawTracking) alignment.AddUncorrectedConstraint(results);
 			else if (TryFollowSessionAnchor(results)) return;
 			else if (graph.TryTipConstraint(WorldFromPlaced, out ColocationConstraint tip)) results.Add(tip);

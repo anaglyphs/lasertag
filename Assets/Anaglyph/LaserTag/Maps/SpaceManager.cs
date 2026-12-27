@@ -307,6 +307,8 @@ namespace Anaglyph.LaserTag.Maps
 			if (Role != SpaceRole.Client) return;
 			if (!showingSessionSpace)
 			{
+				// The host supplies the visual map even when the space and frame IDs match.
+				shown?.Cancel();
 				ForgetShownMapIfEmpty();
 				Save();
 				localSpace = space;

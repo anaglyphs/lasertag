@@ -221,15 +221,13 @@ namespace Anaglyph.XR.SharedSpaces
 		// the colocator drops to Lost on tracking loss, sleep and recenter; the alignment
 		// it keeps applied is stale, and only a fresh match can say by how much
 		/// <returns>Whether relocalizing began.</returns>
-		public bool BeginRelocalize(string why)
+		public bool BeginRelocalize(string why, bool waitForCamera = false)
 		{
 			if (CurrentPhase != Phase.Aligned || !canGoStale()) return false;
 
-			// nothing mapped yet to match against (XROrigin setting the tracking origin mode
-			// at startup raises a recenter): relocalizing would wait forever with the live
-			// scan shut. The authority's frame is canon by definition, so it re-anchors on
-			// the new one; anyone else looks for the authority again
-			if (!canRelocalize())
+			// A saved map can arrive before the first camera frame. Its owner bounds the wait
+			// with a timeout. A recenter without a usable map has no such deadline.
+			if (!waitForCamera && !canRelocalize())
 			{
 				Debug.Log($"{logTag} {why} with no map to relocalize against: {(SyncBus.IsAuthority ? "re-anchoring" : "searching again")}");
 				FrameAbandoned.Invoke();
