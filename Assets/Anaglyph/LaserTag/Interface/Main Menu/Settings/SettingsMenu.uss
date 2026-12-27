@@ -200,7 +200,6 @@
 }
 
 .console-entry {
-    font-size: 14px;
     white-space: normal;
     margin-bottom: 6px;
 }

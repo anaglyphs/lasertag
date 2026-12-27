@@ -12,7 +12,7 @@
                     </Bindings>
                 </ui:Label>
             </ui:VisualElement>
-            <ui:Label name="session-address" class="body-copy" style="font-size: 22px; margin: 4px 0 0; padding: 0;"/>
+            <ui:Label name="session-address" class="body-copy" style="margin: 4px 0 0; padding: 0;"/>
             <ui:VisualElement class="action-list" style="margin-top: 18px;">
                 <ui:Button name="disconnect-button">
                     <Bindings>

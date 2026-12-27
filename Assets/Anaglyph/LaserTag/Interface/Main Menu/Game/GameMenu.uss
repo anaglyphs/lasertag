@@ -524,7 +524,6 @@
 
 .touch-screen .recognizing-space-label {
 	margin: 0;
-	font-size: 15px;
 }
 
 .touch-screen .match-object-rows {

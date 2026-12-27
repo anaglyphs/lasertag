@@ -58,7 +58,7 @@
 }
 
 .player-ui {
-	--font-body: url("project://database/Assets/Resources/Fonts/DINishExpanded-Regular.ttf");
+	--font-body: url("project://database/Assets/Resources/Fonts/Audiowide-Regular.ttf");
 	--action-size: 64px;
 	--action-height: 64px;
 	--action-inset: 42px;
@@ -72,6 +72,7 @@
 .player-ui .discovery-line.warning .session-discovery-status,
 #editor-controls-panel .unity-label {
 	-unity-font-definition: var(--font-body);
+	font-size: 18px;
 }
 
 .player-ui .action-list {
@@ -166,7 +167,6 @@
 .player-ui .alert__body {
 	margin: 0 0 24px;
 	padding: 0;
-	font-size: 24px;
 	color: var(--ivory);
 }
 
@@ -183,7 +183,6 @@
 }
 
 .touch-screen .player-ui .alert__body {
-	font-size: 17px;
 	margin-bottom: 12px;
 }
 
