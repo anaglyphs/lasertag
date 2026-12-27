@@ -83,7 +83,19 @@ namespace Anaglyph.XR
 		private static XrDestroyPassthroughColorLutDelegate destroyColorLut;
 
 		private static float opacity = 1f;
-		private static float brightness = 1f;
+		private static Color tintOverride;
+		private static float ActiveTintAmount => Mathf.Lerp(passthroughTintAmount, 1f, tintOverride.a);
+		private static Color ActiveTint
+		{
+			get
+			{
+				if (tintOverride.a <= 0f) return passthroughTint;
+				if (passthroughTintAmount <= 0f) return tintOverride;
+				// Combine both tints into a single weighted luminance map.
+				return Color.Lerp(passthroughTint, tintOverride, tintOverride.a / ActiveTintAmount);
+			}
+		}
+
 		private static Color passthroughTint = Color.white;
 		private static float passthroughTintAmount;
 		private static Color edgeTint = Color.clear;
@@ -95,7 +107,7 @@ namespace Anaglyph.XR
 			lock (sync)
 			{
 				opacity = 1f;
-				brightness = 1f;
+				tintOverride = Color.clear;
 				passthroughTint = Color.white;
 				passthroughTintAmount = 0f;
 				edgeTint = Color.clear;
@@ -183,21 +195,20 @@ namespace Anaglyph.XR
 		// read by HandheldCameraBackground's shaders; vectors, not colors, so the values stay sRGB like the headset's LUT
 		private static void PublishStyleToCameraBackgroundShaders()
 		{
-			Shader.SetGlobalVector(PassthroughTintId,
-				new Vector4(passthroughTint.r, passthroughTint.g, passthroughTint.b, passthroughTintAmount));
+			Color tint = ActiveTint;
+			Shader.SetGlobalVector(PassthroughTintId, new Vector4(tint.r, tint.g, tint.b, ActiveTintAmount));
 			Shader.SetGlobalVector(PassthroughEdgeColorId,
 				new Vector4(edgeTint.r, edgeTint.g, edgeTint.b, edgeTint.a));
 		}
 
-		/// <summary>
-		/// Darkens passthrough on top of whatever style is set: zero is black, one leaves it as styled.
-		/// It is kept apart from the style, so setting or clearing the style does not undo it.
-		/// </summary>
-		public static bool SetBrightness(float newBrightness)
+		/// <summary>Blends a temporary tint over the current colors. Zero alpha restores the underlying style.</summary>
+		public static bool SetTintOverride(Color tint)
 		{
 			lock (sync)
 			{
-				brightness = Mathf.Clamp01(newBrightness);
+				tint.a = Mathf.Clamp01(tint.a);
+				tintOverride = tint;
+				PublishStyleToCameraBackgroundShaders();
 				return ApplyStyleToAllLayers();
 			}
 		}
@@ -337,8 +348,11 @@ namespace Anaglyph.XR
 				lock (sync)
 				{
 					layers[layer] = new LayerState(layerCreateInfo.passthrough);
-					WarmUpColorLutAndEdges(layer);
-					styleIsOnAllLayers &= ApplyStyle(layer);
+					float tintAmount = ActiveTintAmount;
+					// Prime the color LUT at layer creation even when the initial style is untinted.
+					if (tintAmount == 0f && IsColorLutSupported)
+						ApplyStyle(layer, 1f / 255f);
+					styleIsOnAllLayers &= ApplyStyle(layer, tintAmount);
 				}
 			}
 
@@ -367,9 +381,10 @@ namespace Anaglyph.XR
 		{
 			bool applied = false;
 			bool appliedToAll = true;
+			float tintAmount = ActiveTintAmount;
 			foreach (ulong layer in layers.Keys)
 			{
-				bool layerApplied = ApplyStyle(layer);
+				bool layerApplied = ApplyStyle(layer, tintAmount);
 				applied |= layerApplied;
 				appliedToAll &= layerApplied;
 			}
@@ -378,39 +393,23 @@ namespace Anaglyph.XR
 			return applied;
 		}
 
-		// Quest blacks passthrough out for about a second the first time a layer uses a color LUT or edges.
-		// Using both, invisibly faint, as the layer starts moves that blackout away from gameplay.
-		private static void WarmUpColorLutAndEdges(ulong layer)
-		{
-			const float invisiblyFaint = 1f / 255f;
-			float requestedTintAmount = passthroughTintAmount;
-			Color requestedEdgeTint = edgeTint;
-
-			passthroughTintAmount = Mathf.Max(requestedTintAmount, invisiblyFaint);
-			edgeTint.a = Mathf.Max(requestedEdgeTint.a, invisiblyFaint);
-			ApplyStyle(layer);
-
-			passthroughTintAmount = requestedTintAmount;
-			edgeTint = requestedEdgeTint;
-		}
-
-		private static bool ApplyStyle(ulong layer)
+		private static bool ApplyStyle(ulong layer, float tintAmount)
 		{
 			if (setStyle == null || layer == 0 || !layers.TryGetValue(layer, out LayerState layerState))
 				return false;
 
-			bool colorLutReady = passthroughTintAmount <= 0f;
+			bool colorLutReady = tintAmount <= 0f;
 			XrPassthroughStyle style = new()
 			{
 				type = PassthroughStyleType,
 				next = IntPtr.Zero,
-				textureOpacityFactor = opacity * brightness,
+				textureOpacityFactor = opacity,
 				edgeColor = new XrColor(edgeTint),
 			};
 
-			if (passthroughTintAmount > 0f)
+			if (tintAmount > 0f)
 			{
-				colorLutReady = EnsureColorLut(layerState);
+				colorLutReady = EnsureColorLut(layerState, ActiveTint);
 				if (colorLutReady)
 				{
 					XrPassthroughColorMapLut colorMap = new()
@@ -418,7 +417,7 @@ namespace Anaglyph.XR
 						type = PassthroughColorMapLutType,
 						next = IntPtr.Zero,
 						colorLut = layerState.colorLut,
-						weight = passthroughTintAmount,
+						weight = tintAmount,
 					};
 
 					if (layerState.colorLutMapPointer == IntPtr.Zero)
@@ -442,16 +441,16 @@ namespace Anaglyph.XR
 			layerState.colorLutMapPointer = IntPtr.Zero;
 		}
 
-		private static bool EnsureColorLut(LayerState layerState)
+		private static bool EnsureColorLut(LayerState layerState, Color tint)
 		{
 			if (!IsColorLutSupported || layerState.passthrough == 0)
 				return false;
 
 			if (layerState.colorLut != 0 && layerState.hasUploadedTint &&
-			    SameRgb(layerState.uploadedTint, passthroughTint))
+			    SameRgb(layerState.uploadedTint, tint))
 				return true;
 
-			byte[] data = CreateLuminanceTintLut(passthroughTint);
+			byte[] data = CreateLuminanceTintLut(tint);
 			GCHandle dataHandle = GCHandle.Alloc(data, GCHandleType.Pinned);
 			try
 			{
@@ -491,7 +490,7 @@ namespace Anaglyph.XR
 				if (result != XrResult.Success)
 					return false;
 
-				layerState.uploadedTint = passthroughTint;
+				layerState.uploadedTint = tint;
 				layerState.hasUploadedTint = true;
 				return true;
 			}

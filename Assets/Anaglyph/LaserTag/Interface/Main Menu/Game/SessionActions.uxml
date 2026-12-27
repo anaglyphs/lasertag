@@ -1,0 +1,16 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements" editor-extension-mode="False">
+    <ui:VisualElement class="action-list session-actions" picking-mode="Ignore">
+        <ui:Button name="open-settings-button" class="no-press-flash">
+            <ui:Label picking-mode="Ignore" class="action-word">
+                <Bindings>
+                    <UnityEngine.Localization.LocalizedString property="text" table="SettingsMenu" entry="SettingsHomePage.navheader-2.title"/>
+                </Bindings>
+            </ui:Label>
+        </ui:Button>
+        <ui:Button name="leave-session-button" class="destructive" style="background-image: url(&quot;project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/back%20chevron.svg&quot;);">
+            <Bindings>
+                <UnityEngine.Localization.LocalizedString property="text" table="ConnectionMenu" entry="ConnectionSessionPage.disconnect-button.text"/>
+            </Bindings>
+        </ui:Button>
+    </ui:VisualElement>
+</ui:UXML>

@@ -11,18 +11,8 @@ using UnityEngine.UIElements;
 namespace Anaglyph.LaserTag.Interface
 {
 	/// <summary>
-	/// A touchscreen's interface. On a phone, whose screen is the player's view:
-	/// the menu panels, HUD and score flat on the screen, one panel at a time
-	/// chosen from a tab bar across the bottom, a square in the corner that shows and hides them, and a
-	/// dot in the middle of the screen where the blaster fires. The panels and the bar fill the screen
-	/// inside its safe area (clear of notches, rounded corners and the home indicator). One panel unit
-	/// is one density-independent pixel, so the panels' 48-unit controls are a fingertip tall on any screen.
-	/// Interfaces that follow controllers are put away. Camera mode, entered from a tab beside the panels'
-	/// own, replaces all of it with its own screen. Setting up a map shrinks the game panel to a palette
-	/// along the bottom of the screen, with the dot above it and, while a placed object is in the sights, a
-	/// delete button over the palette's corner; the map editor's own palette takes that place
-	/// when objects are edited with the menu closed. Standing in their own base, the player
-	/// picks a weapon from a row like the palette's along the bottom, clear of the menu button.
+	/// Fits the shared player navigation to the touchscreen safe area. Camera and menu controls
+	/// stay near the same thumb as the device rotates. Map tools dock below the placement reticle.
 	/// Beside a headset (<see cref="BesideHeadset"/>) the screen carries the menu alone, always open.
 	/// </summary>
 	public sealed class HandheldScreenUI : MonoBehaviour
@@ -33,22 +23,18 @@ namespace Anaglyph.LaserTag.Interface
 		private const float TexturePixelsPerUnit = 2;
 		private const float ControlSize = 48;
 		private const float Margin = 8;
-		private const float BarGap = 8;
+		private const float ActionGap = 8;
 		// Android's gesture navigation strip isn't part of its safe area: the bottom keeps at least this clear of it
 		private const float GestureEdge = 16;
 		// the blaster sight's look: a white dot in a team-colored halo
 		private const float ReticleSize = 10;
 		private const float ReticleCoreSize = 4;
-		// the game panel as a palette: its header, one row of objects and the start button
-		private const float PaletteHeight = 232;
+		// The map and start actions share a row above the tools, clear of the aiming reticle.
+		private const float PaletteHeight = 116;
 		// hides elements tagged .xr-only
 		public const string TouchThemeResource = "LaserTagTouchTheme";
 		// on each document's root, so a style sheet can tell the screen from the headset
 		public const string TouchScreenUssClassName = "touch-screen";
-		private const string NeutralPanelUssClassName = "neutral-panel";
-
-		private static readonly Color ToggleFill = new(20 / 255f, 20 / 255f, 20 / 255f);
-		private static readonly Color ToggleEdge = new(200 / 255f, 200 / 255f, 200 / 255f);
 
 		private MainMenuController menu;
 		private PanelSettings screenPanel;
@@ -71,16 +57,14 @@ namespace Anaglyph.LaserTag.Interface
 		public float? PixelsPerUnitForTests { get; set; }
 
 		private UIDocument overlay;
-		private VisualElement tabBar, toggle, reticle;
-		private Button sessionTab, settingsTab;
-		private Button cameraTab;
+		private VisualElement screenActions, reticle;
+		private Button cameraButton;
 		private Button deleteAimedObjectButton;
 		private CameraMode cameraMode;
 		private CameraModeScreen cameraScreen;
 		private HandheldWeaponPicker weaponPicker;
 		private readonly System.Collections.Generic.List<VisualElement> scoreRoots = new();
-		private UIDocument menuDocument;
-		private UIDocument gateDocument, hudDocument, editorDocument;
+		private UIDocument menuDocument, hudDocument, editorDocument;
 		private UIToolkitPanelXRSetup editorPanel;
 		private VisualElement placedEditorRoot;
 		private bool wasEditingObjects;
@@ -110,11 +94,9 @@ namespace Anaglyph.LaserTag.Interface
 				return;
 			}
 
-			gateDocument = menu.Gate.GetComponent<UIDocument>();
 			menuDocument = menu.GamePanel.GetComponent<UIDocument>();
-			screenPanel = CreateScreenPanel(gateDocument.panelSettings);
+			screenPanel = CreateScreenPanel(menuDocument.panelSettings);
 
-			MoveToScreen(gateDocument);
 			MoveToScreen(menuDocument);
 
 			HUD.HUD hud = BesideHeadset ? null : GetComponentInChildren<HUD.HUD>(true);
@@ -127,11 +109,12 @@ namespace Anaglyph.LaserTag.Interface
 			cameraMode = GetComponent<CameraMode>();
 			BuildOverlay();
 			menu.ShowOnScreen(BesideHeadset);
+			menuDocument.rootVisualElement.EnableInClassList("companion-screen", BesideHeadset);
 			MapEditor.MapEditor.ActiveChanged += HandleMapEditorActiveChanged;
 			MapEditorTool.ModeChanged += HandleMapEditorModeChanged;
 			ShowMenuUnlessEditingObjects();
-			menu.TabChanged += LabelTabs;
-			LabelTabs();
+			Anaglyph.MenuCopy.Changed += RefreshLabels;
+			RefreshLabels();
 			if (BesideHeadset) return;
 			PutAwayControllerInterfaces();
 			weaponPicker = new HandheldWeaponPicker(overlay.rootVisualElement,
@@ -163,7 +146,13 @@ namespace Anaglyph.LaserTag.Interface
 				else Back();
 			}
 
-			if (IsFilming) return;
+			if (IsFilming || !menu.SessionVisible)
+			{
+				draggingBack?.EndDragBack(false);
+				draggingBack = null;
+				swipeStart = null;
+				return;
+			}
 
 			Touchscreen touchscreen = Touchscreen.current;
 			if (touchscreen == null) return;
@@ -185,13 +174,13 @@ namespace Anaglyph.LaserTag.Interface
 			if (touch.press.isPressed)
 			{
 				if (draggingBack != null) draggingBack.UpdateDragBack(moved.x / draggingBack.DragBackWidth);
-				else if (!swipeDecided && menu.IsVisible && swipeStartedOnPanel && !swipeStartedOnDraggable)
+				else if (!swipeDecided && !menu.GamePanelOnHand && swipeStartedOnPanel && !swipeStartedOnDraggable)
 				{
 					if (Mathf.Abs(moved.y) >= DragDecideUnits && Mathf.Abs(moved.y) > moved.x * SwipeBackSlope) swipeDecided = true;
 					else if (moved.x >= DragDecideUnits)
 					{
 						swipeDecided = true;
-						Anaglyph.Menu.NavView view = Anaglyph.Menu.NavView.InnermostThatCanGoBack(ShownMenuDocument.rootVisualElement);
+						Anaglyph.Menu.NavView view = Anaglyph.Menu.NavView.InnermostThatCanGoBack(menuDocument.rootVisualElement);
 						if (view != null && view.CanDragBack && view.BeginDragBack()) draggingBack = view;
 					}
 				}
@@ -211,7 +200,7 @@ namespace Anaglyph.LaserTag.Interface
 
 			bool swipedBack = swipeStartedOnPanel && !swipeStartedOnDraggable && seconds <= SwipeBackSeconds &&
 			                  moved.x >= SwipeBackUnits && Mathf.Abs(moved.y) <= moved.x * SwipeBackSlope;
-			if (swipedBack && menu.IsVisible) Back();
+			if (swipedBack) Back();
 		}
 
 		private bool IsFilming => cameraMode != null && cameraMode.IsActive;
@@ -220,18 +209,15 @@ namespace Anaglyph.LaserTag.Interface
 
 		private bool IsEditorShown => IsEditingObjects && !menu.IsVisible && !IsFilming;
 
-		private bool GamePanelIsThePalette => menu.GamePanelOnHand && menu.IsVisible && !IsFilming &&
+		private bool GamePanelIsThePalette => menu.GamePanelOnHand && !menu.PaletteCoveredByAlert && menu.IsVisible && !IsFilming &&
 			menu.Gate.Access == GateMenu.AccessState.Granted;
-
-		private UIDocument ShownMenuDocument =>
-			menu.Gate.Access == GateMenu.AccessState.Granted ? menuDocument : gateDocument;
 
 		private static bool IsAimingAtPlacedObject =>
 			MapEditorTool.DominantHand is MapEditorTool tool && tool != null && tool.isActiveAndEnabled && tool.IsAimingAtObject;
 
 		private bool IsOnShownPanel(VisualElement element)
 		{
-			VisualElement panel = ShownMenuDocument.rootVisualElement;
+			VisualElement panel = menuDocument.rootVisualElement;
 			for (VisualElement e = element; e != null; e = e.hierarchy.parent)
 				if (e == panel) return true;
 			return false;
@@ -240,16 +226,15 @@ namespace Anaglyph.LaserTag.Interface
 		private static bool IsDraggable(VisualElement element)
 		{
 			for (VisualElement e = element; e != null; e = e.hierarchy.parent)
-				if (e is Slider or SliderInt or MinMaxSlider or Scroller or TextField) return true;
+				if (e is Anaglyph.Menu.DetentField or Slider or SliderInt or MinMaxSlider or Scroller or TextField) return true;
 			return false;
 		}
 
 		// Nested pages take Back before the menu does.
 		private void Back()
 		{
-			if (!menu.IsVisible) return;
-			bool granted = menu.Gate.Access == GateMenu.AccessState.Granted;
-			if (!Anaglyph.Menu.NavView.TryGoBackIn(ShownMenuDocument.rootVisualElement) && granted) menu.BackFromRoot();
+			if (menu.SessionVisible && !Anaglyph.Menu.NavView.TryGoBackIn(menuDocument.rootVisualElement))
+				menu.SetVisible(false);
 		}
 
 		private void OnDestroy()
@@ -257,7 +242,7 @@ namespace Anaglyph.LaserTag.Interface
 			Anaglyph.XR.Input.HandInput.FollowCamera(null);
 			Anaglyph.XR.Input.HandInput.ScreenIsBesideHeadset = false;
 			Anaglyph.Menu.ActOnPress.ActsOnRelease = false;
-			if (menu != null) menu.TabChanged -= LabelTabs;
+			Anaglyph.MenuCopy.Changed -= RefreshLabels;
 			MapEditor.MapEditor.ActiveChanged -= HandleMapEditorActiveChanged;
 			MapEditorTool.ModeChanged -= HandleMapEditorModeChanged;
 			MainPlayer.TeamChanged -= ColorReticle;
@@ -328,28 +313,13 @@ namespace Anaglyph.LaserTag.Interface
 			MainPlayer.TeamChanged += ColorReticle;
 			ColorReticle(MainPlayer.Instance != null ? MainPlayer.Instance.Team : (byte)0);
 
-			// one bar along the phone's physical bottom edge: the tabs sharing it equally, the menu button at its end
-			tabBar = new VisualElement { name = "handheld-tab-bar" };
-			tabBar.AddToClassList("game-menu-tabs");
-			tabBar.style.position = Position.Absolute;
-			tabBar.style.justifyContent = Justify.FlexEnd;
-			tabBar.style.marginLeft = tabBar.style.marginRight = 0;
-			root.Add(tabBar);
+			screenActions = new VisualElement { name = "handheld-actions", pickingMode = PickingMode.Ignore };
+			root.Add(screenActions);
 
-			sessionTab = new Button(() => menu.SelectSettings(false)) { name = "handheld-tab-0" };
-			sessionTab.AddToClassList("game-menu-tab");
-			tabBar.Add(sessionTab);
-			settingsTab = new Button(() => menu.SelectSettings(true)) { name = "handheld-tab-1" };
-			settingsTab.AddToClassList("game-menu-tab");
-			settingsTab.AddToClassList("settings-panel");
-			tabBar.Add(settingsTab);
-
-			if (cameraMode != null)
+			if (cameraMode != null && !BesideHeadset)
 			{
-				cameraTab = new Button(EnterCameraMode) { name = "handheld-tab-camera" };
-				cameraTab.AddToClassList("game-menu-tab");
-				cameraTab.AddToClassList(NeutralPanelUssClassName);
-				tabBar.Add(cameraTab);
+				cameraButton = new Button(EnterCameraMode) { name = "handheld-camera" };
+				screenActions.Add(cameraButton);
 				cameraScreen = new CameraModeScreen(cameraMode, root);
 			}
 
@@ -361,13 +331,8 @@ namespace Anaglyph.LaserTag.Interface
 			deleteAimedObjectButton.style.minWidth = deleteAimedObjectButton.style.minHeight = ControlSize;
 			root.Add(deleteAimedObjectButton);
 
-			toggle = new VisualElement { name = "handheld-menu-toggle" };
-			toggle.style.flexShrink = 0;
-			toggle.style.minWidth = toggle.style.minHeight = ControlSize;
-			toggle.style.backgroundColor = ToggleFill;
-			SetBorder(toggle, 2, ToggleEdge);
-			toggle.style.justifyContent = Justify.Center;
-			toggle.style.alignItems = Align.Center;
+			if (BesideHeadset) return;
+			VisualElement toggle = new() { name = "handheld-menu-toggle" };
 			toggle.RegisterCallback<ClickEvent>(_ => menu.SetVisible(!menu.IsVisible));
 			for (int i = 0; i < 3; i++)
 			{
@@ -378,8 +343,7 @@ namespace Anaglyph.LaserTag.Interface
 				line.style.backgroundColor = Color.white;
 				toggle.Add(line);
 			}
-			tabBar.Add(toggle);
-			Display(toggle, !BesideHeadset);
+			screenActions.Add(toggle);
 		}
 
 		private void HandleMapEditorActiveChanged(bool active) => ShowMenuUnlessEditingObjects();
@@ -397,16 +361,14 @@ namespace Anaglyph.LaserTag.Interface
 
 		private void EnterCameraMode()
 		{
+			Anaglyph.Menu.ControlActivatedEvent.Send(menuDocument.rootVisualElement);
 			menu.SetVisible(false);
 			cameraMode.SetActive(true);
 		}
 
-		private void LabelTabs()
+		private void RefreshLabels()
 		{
-			menu.StyleSessionTab(sessionTab);
-			settingsTab.text = Anaglyph.MenuCopy.Get("SettingsMenu", "SettingsHomePage.navheader-2.title");
-			settingsTab.EnableInClassList("game-menu-tab-selected", menu.SettingsSelected);
-			if (cameraTab != null) cameraTab.text = Anaglyph.MenuCopy.Get("HUDMenu", "camera.tab");
+			if (cameraButton != null) cameraButton.tooltip = Anaglyph.MenuCopy.Get("HUDMenu", "camera.tab");
 			deleteAimedObjectButton.text = Anaglyph.MenuCopy.Get("Map", "maps.delete");
 		}
 
@@ -421,19 +383,16 @@ namespace Anaglyph.LaserTag.Interface
 			bool filming = IsFilming;
 			bool palette = GamePanelIsThePalette;
 			bool editing = IsEditorShown || palette;
-			Display(tabBar, granted && !filming && !editing);
-			// closed, only the menu button blocks fire taps; the rest of the bar's strip is open screen
-			tabBar.pickingMode = menuShown ? PickingMode.Position : PickingMode.Ignore;
-			Display(sessionTab, menuShown);
-			Display(settingsTab, menuShown);
-			if (cameraTab != null) Display(cameraTab, menuShown);
+			bool showGameplay = !menuShown && !filming && !editing;
+			Display(screenActions, !BesideHeadset && granted && !filming && !editing && !menu.PaletteCoveredByAlert);
+			if (cameraButton != null) Display(cameraButton, menuShown);
 			Display(reticle, (!menuShown || palette) && !filming && !BesideHeadset);
 			Display(deleteAimedObjectButton, palette && IsAimingAtPlacedObject);
-			if (hudDocument != null && hudDocument.rootVisualElement != null) Display(hudDocument.rootVisualElement, !filming && !editing);
-			foreach (VisualElement score in scoreRoots) Display(score, !filming && !editing);
+			if (hudDocument != null && hudDocument.rootVisualElement != null) Display(hudDocument.rootVisualElement, showGameplay);
+			foreach (VisualElement score in scoreRoots) Display(score, showGameplay);
 			if (editorPanel != null) editorPanel.SetVisible(IsEditorShown);
 			cameraScreen?.Refresh();
-			weaponPicker?.Refresh(granted && !menuShown && !filming && !editing);
+			weaponPicker?.Refresh(granted && showGameplay);
 			IPanel panel = overlay.rootVisualElement.panel;
 			Vector2 panelSize = panel != null ? panel.visualTree.layout.size : Vector2.zero;
 			Rect safeArea = SafeAreaPixels;
@@ -480,51 +439,48 @@ namespace Anaglyph.LaserTag.Interface
 				? Screen.orientation
 				: panelSize.x > panelSize.y ? ScreenOrientation.LandscapeLeft : ScreenOrientation.Portrait;
 
-		// the bar's thickness when it runs down a side: room for a label across
-		private const float SideBarThickness = 2 * ControlSize;
-
 		private void Layout(IPanel panel, Vector2 panelSize)
 		{
 			(float left, float top, float right, float bottom) = SafeInsets(panelSize);
 			bottom = Mathf.Max(bottom, GestureEdge);
 			if (hudDocument != null) FitDesignSize(hudDocument, panelSize, left, top, right, bottom);
-			// the gate has neither the bar nor tabs
-			Place(gateDocument, left + Margin, top + Margin, right + Margin, bottom + Margin);
 
-			// the bar keeps to the phone's physical bottom: the screen's bottom upright, its right side turned
-			// left (counterclockwise), its left side turned right, its top upside down. Its items keep their order
-			// along the phone, so the menu button stays under the same thumb
+			// Keep camera and menu on the physical bottom edge of the phone.
 			ScreenOrientation orientation = Orientation(panelSize);
 			bool alongSide = orientation is ScreenOrientation.LandscapeLeft or ScreenOrientation.LandscapeRight;
-			float thickness = alongSide ? SideBarThickness : ControlSize;
-			tabBar.style.flexDirection = orientation switch
+			screenActions.style.flexDirection = orientation switch
 			{
 				ScreenOrientation.LandscapeLeft => FlexDirection.ColumnReverse,
 				ScreenOrientation.LandscapeRight => FlexDirection.Column,
 				ScreenOrientation.PortraitUpsideDown => FlexDirection.RowReverse,
 				_ => FlexDirection.Row,
 			};
-			tabBar.style.left = orientation == ScreenOrientation.LandscapeLeft ? StyleKeyword.Auto : left + Margin;
-			tabBar.style.right = orientation == ScreenOrientation.LandscapeRight ? StyleKeyword.Auto : right + Margin;
-			tabBar.style.top = orientation == ScreenOrientation.Portrait ? StyleKeyword.Auto : top + Margin;
-			tabBar.style.bottom = orientation == ScreenOrientation.PortraitUpsideDown ? StyleKeyword.Auto : bottom + Margin;
-			tabBar.style.width = alongSide ? thickness : StyleKeyword.Auto;
-			tabBar.style.height = alongSide ? StyleKeyword.Auto : thickness;
-			// the same gap between every pair of items, tabs and menu button alike, along whichever way the bar runs
-			for (int i = 0; i < tabBar.childCount; i++)
+			screenActions.style.left = orientation == ScreenOrientation.LandscapeLeft ? StyleKeyword.Auto : left + Margin;
+			screenActions.style.right = orientation == ScreenOrientation.LandscapeRight ? StyleKeyword.Auto : right + Margin;
+			screenActions.style.top = orientation == ScreenOrientation.Portrait ? StyleKeyword.Auto : top + Margin;
+			screenActions.style.bottom = orientation == ScreenOrientation.PortraitUpsideDown ? StyleKeyword.Auto : bottom + Margin;
+			screenActions.style.width = alongSide ? ControlSize : StyleKeyword.Auto;
+			screenActions.style.height = alongSide ? StyleKeyword.Auto : ControlSize;
+
+			for (int i = 0; i < screenActions.childCount; i++)
 			{
-				VisualElement item = tabBar[i];
-				item.style.marginLeft = item.style.marginRight = alongSide ? 0 : BarGap / 2;
-				item.style.marginTop = item.style.marginBottom = alongSide ? BarGap / 2 : 0;
+				VisualElement item = screenActions[i];
+				item.style.marginLeft = item.style.marginRight = alongSide ? 0 : ActionGap / 2;
+				item.style.marginTop = item.style.marginBottom = alongSide ? ActionGap / 2 : 0;
 			}
 
-			// the panels fill the safe area beside the bar
-			float barSpace = thickness + Margin;
-			float panelLeft = left + (orientation == ScreenOrientation.LandscapeRight ? barSpace : Margin);
-			float panelRight = right + (orientation == ScreenOrientation.LandscapeLeft ? barSpace : Margin);
-			float panelTop = top + (orientation == ScreenOrientation.PortraitUpsideDown ? barSpace : Margin);
-			float panelBottom = bottom + (orientation == ScreenOrientation.Portrait ? barSpace : Margin);
+			// Reserve the same edge while the menu is closed so a toggle never moves under a finger.
+			float actionSpace = BesideHeadset ? Margin : ControlSize + Margin;
+			float panelLeft = left + (orientation == ScreenOrientation.LandscapeRight ? actionSpace : Margin);
+			float panelRight = right + (orientation == ScreenOrientation.LandscapeLeft ? actionSpace : Margin);
+			float panelTop = top + (orientation == ScreenOrientation.PortraitUpsideDown ? actionSpace : Margin);
+			float panelBottom = bottom + (orientation == ScreenOrientation.Portrait ? actionSpace : Margin);
 			Place(menuDocument, panelLeft, panelTop, panelRight, panelBottom);
+			VisualElement root = menuDocument.rootVisualElement;
+			float width = panelSize.x - panelLeft - panelRight;
+			float height = panelSize.y - panelTop - panelBottom;
+			ApplyMenuLayout(root, width, height, true);
+			root.EnableInClassList("palette-docked", appliedGamePanelIsThePalette);
 			if (appliedGamePanelIsThePalette)
 				DockGamePanelAsPalette(left + Margin, right + Margin, bottom + Margin);
 			// over the palette's top right corner
@@ -536,7 +492,16 @@ namespace Anaglyph.LaserTag.Interface
 			PlaceAlongScreenBottom(editorDocument, left + Margin, right + Margin, bottom + Margin);
 		}
 
-		// the tab bar is away while the game panel is the palette, so the panel takes the bottom edge
+		internal static void ApplyMenuLayout(VisualElement root, float width, float height, bool touch)
+		{
+			bool narrow = touch && width < 570;
+			bool stacked = narrow && height >= 432;
+			root.EnableInClassList(TouchScreenUssClassName, touch);
+			root.EnableInClassList("narrow-screen", narrow);
+			root.EnableInClassList("stacked-screen", stacked);
+			root.EnableInClassList("compact-screen", touch && height < (stacked ? 540 : 380));
+		}
+
 		private void DockGamePanelAsPalette(float left, float right, float bottom)
 		{
 			VisualElement root = menu.GamePanel.GetComponent<UIDocument>().rootVisualElement;

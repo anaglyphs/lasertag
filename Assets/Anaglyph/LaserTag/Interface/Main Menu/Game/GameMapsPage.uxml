@@ -1,25 +1,30 @@
 <ui:UXML xmlns:ui="UnityEngine.UIElements" editor-extension-mode="False">
     <Style src="project://database/Assets/Anaglyph/LaserTag/Interface/Shared/Game/MapCatalog.uss?fileID=7433441132597879392&amp;guid=c344be5d12214a3d90a789a1e8607525&amp;type=3#MapCatalog"/>
-    <Anaglyph.Menu.NavHeader>
-        <Bindings>
-            <UnityEngine.Localization.LocalizedString property="Title" table="Map" entry="maps.title"/>
-        </Bindings>
-    </Anaglyph.Menu.NavHeader>
-    <ui:VisualElement class="panel-content">
-        <ui:VisualElement name="loaded-space-maps-section" class="map-catalog-section">
-            <ui:ScrollView name="map-list"/>
-            <Anaglyph.Menu.FlashingLabel name="recognizing-space-label" class="body-copy recognizing-space-label">
-                <Bindings>
-                    <UnityEngine.Localization.LocalizedString property="text" table="Map" entry="maps.recognizing"/>
-                </Bindings>
-            </Anaglyph.Menu.FlashingLabel>
-            <ui:VisualElement class="map-actions">
-                <ui:Button name="probe-maps-button"/>
-                <Anaglyph.Menu.NavButton name="manage-maps-button" target="manage-maps-page">
+    <Style src="project://database/Assets/Anaglyph/LaserTag/Interface/LaserTagStyle.uss?fileID=7433441132597879392&amp;guid=9bde092a3b54b4999a5046033ab19531&amp;type=3#LaserTagStyle"/>
+    <Style src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/MainMenu.uss?fileID=7433441132597879392&amp;guid=c1815c0a509a844d382b6283cc18494d&amp;type=3#MainMenu"/>
+    <Style src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/Game/GameMenu.uss?fileID=7433441132597879392&amp;guid=b7b08bde7cc940d0b45f8e7be031d8db&amp;type=3#GameMenu"/>
+    <ui:VisualElement class="main-menu player-ui">
+        <Anaglyph.Menu.NavHeader>
+            <Bindings>
+                <UnityEngine.Localization.LocalizedString property="Title" table="Map" entry="maps.title"/>
+            </Bindings>
+        </Anaglyph.Menu.NavHeader>
+        <ui:VisualElement class="panel-content">
+            <ui:VisualElement name="loaded-space-maps-section" class="map-catalog-section">
+                <ui:ScrollView name="map-list"/>
+                <Anaglyph.Menu.FlashingLabel name="recognizing-space-label" class="body-copy recognizing-space-label">
                     <Bindings>
-                        <UnityEngine.Localization.LocalizedString property="text" table="Map" entry="maps.manage"/>
+                        <UnityEngine.Localization.LocalizedString property="text" table="Map" entry="maps.recognizing"/>
                     </Bindings>
-                </Anaglyph.Menu.NavButton>
+                </Anaglyph.Menu.FlashingLabel>
+                <ui:VisualElement class="map-actions">
+                    <ui:Button name="probe-maps-button"/>
+                    <Anaglyph.Menu.NavButton name="manage-maps-button" target="manage-maps-page">
+                        <Bindings>
+                            <UnityEngine.Localization.LocalizedString property="text" table="Map" entry="maps.manage"/>
+                        </Bindings>
+                    </Anaglyph.Menu.NavButton>
+                </ui:VisualElement>
             </ui:VisualElement>
         </ui:VisualElement>
     </ui:VisualElement>

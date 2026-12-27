@@ -1,20 +1,68 @@
 <ui:UXML xmlns:ui="UnityEngine.UIElements" editor-extension-mode="False">
-    <Anaglyph.Menu.NavHeader>
-        <Bindings>
-            <UnityEngine.Localization.LocalizedString property="Title" table="GameMenu" entry="match-objects.title"/>
-        </Bindings>
-    </Anaglyph.Menu.NavHeader>
-    <ui:VisualElement class="panel-content">
-        <Anaglyph.Menu.FlashingLabel name="recognizing-space-label" class="body-copy recognizing-space-label">
-            <Bindings>
-                <UnityEngine.Localization.LocalizedString property="text" table="Map" entry="maps.recognizing"/>
-            </Bindings>
-        </Anaglyph.Menu.FlashingLabel>
-        <ui:VisualElement name="match-object-rows" class="match-object-rows"/>
-        <ui:Button name="start-match-button">
-            <Bindings>
-                <UnityEngine.Localization.LocalizedString property="text" table="GameMenu" entry="GameMatchSettingsPage.start-button.text"/>
-            </Bindings>
-        </ui:Button>
+    <Style src="project://database/Assets/Anaglyph/LaserTag/Interface/LaserTagStyle.uss?fileID=7433441132597879392&amp;guid=9bde092a3b54b4999a5046033ab19531&amp;type=3#LaserTagStyle"/>
+    <Style src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/MainMenu.uss?fileID=7433441132597879392&amp;guid=c1815c0a509a844d382b6283cc18494d&amp;type=3#MainMenu"/>
+    <Style src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/Game/GameMenu.uss?fileID=7433441132597879392&amp;guid=b7b08bde7cc940d0b45f8e7be031d8db&amp;type=3#GameMenu"/>
+    <ui:VisualElement class="main-menu player-ui palette-page" style="align-items: center;">
+        <ui:VisualElement name="match-palette" class="match-palette">
+            <ui:VisualElement name="palette-shade" picking-mode="Ignore"/>
+            <Anaglyph.Menu.NavButton name="map-back-button" class="no-press-flash" style="align-self: flex-start; margin-top: 0; margin-right: 0; margin-bottom: 0;">
+                <ui:Label name="map-heading" picking-mode="Ignore" style="margin-top: 0; margin-right: 0; margin-bottom: 0; margin-left: 0; -unity-text-align: middle-left;">
+                    <Bindings>
+                        <UnityEngine.Localization.LocalizedString property="text" table="GameMenu" entry="match-objects.title"/>
+                    </Bindings>
+                </ui:Label>
+            </Anaglyph.Menu.NavButton>
+            <ui:VisualElement name="palette-tools" style="flex-grow: 1; flex-basis: 0;">
+                <Anaglyph.Menu.FlashingLabel name="recognizing-space-label" class="body-copy recognizing-space-label">
+                    <Bindings>
+                        <UnityEngine.Localization.LocalizedString property="text" table="Map" entry="maps.recognizing"/>
+                    </Bindings>
+                </Anaglyph.Menu.FlashingLabel>
+                <ui:VisualElement name="match-object-rows" class="match-object-rows" style="flex-grow: 1; flex-basis: 0;">
+                    <ui:VisualElement class="match-object-pair">
+                        <ui:Button class="match-object match-object--base match-object--red match-object--placed match-object--armed">
+                            <ui:VisualElement picking-mode="Ignore" class="match-object__icon">
+                                <ui:VisualElement picking-mode="Ignore" class="match-object__marker"/>
+                                <ui:VisualElement picking-mode="Ignore" class="match-object__state"/>
+                            </ui:VisualElement>
+                        </ui:Button>
+                        <ui:Button class="match-object match-object--base match-object--blue match-object--placed">
+                            <ui:VisualElement picking-mode="Ignore" class="match-object__icon">
+                                <ui:VisualElement picking-mode="Ignore" class="match-object__marker"/>
+                                <ui:VisualElement picking-mode="Ignore" class="match-object__state"/>
+                            </ui:VisualElement>
+                        </ui:Button>
+                    </ui:VisualElement>
+                    <ui:VisualElement class="match-object-pair">
+                        <ui:Button class="match-object match-object--flag match-object--red">
+                            <ui:VisualElement picking-mode="Ignore" class="match-object__icon">
+                                <ui:VisualElement picking-mode="Ignore" class="match-object__marker"/>
+                                <ui:VisualElement picking-mode="Ignore" class="match-object__state"/>
+                            </ui:VisualElement>
+                        </ui:Button>
+                        <ui:Button class="match-object match-object--flag match-object--blue">
+                            <ui:VisualElement picking-mode="Ignore" class="match-object__icon">
+                                <ui:VisualElement picking-mode="Ignore" class="match-object__marker"/>
+                                <ui:VisualElement picking-mode="Ignore" class="match-object__state"/>
+                            </ui:VisualElement>
+                        </ui:Button>
+                    </ui:VisualElement>
+                    <ui:Button name="match-object-walls" class="match-object match-object--walls">
+                        <Bindings>
+                            <UnityEngine.Localization.LocalizedString property="tooltip" table="GameMenu" entry="match-objects.walls"/>
+                        </Bindings>
+                        <ui:VisualElement picking-mode="Ignore" class="match-object__icon" style="background-image: url(&quot;project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/wall.svg?fileID=7388822144124034973&amp;guid=ea08f808b66e641798cacf688933d193&amp;type=3#wall&quot;);">
+                            <ui:VisualElement picking-mode="Ignore" class="match-object__marker"/>
+                            <ui:VisualElement picking-mode="Ignore" class="match-object__state"/>
+                        </ui:VisualElement>
+                    </ui:Button>
+                </ui:VisualElement>
+                <ui:Button name="start-match-button" class="match-action start-action" style="align-self: center; margin-top: 0; margin-right: 0; margin-bottom: 0; margin-left: 0;">
+                    <Bindings>
+                        <UnityEngine.Localization.LocalizedString property="text" table="GameMenu" entry="player.start"/>
+                    </Bindings>
+                </ui:Button>
+            </ui:VisualElement>
+        </ui:VisualElement>
     </ui:VisualElement>
 </ui:UXML>

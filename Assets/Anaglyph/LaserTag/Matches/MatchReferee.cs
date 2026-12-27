@@ -39,10 +39,11 @@ namespace Anaglyph.LaserTag.Matches
 	public struct MatchSettings
 	{
 		public const float MaxHealth = 100;
-		public const int MaxExtraBots = 4;
+		public const int MinBots = 1, MaxBots = 10;
 
 		public bool teams;
-		[FormerlySerializedAs("spawnBots")] public byte extraBots;
+		[FormerlySerializedAs("spawnBots"), FormerlySerializedAs("extraBots")]
+		public byte botCount;
 		public RespawnCondition respawnCondition;
 		public float respawnSeconds;
 		public float healthRegenPerSecond;
@@ -91,6 +92,7 @@ namespace Anaglyph.LaserTag.Matches
 			return new MatchSettings
 			{
 				teams = true,
+				botCount = 3,
 				respawnCondition = RespawnCondition.NextRound,
 				respawnSeconds = 3,
 				healthRegenPerSecond = 5,
@@ -500,16 +502,14 @@ namespace Anaglyph.LaserTag.Matches
 			ApplyBotSpawning();
 		}
 
-		private static byte FindEmptyTeam(out int players)
+		private static byte FindEmptyTeam()
 		{
-			players = 0;
 			byte occupied = 0;
 			foreach (PlayerAvatar player in PlayerAvatar.All.Values)
 			{
 				if (!player.IsRoundParticipant) continue;
 				if (occupied != 0 && occupied != player.Team) return 0;
 				occupied = player.Team;
-				players++;
 			}
 
 			return occupied switch
@@ -522,12 +522,11 @@ namespace Anaglyph.LaserTag.Matches
 
 		private void ApplyBotSpawning()
 		{
-			int players = 0;
-			BotTeam = State == MatchState.NotPlaying ? (byte)0 : FindEmptyTeam(out players);
+			BotTeam = State == MatchState.NotPlaying ? (byte)0 : FindEmptyTeam();
 			bool simulateBots = BotTeam != 0 && SyncBus.IsAuthority;
 			bool playing = simulateBots && State == MatchState.Playing;
 			if (playing)
-				botSpawner.SetRoster(BotTeam, players + Mathf.Min((int)Settings.extraBots, MatchSettings.MaxExtraBots));
+				botSpawner.SetRoster(BotTeam, Mathf.Clamp((int)Settings.botCount, MatchSettings.MinBots, MatchSettings.MaxBots));
 			botSpawner.enabled = playing;
 
 			if (EnvNavMesher.Instance != null)

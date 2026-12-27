@@ -36,9 +36,7 @@ Transform:
   m_ConstrainProportionsScale: 0
   m_Children:
   - {fileID: 6735076080040087814}
-  - {fileID: 3359021349843820501}
   - {fileID: 2267886466539483}
-  - {fileID: 3520789870916265275}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!114 &3265400383502883182
@@ -92,6 +90,8 @@ MonoBehaviour:
   radius: 1.5
   autoCloseDistance: 3
   gamePanel: {fileID: 1075698427333703147}
+  worldMenuMaterial: {fileID: 2100000, guid: 8ba1c8d66839b4434ac7988fd69851a7, type: 2}
+  titleDepthInMeters: 0.2
   transitionLength: 0.15
   transitionCurve:
     serializedVersion: 2
@@ -119,15 +119,14 @@ MonoBehaviour:
     m_RotationOrder: 4
   gamePanelScaleOnHand: 0.4
   gamePanelDistanceBesideHandInMeters: -0.15
-  gamePanelHandTransitionLength: 0.5
-  gamePanelJumpHeightInMeters: 0.3
+  gamePanelHandTransitionLength: 0.72
+  gamePanelReturnTransitionLength: 0.32
+  gamePanelJumpHeightInMeters: 0.035
   secretsPanel: {fileID: 4584396281080603223}
   secretsPanelGapBehindGamePanelInMeters: 0.01
   infiniteGrenadesSetting: {fileID: 11400000, guid: 2218fcd9c078f4a419f2c35d321efb05, type: 2}
   hostExperimentalFeaturesSetting: {fileID: 11400000, guid: e7931fff5bb734fbc94e9b4a8cceb36a, type: 2}
-  statusBar: {fileID: 6658489587478642456}
-  barGapInMeters: 0.02
-  passthroughBrightnessWhileOpen: 0.5
+  passthroughTintWhileOpen: {r: 0.53, g: 0.5, b: 1, a: 1}
   passthroughFadeSeconds: 0.2
   audioSource: {fileID: 2048803180295955677}
   openSound: {fileID: 8300000, guid: 4bb7e059b00814db99438a4fea047ad4, type: 3}
@@ -281,455 +280,6 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Anaglyph.Lasertag::Anaglyph.LaserTag.ExperimentalFeatures
   hostSetting: {fileID: 11400000, guid: e7931fff5bb734fbc94e9b4a8cceb36a, type: 2}
---- !u!1 &1493847234382081523
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 3359021349843820501}
-  - component: {fileID: 2048293053441045072}
-  - component: {fileID: 3284020394029305237}
-  - component: {fileID: 8543029432090342051}
-  - component: {fileID: 7342034910384305891}
-  - component: {fileID: 4920348102394058301}
-  - component: {fileID: 6655027314436283210}
-  - component: {fileID: 3361085006380025706}
-  m_Layer: 5
-  m_Name: Gate Panel
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 1
---- !u!4 &3359021349843820501
-Transform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1493847234382081523}
-  serializedVersion: 2
-  m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
-  m_LocalPosition: {x: 0, y: -0.7, z: 0}
-  m_LocalScale: {x: 0.15, y: 0.15, z: 0.15}
-  m_ConstrainProportionsScale: 1
-  m_Children: []
-  m_Father: {fileID: 2781404978312192105}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!114 &2048293053441045072
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1493847234382081523}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 19102, guid: 0000000000000000e000000000000000, type: 0}
-  m_Name: 
-  m_EditorClassIdentifier: UnityEngine.dll::UnityEngine.UIElements.UIDocument
-  m_PanelSettings: {fileID: 11400000, guid: 7c43a3bc9f5b447489293a17655c3b2c, type: 2}
-  m_ParentUI: {fileID: 0}
-  sourceAsset: {fileID: 9197481963319205126, guid: 8bdbb9f6a48d4b79aa0b17721211e9e2, type: 3}
-  m_SortingOrder: 0
-  m_Position: 0
-  m_WorldSpaceSizeMode: 1
-  m_WorldSpaceWidth: 400
-  m_WorldSpaceHeight: 400
-  m_PivotReferenceSize: 1
-  m_Pivot: 0
-  m_WorldSpaceCollider: {fileID: 0}
---- !u!65 &3284020394029305237
-BoxCollider:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1493847234382081523}
-  m_Material: {fileID: 0}
-  m_IncludeLayers:
-    serializedVersion: 2
-    m_Bits: 0
-  m_ExcludeLayers:
-    serializedVersion: 2
-    m_Bits: 0
-  m_LayerOverridePriority: 0
-  m_IsTrigger: 1
-  m_ProvidesContacts: 0
-  m_Enabled: 1
-  serializedVersion: 3
-  m_Size: {x: 4, y: 4, z: 0.02}
-  m_Center: {x: 0, y: 0, z: 0}
---- !u!114 &8543029432090342051
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1493847234382081523}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 8a35f6cfbfba9b548aaa00d52cfe8a50, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Unity.XR.Interaction.Toolkit::UnityEngine.XR.Interaction.Toolkit.Interactables.XRSimpleInteractable
-  m_InteractionManager: {fileID: 0}
-  m_Colliders:
-  - {fileID: 3284020394029305237}
-  m_InteractionLayers:
-    m_Bits: 1
-  m_DistanceCalculationMode: 1
-  m_SelectMode: 0
-  m_FocusMode: 1
-  m_CustomReticle: {fileID: 0}
-  m_AllowGazeInteraction: 0
-  m_AllowGazeSelect: 0
-  m_OverrideGazeTimeToSelect: 0
-  m_GazeTimeToSelect: 0.5
-  m_OverrideTimeToAutoDeselectGaze: 0
-  m_TimeToAutoDeselectGaze: 3
-  m_AllowGazeAssistance: 0
-  m_FirstHoverEntered:
-    m_PersistentCalls:
-      m_Calls: []
-  m_LastHoverExited:
-    m_PersistentCalls:
-      m_Calls: []
-  m_HoverEntered:
-    m_PersistentCalls:
-      m_Calls: []
-  m_HoverExited:
-    m_PersistentCalls:
-      m_Calls: []
-  m_FirstSelectEntered:
-    m_PersistentCalls:
-      m_Calls: []
-  m_LastSelectExited:
-    m_PersistentCalls:
-      m_Calls: []
-  m_SelectEntered:
-    m_PersistentCalls:
-      m_Calls: []
-  m_SelectExited:
-    m_PersistentCalls:
-      m_Calls: []
-  m_FirstFocusEntered:
-    m_PersistentCalls:
-      m_Calls: []
-  m_LastFocusExited:
-    m_PersistentCalls:
-      m_Calls: []
-  m_FocusEntered:
-    m_PersistentCalls:
-      m_Calls: []
-  m_FocusExited:
-    m_PersistentCalls:
-      m_Calls: []
-  m_Activated:
-    m_PersistentCalls:
-      m_Calls: []
-  m_Deactivated:
-    m_PersistentCalls:
-      m_Calls: []
-  m_StartingHoverFilters: []
-  m_StartingSelectFilters: []
-  m_StartingInteractionStrengthFilters: []
-  m_AutoFindParentInteractableInHierarchy: 0
-  m_ParentInteractableObject: {fileID: 0}
---- !u!114 &7342034910384305891
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1493847234382081523}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 115f1a2a50d85cd4b9d6dad4c95622be, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Unity.XR.Interaction.Toolkit::UnityEngine.XR.Interaction.Toolkit.Filtering.XRPokeFilter
-  m_Interactable: {fileID: 8543029432090342051}
-  m_PokeCollider: {fileID: 3284020394029305237}
-  m_PokeConfiguration:
-    m_UseConstant: 1
-    m_ConstantValue:
-      m_PokeDirection: 3
-      m_InteractionDepthOffset: 0
-      m_EnablePokeAngleThreshold: 1
-      m_PokeAngleThreshold: 45
-    m_Variable: {fileID: 0}
---- !u!114 &4920348102394058301
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1493847234382081523}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: c5b3ba0828af24edbafdf1d7a12030e0, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Anaglyph.Lasertag::Anaglyph.Lasertag.UIToolkitPanelXRSetup
---- !u!114 &6655027314436283210
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1493847234382081523}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 6cf93d6b28f34d09a8db1bc504a2f320, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Anaglyph.Lasertag::Anaglyph.LaserTag.Interface.GateMenu
-  permissionDocument: {fileID: 2048293053441045072}
---- !u!114 &3361085006380025706
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1493847234382081523}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 2a283695fe5f046b8a2efd3c19e8e9f4, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Anaglyph.XR.UILayers::Anaglyph.XR.UILayers.UnderlaidUIDocument
-  mirroredUnityLayerName: Composited UI
-  holeShader: {fileID: 4800000, guid: cc6c2b055b7994b2b9c453deafc926a3, type: 3}
-  drawOverScene: 1
-  overSceneSortingOrder: 31000
-  drawPriority: 0
-  mirrorCameraRendererIndex: 1
-  mirrorHalfDepthInMeters: 0.025
-  panelPixelsPerUnit: 100
-  textureScale: 1.5
---- !u!1 &5319452294414409949
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 3520789870916265275}
-  - component: {fileID: 730943902229868490}
-  - component: {fileID: 7599167510537204414}
-  - component: {fileID: 1938485044246271241}
-  - component: {fileID: 6075915084635546405}
-  - component: {fileID: 6658489587478642456}
-  - component: {fileID: 3540924035723772972}
-  - component: {fileID: 4349128307848869963}
-  m_Layer: 5
-  m_Name: Status Bar
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 0
---- !u!4 &3520789870916265275
-Transform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 5319452294414409949}
-  serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 0.1, z: 0}
-  m_LocalScale: {x: 0.15, y: 0.15, z: 0.15}
-  m_ConstrainProportionsScale: 0
-  m_Children: []
-  m_Father: {fileID: 2781404978312192105}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!114 &730943902229868490
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 5319452294414409949}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 19102, guid: 0000000000000000e000000000000000, type: 0}
-  m_Name: 
-  m_EditorClassIdentifier: UnityEngine.dll::UnityEngine.UIElements.UIDocument
-  m_PanelSettings: {fileID: 11400000, guid: 7c43a3bc9f5b447489293a17655c3b2c, type: 2}
-  m_ParentUI: {fileID: 0}
-  sourceAsset: {fileID: 9197481963319205126, guid: 096974dbe19244c33a1df89ee5750d35, type: 3}
-  m_SortingOrder: 0
-  m_Position: 0
-  m_WorldSpaceSizeMode: 1
-  m_WorldSpaceWidth: 400
-  m_WorldSpaceHeight: 44
-  m_PivotReferenceSize: 1
-  m_Pivot: 0
-  m_WorldSpaceCollider: {fileID: 0}
---- !u!65 &7599167510537204414
-BoxCollider:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 5319452294414409949}
-  m_Material: {fileID: 0}
-  m_IncludeLayers:
-    serializedVersion: 2
-    m_Bits: 0
-  m_ExcludeLayers:
-    serializedVersion: 2
-    m_Bits: 0
-  m_LayerOverridePriority: 0
-  m_IsTrigger: 1
-  m_ProvidesContacts: 0
-  m_Enabled: 1
-  serializedVersion: 3
-  m_Size: {x: 4, y: 0.44, z: 0.02}
-  m_Center: {x: 0, y: 0, z: 0}
---- !u!114 &1938485044246271241
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 5319452294414409949}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 8a35f6cfbfba9b548aaa00d52cfe8a50, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Unity.XR.Interaction.Toolkit::UnityEngine.XR.Interaction.Toolkit.Interactables.XRSimpleInteractable
-  m_InteractionManager: {fileID: 0}
-  m_Colliders:
-  - {fileID: 7599167510537204414}
-  m_InteractionLayers:
-    m_Bits: 1
-  m_DistanceCalculationMode: 1
-  m_SelectMode: 0
-  m_FocusMode: 1
-  m_CustomReticle: {fileID: 0}
-  m_AllowGazeInteraction: 0
-  m_AllowGazeSelect: 0
-  m_OverrideGazeTimeToSelect: 0
-  m_GazeTimeToSelect: 0.5
-  m_OverrideTimeToAutoDeselectGaze: 0
-  m_TimeToAutoDeselectGaze: 3
-  m_AllowGazeAssistance: 0
-  m_FirstHoverEntered:
-    m_PersistentCalls:
-      m_Calls: []
-  m_LastHoverExited:
-    m_PersistentCalls:
-      m_Calls: []
-  m_HoverEntered:
-    m_PersistentCalls:
-      m_Calls: []
-  m_HoverExited:
-    m_PersistentCalls:
-      m_Calls: []
-  m_FirstSelectEntered:
-    m_PersistentCalls:
-      m_Calls: []
-  m_LastSelectExited:
-    m_PersistentCalls:
-      m_Calls: []
-  m_SelectEntered:
-    m_PersistentCalls:
-      m_Calls: []
-  m_SelectExited:
-    m_PersistentCalls:
-      m_Calls: []
-  m_FirstFocusEntered:
-    m_PersistentCalls:
-      m_Calls: []
-  m_LastFocusExited:
-    m_PersistentCalls:
-      m_Calls: []
-  m_FocusEntered:
-    m_PersistentCalls:
-      m_Calls: []
-  m_FocusExited:
-    m_PersistentCalls:
-      m_Calls: []
-  m_Activated:
-    m_PersistentCalls:
-      m_Calls: []
-  m_Deactivated:
-    m_PersistentCalls:
-      m_Calls: []
-  m_StartingHoverFilters: []
-  m_StartingSelectFilters: []
-  m_StartingInteractionStrengthFilters: []
-  m_AutoFindParentInteractableInHierarchy: 0
-  m_ParentInteractableObject: {fileID: 0}
---- !u!114 &6075915084635546405
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 5319452294414409949}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 115f1a2a50d85cd4b9d6dad4c95622be, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Unity.XR.Interaction.Toolkit::UnityEngine.XR.Interaction.Toolkit.Filtering.XRPokeFilter
-  m_Interactable: {fileID: 1938485044246271241}
-  m_PokeCollider: {fileID: 7599167510537204414}
-  m_PokeConfiguration:
-    m_UseConstant: 1
-    m_ConstantValue:
-      m_PokeDirection: 3
-      m_InteractionDepthOffset: 0
-      m_EnablePokeAngleThreshold: 1
-      m_PokeAngleThreshold: 45
-    m_Variable: {fileID: 0}
---- !u!114 &6658489587478642456
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 5319452294414409949}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: c5b3ba0828af24edbafdf1d7a12030e0, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Anaglyph.Lasertag::Anaglyph.Lasertag.UIToolkitPanelXRSetup
---- !u!114 &3540924035723772972
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 5319452294414409949}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 2a283695fe5f046b8a2efd3c19e8e9f4, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Anaglyph.XR.UILayers::Anaglyph.XR.UILayers.UnderlaidUIDocument
-  mirroredUnityLayerName: Composited UI
-  holeShader: {fileID: 4800000, guid: cc6c2b055b7994b2b9c453deafc926a3, type: 3}
-  drawOverScene: 1
-  overSceneSortingOrder: 31000
-  drawPriority: 0
-  mirrorCameraRendererIndex: 1
-  mirrorHalfDepthInMeters: 0.025
-  panelPixelsPerUnit: 100
-  textureScale: 1.5
---- !u!114 &4349128307848869963
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 5319452294414409949}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 2658422b1e9e64eff8d434187db20d69, type: 3}
-  m_Name:
-  m_EditorClassIdentifier: Anaglyph.Lasertag::Anaglyph.LaserTag.Interface.MenuStatusBar
 --- !u!1 &7831272810532019032
 GameObject:
   m_ObjectHideFlags: 0
@@ -744,6 +294,7 @@ GameObject:
   - component: {fileID: 965962127143523359}
   - component: {fileID: 5203524519921335397}
   - component: {fileID: 1075698427333703147}
+  - component: {fileID: 6655027314436283210}
   - component: {fileID: 5471789696194625456}
   - component: {fileID: 5345525076357511453}
   - component: {fileID: 7144676446882431319}
@@ -765,7 +316,7 @@ Transform:
   m_GameObject: {fileID: 7831272810532019032}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: -0.036, z: 0}
+  m_LocalPosition: {x: 0, y: -0.06, z: 0}
   m_LocalScale: {x: 0.15, y: 0.15, z: 0.15}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -789,8 +340,8 @@ MonoBehaviour:
   m_SortingOrder: 1
   m_Position: 0
   m_WorldSpaceSizeMode: 1
-  m_WorldSpaceWidth: 400
-  m_WorldSpaceHeight: 448
+  m_WorldSpaceWidth: 1440
+  m_WorldSpaceHeight: 800
   m_PivotReferenceSize: 1
   m_Pivot: 0
   m_WorldSpaceCollider: {fileID: 0}
@@ -813,7 +364,7 @@ BoxCollider:
   m_ProvidesContacts: 0
   m_Enabled: 1
   serializedVersion: 3
-  m_Size: {x: 4, y: 4.48, z: 0.02}
+  m_Size: {x: 7.2, y: 4.8, z: 0.02}
   m_Center: {x: 0, y: 0, z: 0}
 --- !u!114 &965962127143523359
 MonoBehaviour:
@@ -924,6 +475,19 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: c5b3ba0828af24edbafdf1d7a12030e0, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Anaglyph.Lasertag::Anaglyph.Lasertag.UIToolkitPanelXRSetup
+  contentSize: {x: 720, y: 480}
+--- !u!114 &6655027314436283210
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7831272810532019032}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 6cf93d6b28f34d09a8db1bc504a2f320, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Anaglyph.Lasertag::Anaglyph.LaserTag.Interface.GateMenu
 --- !u!114 &5471789696194625456
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -965,7 +529,6 @@ MonoBehaviour:
   mirroredUnityLayerName: Composited UI
   holeShader: {fileID: 4800000, guid: cc6c2b055b7994b2b9c453deafc926a3, type: 3}
   drawOverScene: 1
-  overSceneSortingOrder: 31000
   drawPriority: 0
   mirrorCameraRendererIndex: 1
   mirrorHalfDepthInMeters: 0.005
@@ -1188,6 +751,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: c5b3ba0828af24edbafdf1d7a12030e0, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Anaglyph.Lasertag::Anaglyph.Lasertag.UIToolkitPanelXRSetup
+  contentSize: {x: 0, y: 0}
 --- !u!114 &7124336908227977364
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -1203,7 +767,6 @@ MonoBehaviour:
   mirroredUnityLayerName: Composited UI
   holeShader: {fileID: 4800000, guid: cc6c2b055b7994b2b9c453deafc926a3, type: 3}
   drawOverScene: 1
-  overSceneSortingOrder: 31000
   drawPriority: 0
   mirrorCameraRendererIndex: 1
   mirrorHalfDepthInMeters: 0.005

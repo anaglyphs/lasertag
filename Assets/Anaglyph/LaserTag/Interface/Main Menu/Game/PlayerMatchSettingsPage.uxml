@@ -1,0 +1,118 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements" editor-extension-mode="False">
+    <ui:Template name="SessionActions" src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/Game/SessionActions.uxml?fileID=9197481963319205126&amp;guid=f34f8557412541d4b444cc5fccd0c098&amp;type=3#SessionActions"/>
+    <Style src="project://database/Assets/Anaglyph/LaserTag/Interface/LaserTagStyle.uss?fileID=7433441132597879392&amp;guid=9bde092a3b54b4999a5046033ab19531&amp;type=3#LaserTagStyle"/>
+    <Style src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/MainMenu.uss?fileID=7433441132597879392&amp;guid=c1815c0a509a844d382b6283cc18494d&amp;type=3#MainMenu"/>
+    <Style src="project://database/Assets/Anaglyph/LaserTag/Interface/Shared/Game/MatchSettings.uss?fileID=7433441132597879392&amp;guid=bdcc32c7757b44f0684456f3eb3e0345&amp;type=3#MatchSettings"/>
+    <Style src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/Game/GameMenu.uss?fileID=7433441132597879392&amp;guid=b7b08bde7cc940d0b45f8e7be031d8db&amp;type=3#GameMenu"/>
+    <ui:VisualElement class="main-menu player-ui" picking-mode="Ignore">
+        <ui:VisualElement name="match-header" class="match-header" picking-mode="Ignore">
+            <ui:Label name="connect-address" picking-mode="Ignore" class="connect-address"/>
+            <ui:Label class="menu-word" picking-mode="Ignore">
+                <Bindings>
+                    <UnityEngine.Localization.LocalizedString property="text" table="GameMenu" entry="GameMatchSettingsPage.navheader-2.title"/>
+                </Bindings>
+            </ui:Label>
+        </ui:VisualElement>
+        <ui:VisualElement name="match-settings" class="main-menu player-ui panel-content player-match" style="padding-top: 0; padding-left: 6px; padding-right: 6px;">
+            <ui:ScrollView name="match-grid" horizontal-scroller-visibility="Hidden" class="menu-scroll">
+                <ui:VisualElement class="match-column">
+                    <Anaglyph.Menu.DetentField name="points-field" class="match-pair">
+                        <Bindings>
+                            <UnityEngine.Localization.LocalizedString property="label" table="GameMenu" entry="player.points"/>
+                        </Bindings>
+                        <Anaglyph.Menu.DetentMark class="match-icon match-icon--kills">
+                            <Bindings>
+                                <UnityEngine.Localization.LocalizedString property="Text" table="GameMenu" entry="GameMatchSettingsPage.points-field.kills"/>
+                            </Bindings>
+                        </Anaglyph.Menu.DetentMark>
+                        <Anaglyph.Menu.DetentMark class="match-icon match-icon--flag">
+                            <Bindings>
+                                <UnityEngine.Localization.LocalizedString property="Text" table="GameMenu" entry="player.flags"/>
+                            </Bindings>
+                        </Anaglyph.Menu.DetentMark>
+                    </Anaglyph.Menu.DetentField>
+                    <Anaglyph.Menu.DetentField name="end-field" class="match-pair">
+                        <Bindings>
+                            <UnityEngine.Localization.LocalizedString property="label" table="GameMenu" entry="player.end"/>
+                        </Bindings>
+                        <Anaglyph.Menu.DetentMark class="match-icon match-icon--hourglass">
+                            <Bindings>
+                                <UnityEngine.Localization.LocalizedString property="Text" table="GameMenu" entry="GameMatchSettingsPage.end-field.timed"/>
+                            </Bindings>
+                        </Anaglyph.Menu.DetentMark>
+                        <Anaglyph.Menu.DetentMark class="match-icon match-icon--podium">
+                            <Bindings>
+                                <UnityEngine.Localization.LocalizedString property="Text" table="GameMenu" entry="GameMatchSettingsPage.end-field.score"/>
+                            </Bindings>
+                        </Anaglyph.Menu.DetentMark>
+                    </Anaglyph.Menu.DetentField>
+                    <Anaglyph.Menu.DetentField name="round-time-field" cumulative="true">
+                        <Bindings>
+                            <UnityEngine.Localization.LocalizedString property="label" table="GameMenu" entry="player.time"/>
+                        </Bindings>
+                    </Anaglyph.Menu.DetentField>
+                    <Anaglyph.Menu.DetentField name="score-target-field" cumulative="true">
+                        <Bindings>
+                            <UnityEngine.Localization.LocalizedString property="label" table="GameMenu" entry="player.score"/>
+                        </Bindings>
+                    </Anaglyph.Menu.DetentField>
+                    <Anaglyph.Menu.DetentField name="rounds-field" cumulative="true">
+                        <Bindings>
+                            <UnityEngine.Localization.LocalizedString property="label" table="GameMenu" entry="player.rounds"/>
+                        </Bindings>
+                    </Anaglyph.Menu.DetentField>
+                </ui:VisualElement>
+                <ui:VisualElement class="match-column match-column--players">
+                    <Anaglyph.Menu.DetentField name="respawn-field" class="match-pair">
+                        <Bindings>
+                            <UnityEngine.Localization.LocalizedString property="label" table="GameMenu" entry="player.respawn"/>
+                        </Bindings>
+                        <Anaglyph.Menu.DetentMark class="match-icon match-icon--next-round">
+                            <Bindings>
+                                <UnityEngine.Localization.LocalizedString property="Text" table="GameMenu" entry="player.next"/>
+                            </Bindings>
+                        </Anaglyph.Menu.DetentMark>
+                        <Anaglyph.Menu.DetentMark class="match-icon match-icon--base">
+                            <Bindings>
+                                <UnityEngine.Localization.LocalizedString property="Text" table="GameMenu" entry="player.base"/>
+                            </Bindings>
+                        </Anaglyph.Menu.DetentMark>
+                    </Anaglyph.Menu.DetentField>
+                    <Anaglyph.Menu.DetentField name="damage-field" cumulative="true">
+                        <Bindings>
+                            <UnityEngine.Localization.LocalizedString property="label" table="GameMenu" entry="player.damage"/>
+                        </Bindings>
+                        <Anaglyph.Menu.DetentMark text="½×" class="match-icon match-icon--ramp-1"/>
+                        <Anaglyph.Menu.DetentMark text="1×" class="match-icon match-icon--ramp-2"/>
+                        <Anaglyph.Menu.DetentMark text="2×" class="match-icon match-icon--ramp-3"/>
+                    </Anaglyph.Menu.DetentField>
+                    <Anaglyph.Menu.DetentField name="bots-field" cumulative="true">
+                        <Bindings>
+                            <UnityEngine.Localization.LocalizedString property="label" table="GameMenu" entry="player.bots"/>
+                        </Bindings>
+                    </Anaglyph.Menu.DetentField>
+                    <ui:Label name="bots-note" class="body-copy" picking-mode="Ignore">
+                        <Bindings>
+                            <UnityEngine.Localization.LocalizedString property="text" table="GameMenu" entry="player.bots-note"/>
+                        </Bindings>
+                    </ui:Label>
+                </ui:VisualElement>
+            </ui:ScrollView>
+            <ui:VisualElement name="match-actions" class="match-actions">
+                <ui:VisualElement class="action-list">
+                    <ui:Button name="start-button" class="match-action start-action">
+                        <Bindings>
+                            <UnityEngine.Localization.LocalizedString property="text" table="GameMenu" entry="player.start"/>
+                        </Bindings>
+                    </ui:Button>
+                    <ui:Button name="setup-map-button" class="match-action no-press-flash">
+                        <Bindings>
+                            <UnityEngine.Localization.LocalizedString property="text" table="GameMenu" entry="match-objects.title"/>
+                        </Bindings>
+                    </ui:Button>
+                </ui:VisualElement>
+                <ui:Instance template="SessionActions" name="session-actions" picking-mode="Ignore"/>
+            </ui:VisualElement>
+        </ui:VisualElement>
+    </ui:VisualElement>
+</ui:UXML>

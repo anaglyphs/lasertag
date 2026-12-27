@@ -88,9 +88,9 @@
                     </Bindings>
                 </Anaglyph.Menu.DetentMark>
             </Anaglyph.Menu.DetentField>
-            <Anaglyph.Menu.DetentField name="extra-bots-field">
+            <Anaglyph.Menu.DetentField name="bots-field">
                 <Bindings>
-                    <UnityEngine.Localization.LocalizedString property="label" table="GameMenu" entry="GameMatchSettingsPage.extra-bots-field.label"/>
+                    <UnityEngine.Localization.LocalizedString property="label" table="GameMenu" entry="GameMatchSettingsPage.bots-field.label"/>
                 </Bindings>
             </Anaglyph.Menu.DetentField>
         </Anaglyph.Menu.PagedView>

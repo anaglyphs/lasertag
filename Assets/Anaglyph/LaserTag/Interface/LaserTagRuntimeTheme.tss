@@ -1,12 +1,9 @@
 @import url("unity-theme://default");
 VisualElement {}
 
-/* Font families. Faces are .ttf files, never font-style: bold/italic, which the advanced
-   text generator fakes by dilating the regular face. A family class swaps the variables
-   for its subtree; the .bold/.italic classes in LaserTagStyle.uss pick a face from whichever
-   family is in scope (they live there because theme rules lose to its * rule). */
-
+/* Operator and shared controls select individual DINish faces by weight. */
 :root {
+    --font-nav-title: url("project://database/Assets/Resources/Fonts/DINishCondensed-Light.ttf");
     --font-light: url("project://database/Assets/Resources/Fonts/DINish-Light.ttf");
     --font-regular: url("project://database/Assets/Resources/Fonts/DINish-Regular.ttf");
     --font-bold: url("project://database/Assets/Resources/Fonts/DINish-Bold.ttf");
@@ -28,6 +25,20 @@ VisualElement {}
     --font-bold: url("project://database/Assets/Resources/Fonts/DINishCondensed-Bold.ttf");
     --font-italic: url("project://database/Assets/Resources/Fonts/DINishCondensed-Italic.ttf");
     --font-bold-italic: url("project://database/Assets/Resources/Fonts/DINishCondensed-BoldItalic.ttf");
+}
+
+/* SquareType B has one face. The shared score display requests the expanded family. */
+.player-ui,
+.player-ui .din-expanded,
+.camera-mode,
+#handheld-delete-object,
+#handheld-weapon-picker {
+    --font-regular: url("project://database/Assets/Resources/Fonts/SquareTypeB%20SDF.asset");
+    --font-nav-title: var(--font-regular);
+    --font-light: var(--font-regular);
+    --font-bold: var(--font-regular);
+    --font-italic: var(--font-regular);
+    --font-bold-italic: var(--font-regular);
 }
 
 /* Sound names for UISounds, from its UISoundSet. "none" is silent. */

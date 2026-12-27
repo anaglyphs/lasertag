@@ -1,63 +1,202 @@
-.version {
-    font-size: var(--font-size-small, 14px);
+.settings-page {
+    width: 100%;
+    max-width: 640px;
+    align-self: center;
+}
+
+.settings-split {
+    flex-direction: row;
+}
+
+.settings-split,
+.console-body {
+    flex-grow: 1;
+    flex-basis: 0;
+    min-height: 0;
+}
+
+.settings-sidebar {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 188px;
+    border-right-width: 1px;
+    border-right-color: var(--rule);
+}
+
+#settings-nav {
+    --nav-transition-duration-ms: 90;
+    flex-basis: 0;
+    min-width: 0;
+    min-height: 0;
+}
+
+/* Keep the sliding view the same width when leaving a section. */
+#settings-nav > .settings-section {
+    padding-left: 216px;
+}
+
+.settings-sidebar--hidden {
+    display: none;
+}
+
+.settings-list {
+    display: none;
+}
+
+.settings-categories.main-menu {
+    flex-basis: auto;
+}
+
+.settings-sidebar .settings-categories > .nav-button {
+    flex-grow: 1;
+}
+
+.settings-categories > .nav-button {
+    min-height: 58px;
+    margin: 0;
+    padding: 0 28px 0 0;
+    font-size: 24px;
     white-space: normal;
+    -unity-text-align: middle-right;
+    background-position-x: right 8px;
+}
+
+.touch-screen .settings-split,
+.touch-screen .console-body {
+    margin: 0 12px 12px;
+}
+
+.touch-screen .settings-sidebar,
+.touch-screen .settings-dominance,
+.touch-screen .settings-categories > .xr-only {
+    display: none;
+}
+
+.touch-screen #settings-nav {
+    --nav-transition-duration-ms: 120;
+}
+
+.touch-screen #settings-nav > .settings-section {
+    padding-left: 0;
+}
+
+.touch-screen .settings-list {
+    display: flex;
+    width: 100%;
+    max-width: 380px;
+    align-self: center;
+}
+
+.touch-screen .settings-categories > .nav-button {
+    -unity-text-align: middle-left;
+    font-size: 21px;
+}
+
+.compact-screen .settings-categories > .nav-button {
+    min-height: 44px;
+    font-size: 18px;
+}
+
+.compact-screen .settings-list .version,
+.main-menu.settings-page > .nav-header {
+    display: none;
+}
+
+.graphics-options > Toggle,
+.debugging-tools > Toggle {
+    margin: 0;
+    min-height: 48px;
+    justify-content: center;
+}
+
+.graphics-options > Toggle {
+    min-height: 112px;
+    font-size: 21px;
+}
+
+.settings-page .unity-toggle > .unity-toggle__input > .unity-toggle__checkmark {
+    border-radius: 0;
+}
+
+.debugging-options .unity-scroll-view__content-container {
+    flex-grow: 1;
+    justify-content: center;
+}
+
+.settings-page .menu-scroll .settings-links > .nav-button {
+    border-bottom-width: 0;
+    min-height: 46px;
+}
+
+.touch-screen .graphics-options > Toggle,
+.touch-screen .debugging-tools > Toggle {
+    min-height: 58px;
+}
+
+.compact-screen .graphics-options > Toggle,
+.compact-screen .debugging-tools > Toggle {
+    min-height: 44px;
 }
 
 .dominance-row {
     flex-direction: row;
     align-items: center;
+    min-height: 112px;
+    margin-right: -8px;
+}
+
+.dominance-caption {
+    flex-grow: 1;
+}
+
+.dominance-caption > .unity-label {
+    margin: 0;
+    padding: 0;
 }
 
 .dominance-label {
-    flex-grow: 1;
-    -unity-text-align: middle-center;
+    font-size: 20px;
+    color: var(--lilac);
 }
 
-.dominance-button {
-    width: 48px;
-    height: 48px;
+.dominance-value {
+    font-size: 34px;
+    color: var(--ivory);
+}
+
+.dominance-row > .dominance-button {
+    width: 68px;
+    height: 88px;
+    margin: 0;
+    padding: 0;
     flex-shrink: 0;
     background-position: center;
-    background-size: 36px auto;
     background-repeat: no-repeat;
-    -unity-background-image-tint-color: var(--secondary, rgb(150, 150, 150));
 }
 
 .dominance-button--eye {
     background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/eye.svg");
+    background-size: 52px 52px;
 }
 
 .dominance-button--hand {
     background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/hand.svg");
+    background-size: 45px 45px;
 }
 
-.dominance-button--mirrored {
-    scale: -1 1;
+.main-menu .dominance-button.option--selected:hover:enabled {
+    -unity-background-image-tint-color: var(--signal);
 }
 
 .demo-instructions {
     white-space: normal;
 }
 
-.demo-weapons {
-    flex-direction: row;
-    flex-wrap: wrap;
-    margin-bottom: var(--spacing-medium, 8px);
-}
-
 .demo-weapons > Button {
     flex-basis: 40%;
     flex-grow: 1;
-}
-
-.console-scroll {
-    flex-grow: 1;
-    flex-shrink: 1;
-    flex-basis: 0;
-    min-height: 0;
-    overflow: hidden;
-    border-width: 1px;
-    background-color: rgb(0, 0, 0);
 }
 
 .console-entry {
@@ -74,17 +213,19 @@
     color: rgb(255, 130, 130);
 }
 
-.console-controls {
-    flex-direction: row;
-    align-items: center;
+.main-menu .console-scroll {
+	border-top-color: var(--rule);
 }
 
-.console-controls > Toggle {
-    flex-grow: 1;
+.main-menu .version {
+	color: var(--lilac);
+	font-size: var(--font-size-small, 14px);
 }
 
-.console-clear-button {
-    width: 130px;
-    margin-left: var(--spacing-medium, 8px);
-    -unity-text-align: middle-center;
+.main-menu .console-clear-button {
+	margin-left: var(--spacing-medium, 8px);
+}
+
+.main-menu .demo-weapons {
+	margin-bottom: var(--spacing-medium, 8px);
 }

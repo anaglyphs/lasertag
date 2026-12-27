@@ -16,11 +16,10 @@ namespace Anaglyph.LaserTag.Tests
 		private GameObject root;
 		private MainMenuController controller;
 		private GateMenu gate;
-		private UIToolkitPanelXRSetup gatePanel;
+		private VisualElement gateView;
 		private UIToolkitPanelXRSetup panel;
 		private VisualElement menu;
 		private UIToolkitPanelXRSetup secretsPanel;
-		private VisualElement tabs;
 		private NavView session;
 		private HeadsetConfiguration previousConfiguration;
 		private Action accessChanged;
@@ -30,29 +29,29 @@ namespace Anaglyph.LaserTag.Tests
 		{
 			root = PrefabUtility.LoadPrefabContents("Assets/Anaglyph/LaserTag/Interface/Main Menu/Menu.prefab");
 			controller = root.GetComponent<MainMenuController>();
-			gate = root.GetComponentInChildren<GateMenu>(true);
-			gatePanel = gate.GetComponent<UIToolkitPanelXRSetup>();
 			panel = controller.GamePanel;
+			gate = panel.GetComponent<GateMenu>();
+			Assert.That(gate, Is.Not.Null);
+			Assert.That(root.transform.Find("Gate Panel"), Is.Null);
 			menu = panel.GetComponent<UIDocument>().rootVisualElement;
+			gateView = menu.Q("gate-view");
 			session = menu.Q<NavView>("session-nav");
 			secretsPanel = (UIToolkitPanelXRSetup)Get(controller, "secretsPanel");
-			tabs = menu.Q("menu-tabs");
 			previousConfiguration = HeadsetConfiguration.Instance;
 			HeadsetConfiguration configuration = root.GetComponent<HeadsetConfiguration>();
 			Set(configuration, "requireMenuPassword", true);
 			Set(configuration, "menuPasswordHash", "test-password-hash");
 			typeof(HeadsetConfiguration).GetProperty("Instance")?.SetValue(null, configuration);
 			Set(controller, "gateMenu", gate);
-			Set(controller, "gatePanel", gatePanel);
 			Set(controller, "gamePanelScale", panel.transform.localScale);
-			Call(controller, "BindTabs");
+			Call(controller, "BindNavigation");
 			Call(controller, "SyncSessionPage", NetcodeState.Connected);
-			Call(controller, "RefreshTabs");
 			Set(controller, "sessionDiscoveryController", root.GetComponent<SessionDiscoveryController>());
 			Set(controller, "initializedVisibility", true);
 			Set(controller, "lastAccess", GateMenu.AccessState.Granted);
 			Set(controller, "transitionProgress", 0.5f);
-			Set(gate, "gatePanel", gatePanel);
+			Set(gate, "menuPanel", panel);
+			Call(gate, "InitializeUI");
 			Set(gate, "requiredPermissionsGranted", true);
 			Set(gate, "passwordUnlocked", true);
 			Call(gate, "RefreshAccess", false);
@@ -63,8 +62,12 @@ namespace Anaglyph.LaserTag.Tests
 		[TearDown]
 		public void TearDown()
 		{
-			if (gate != null) gate.AccessChanged -= accessChanged;
-			if (controller != null) Call(controller, "UnbindTabs");
+			if (gate != null)
+			{
+				gate.AccessChanged -= accessChanged;
+				Call(gate, "DisposeUI");
+			}
+			if (controller != null) Call(controller, "UnbindNavigation");
 			typeof(HeadsetConfiguration).GetProperty("Instance")?.SetValue(null, previousConfiguration);
 			if (root != null) PrefabUtility.UnloadPrefabContents(root);
 		}
@@ -77,9 +80,8 @@ namespace Anaglyph.LaserTag.Tests
 			Assert.That(controller.IsVisible, Is.False);
 			Assert.That(controller.IsClosing, Is.True);
 			Assert.That(gate.Access, Is.EqualTo(GateMenu.AccessState.Password));
-			AssertPanel(gatePanel, false, false);
 			AssertPanel(panel, false, true);
-			Assert.That(tabs.ClassListContains("game-menu-hidden"), Is.False);
+			Assert.That(gateView.style.display.value, Is.EqualTo(DisplayStyle.None));
 			Set(controller, "transitionLength", 0f);
 			Call(controller, "Update");
 			Assert.That(controller.IsClosing, Is.False);
@@ -92,7 +94,7 @@ namespace Anaglyph.LaserTag.Tests
 			Set(controller, "transitionProgress", 0f);
 			gate.ResetPasswordAccess();
 			Assert.That(controller.IsVisible, Is.False);
-			AssertPanel(gatePanel, false, false);
+			AssertPanel(panel, false, false);
 			Set(gate, "passwordUnlocked", true);
 			Call(gate, "RefreshAccess", false);
 			Assert.That(controller.IsVisible, Is.False);
@@ -108,35 +110,40 @@ namespace Anaglyph.LaserTag.Tests
 			Call(controller, "SetVisibility", true, false);
 			Assert.That(Get(controller, "transitionProgress"), Is.EqualTo(0.5f));
 			Assert.That(controller.IsClosing, Is.False);
-			AssertPanel(gatePanel, true, true);
-			AssertPanel(panel, false, false);
+			AssertGate("password-page");
 			Call(controller, "ApplyMenuSides", panel.transform.position + panel.transform.forward);
 			AssertPanel(secretsPanel, false, false);
-			Assert.That(tabs.ClassListContains("menu-tabs-rear"), Is.True);
 			Assert.That(panel.transform.localPosition, Is.EqualTo(position));
 		}
 
 		[Test]
-		public void SessionNavigationReturnsToConnectWithTabsInTheMainDocument()
+		public void SettingsReturnToTheirOriginAndDisconnectReturnsToHome()
 		{
 			Set(controller, "transitionProgress", 1f);
 			Call(controller, "OnNetworkStateChanged", NetcodeState.Disconnected);
 			Call(controller, "SetVisibility", true, false);
 			AssertPanel(panel, true, true);
-			Assert.That(tabs.ClassListContains("game-menu-hidden"), Is.False);
-			Assert.That(tabs.childCount, Is.EqualTo(2));
+			Assert.That(menu.Q("menu-tabs"), Is.Null);
+			Assert.That(menu.Q("menu-dimmer"), Is.Null);
+			Assert.That(menu.Q("menu-status"), Is.Null);
+			Assert.That(session.CurrentPage.Q<NavButton>("open-settings-button").TargetPageName, Is.EqualTo("settings-page"));
+
+			controller.SelectSettings(true);
+			AssertPage("settings-page");
+			session.GoBack();
 			Assert.That(secretsPanel.transform.localPosition.z - panel.transform.localPosition.z, Is.EqualTo(0.01f).Within(0.0001f));
-			Assert.That(panel.transform.localPosition.y + panel.EdgeHeightAbovePivot(1),
+			float controlsTop = panel.PanelCenterInLocalUnits.y + panel.ContentSizeInLocalUnits.y * 0.5f;
+			Assert.That(panel.transform.localPosition.y + controlsTop * panel.transform.localScale.y,
 				Is.EqualTo(secretsPanel.transform.localPosition.y + secretsPanel.EdgeHeightAbovePivot(1)).Within(0.0001f));
 			Assert.That(Vector3.Dot(secretsPanel.transform.forward, panel.transform.forward), Is.EqualTo(-1f).Within(0.0001f));
-			AssertView("connection-view");
+			AssertPage("home-page");
 			AssertMenuSides();
 			Vector3 position = panel.transform.localPosition;
 			Assert.That(position.x, Is.Zero);
 
 			Call(controller, "OnNetworkStateChanged", NetcodeState.Connected);
 			Assert.That(controller.IsVisible, Is.False, "An automatic join closes the menu.");
-			AssertView("match-view");
+			AssertPage("match-session-page");
 			Set(gate, "passwordUnlocked", true);
 			Call(gate, "RefreshAccess", false);
 			Call(controller, "SetVisibility", true, false);
@@ -145,49 +152,56 @@ namespace Anaglyph.LaserTag.Tests
 
 			AssertMenuSides();
 			controller.SelectSettings(true);
-			AssertView("settings-view");
+			AssertPage("settings-page");
 			AssertMenuSides();
-			Assert.That(session.CurrentPage.name, Is.EqualTo("match-session-page"));
+			Assert.That(session.History.Count, Is.EqualTo(2));
 			controller.SelectSettings(false);
-			AssertView("match-view");
+			AssertPage("match-session-page");
+			controller.SelectSettings(true);
 			Call(controller, "OnNetworkStateChanged", NetcodeState.Disconnected);
 			AssertPanel(panel, true, true);
-			AssertView("connection-view");
+			AssertPage("home-page");
 
 			session.GoToPage("manual-connect-page");
 			Call(controller, "OnNetworkStateChanged", NetcodeState.Connecting);
 			Call(controller, "OnNetworkStateChanged", NetcodeState.Connected);
 			Assert.That(controller.IsVisible, Is.True);
-			AssertView("match-view");
-			Assert.That(session.History.Count, Is.EqualTo(2));
+			AssertPage("match-session-page");
+			Assert.That(session.History.Count, Is.EqualTo(1));
 			session.GoBack();
-			Assert.That(session.CurrentPage.name, Is.EqualTo("home-page"));
+			AssertPage("match-session-page");
+			Call(controller, "OnNetworkStateChanged", NetcodeState.Disconnected);
+			AssertPage("home-page");
+		}
+
+		private void AssertGate(string page)
+		{
+			AssertPanel(panel, true, true);
+			Assert.That(controller.SessionVisible, Is.False);
+			Assert.That(gateView.style.display.value, Is.EqualTo(DisplayStyle.Flex));
+			Assert.That(gateView.Q<NavView>().CurrentPage.name, Is.EqualTo(page));
+			Assert.That(menu.Q("connection-view").style.display.value, Is.EqualTo(DisplayStyle.None));
+			Assert.That(NavView.TryGoBackIn(gateView), Is.False);
 		}
 
 		private void AssertMenuSides()
 		{
 			Transform front = panel.transform;
 			Call(controller, "ApplyMenuSides", front.position + front.forward);
-			Assert.That(tabs.ClassListContains("menu-tabs-rear"), Is.True);
 			AssertPanel(secretsPanel, true, true);
 			Call(controller, "ApplyMenuSides", front.position - front.forward);
-			Assert.That(tabs.ClassListContains("menu-tabs-rear"), Is.False);
 			AssertPanel(secretsPanel, false, false);
 		}
 
-		private void AssertView(string selected)
+		private void AssertPage(string page)
 		{
-			bool settings = selected == "settings-view";
-			Assert.That(menu.Q("connection-view").ClassListContains("game-menu-hidden"), Is.EqualTo(settings));
-			Assert.That(menu.Q("settings-view").ClassListContains("game-menu-hidden"), Is.EqualTo(!settings));
-			Assert.That(tabs.Q("session-tab").ClassListContains("game-menu-tab-selected"), Is.EqualTo(!settings));
-			Assert.That(tabs.Q("settings-tab").ClassListContains("game-menu-tab-selected"), Is.EqualTo(settings));
-			if (!settings) Assert.That(session.CurrentPage.name,
-				Is.EqualTo(selected == "match-view" ? "match-session-page" : "home-page"));
+			Assert.That(session.CurrentPage.name, Is.EqualTo(page));
+			Assert.That(controller.SettingsSelected, Is.EqualTo(page == "settings-page"));
+			Assert.That(controller.MatchSelected, Is.EqualTo(page == "match-session-page"));
 		}
 
 		[Test]
-		public void HandPaletteHidesTabsUntilItReturns()
+		public void OpeningSettingsReturnsTheHandPanelToTheCenter()
 		{
 			Set(controller, "transitionProgress", 1f);
 			Call(controller, "SetVisibility", true, false);
@@ -197,13 +211,10 @@ namespace Anaglyph.LaserTag.Tests
 			controller.SetGamePanelOnHand(true);
 			Assert.That(changes, Is.EqualTo(1));
 			AssertPanel(panel, true, true);
-			Assert.That(tabs.ClassListContains("game-menu-hidden"), Is.True);
 			controller.SelectSettings(true);
-			AssertView("match-view");
-
-			controller.SetGamePanelOnHand(false);
+			Assert.That(controller.GamePanelOnHand, Is.False);
 			Assert.That(changes, Is.EqualTo(2));
-			Assert.That(tabs.ClassListContains("game-menu-hidden"), Is.False);
+			AssertPage("settings-page");
 			AssertPanel(panel, true, true);
 		}
 
@@ -227,10 +238,9 @@ namespace Anaglyph.LaserTag.Tests
 		public void PhoneLeavesTheGamePanelWhenTheSessionEnds()
 		{
 			controller.ShowOnScreen();
-			AssertView("match-view");
-			Assert.That(tabs.ClassListContains("game-menu-hidden"), Is.True);
+			AssertPage("match-session-page");
 			Call(controller, "OnNetworkStateChanged", NetcodeState.Disconnected);
-			AssertView("connection-view");
+			AssertPage("home-page");
 		}
 
 		[Test]
@@ -239,20 +249,21 @@ namespace Anaglyph.LaserTag.Tests
 			Set(gate, "requiredPermissionsGranted", false);
 			Call(gate, "RefreshAccess", false);
 			Assert.That(controller.IsVisible, Is.True);
-			AssertPanel(gatePanel, true, true);
+			AssertGate("permissions-page");
 			Call(controller, "SetVisibility", false, false);
 			Set(controller, "transitionProgress", 0f);
 			Call(controller, "ApplyPanelVisibility");
 			Call(gate, "RefreshAccess", false);
 			Assert.That(controller.IsVisible, Is.False);
-			AssertPanel(gatePanel, false, false);
+			AssertPanel(panel, false, false);
 		}
 
-		[TestCase(4.99f, true)]
-		[TestCase(5f, true)]
-		[TestCase(5.01f, false)]
-		public void WalkingAwayClosesOnlyBeyondFiveMeters(float distance, bool remainsVisible)
+		[TestCase(-0.01f, true)]
+		[TestCase(0f, true)]
+		[TestCase(0.01f, false)]
+		public void WalkingAwayClosesOnlyBeyondTheConfiguredDistance(float offset, bool remainsVisible)
 		{
+			float distance = (float)Get(controller, "autoCloseDistance") + offset;
 			Call(controller, "SetVisibility", true, false);
 			Call(controller, "CheckAutoCloseDistance", root.transform.position + new Vector3(distance, 2f, 0));
 			Assert.That(controller.IsVisible, Is.EqualTo(remainsVisible));

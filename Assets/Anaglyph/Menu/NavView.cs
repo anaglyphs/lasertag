@@ -30,6 +30,8 @@ namespace Anaglyph.Menu
 
 		public static readonly string ussClassName = "nav-view";
 		private static readonly CustomStyleProperty<float> transitionDurationProperty = new("--nav-transition-duration-ms");
+		private static readonly CustomStyleProperty<float> backDurationProperty = new("--nav-back-transition-duration-ms");
+		private static readonly CustomStyleProperty<string> modalTransitionProperty = new("--nav-modal-transition");
 
 		private readonly List<NavPage> pages = new();
 		private readonly List<NavPage> history = new(5);
@@ -45,6 +47,7 @@ namespace Anaglyph.Menu
 		private double transitionStart;
 		private float transitionDuration;
 		private Action restoreTransitionStyles;
+		private Action<float> pageTransition;
 		// a committed drag back: the back transition picks up from this fraction instead of the start
 		private float resumeBackAt;
 		private const string modalTransitionClass = "nav-page--modal-transition";
@@ -55,6 +58,9 @@ namespace Anaglyph.Menu
 
 		[UxmlAttribute("transition-duration-ms")]
 		public int TransitionDurationMs { get; set; } = 220;
+
+		/// <summary>Optional page animation driven from 0 to 1. Returning null keeps the slide.</summary>
+		public Func<NavPage, NavPage, Action<float>> CreatePageTransition { get; set; }
 
 		public NavView()
 		{
@@ -112,6 +118,16 @@ namespace Anaglyph.Menu
 		public void GoToPage(string pageName)
 		{
 			GoToPage(GetPage(pageName));
+		}
+
+		/// <summary>Switches to a peer section with its own back stack.</summary>
+		public void GoToRootPage(NavPage page)
+		{
+			EnsureBuilt();
+			ValidatePage(page);
+			history.Clear();
+			history.Add(page);
+			Resolve(TransitionKind.Forward);
 		}
 
 		// Replace intervening history without presenting the back destination on the way forward.
@@ -421,7 +437,9 @@ namespace Anaglyph.Menu
 			foreach (NavPage page in pages)
 			{
 				SetPageVisible(page, page == CurrentPage || page == outgoingPage);
-				if (page != outgoingPage) page.UpdateBackButtons(history.Count > 1);
+				if (page == outgoingPage) continue;
+				bool previewingChild = panel?.contextType == ContextType.Editor && page != CurrentPage;
+				page.UpdateBackButtons(history.Count > 1 || previewingChild);
 			}
 		}
 
@@ -461,32 +479,52 @@ namespace Anaglyph.Menu
 			style.maxWidth = layout.width;
 			style.minHeight = layout.height;
 			style.maxHeight = layout.height;
-			style.overflow = Overflow.Hidden;
 			previous.style.position = Position.Absolute;
 			previous.style.left = bounds.x - resolvedStyle.borderLeftWidth - previous.resolvedStyle.marginLeft;
 			previous.style.top = bounds.y - resolvedStyle.borderTopWidth - previous.resolvedStyle.marginTop;
 			previous.style.width = bounds.width;
 			previous.style.height = bounds.height;
 			front.BringToFront();
-			if (modal) front.AddToClassList(modalTransitionClass);
 
-			incomingStart = kind switch
-			{
-				TransitionKind.Forward => new Vector2(bounds.width, 0),
-				TransitionKind.Back => new Vector2(-bounds.width, 0),
-				TransitionKind.PresentModal => new Vector2(0, bounds.height),
-				_ => Vector2.zero
-			};
-			outgoingEnd = kind switch
-			{
-				TransitionKind.Forward => new Vector2(-bounds.width, 0),
-				TransitionKind.Back => new Vector2(bounds.width, 0),
-				TransitionKind.DismissModal => new Vector2(0, bounds.height),
-				_ => Vector2.zero
-			};
 			SetPageVisible(next, true);
-			SetTranslation(previous, Vector2.zero);
-			SetTranslation(next, incomingStart);
+			if (modal && customStyle.TryGetValue(modalTransitionProperty, out string animation))
+			{
+				pageTransition = animation.Trim() switch
+				{
+					"fade" => CreateModalFade(previous, next),
+					"slide-fade" => CreateModalFade(previous, next, front, bounds.height),
+					_ => null
+				};
+			}
+			else if (!modal && resumeBackAt == 0)
+				pageTransition = CreatePageTransition?.Invoke(previous, next);
+			if (pageTransition != null)
+			{
+				if (kind == TransitionKind.Back && customStyle.TryGetValue(backDurationProperty, out float backDuration) && backDuration > 0)
+					durationMs = backDuration;
+				pageTransition(0);
+			}
+			else
+			{
+				if (modal) front.AddToClassList(modalTransitionClass);
+				incomingStart = kind switch
+				{
+					TransitionKind.Forward => new Vector2(bounds.width, 0),
+					TransitionKind.Back => new Vector2(-bounds.width, 0),
+					TransitionKind.PresentModal => new Vector2(0, bounds.height),
+					_ => Vector2.zero
+				};
+				outgoingEnd = kind switch
+				{
+					TransitionKind.Forward => new Vector2(-bounds.width, 0),
+					TransitionKind.Back => new Vector2(bounds.width, 0),
+					TransitionKind.DismissModal => new Vector2(0, bounds.height),
+					_ => Vector2.zero
+				};
+				style.overflow = Overflow.Hidden;
+				SetTranslation(previous, Vector2.zero);
+				SetTranslation(next, incomingStart);
+			}
 			transitionDuration = durationMs / 1000f;
 			transitionStart = Time.realtimeSinceStartupAsDouble;
 			if (kind == TransitionKind.Back && resumeBackAt > 0)
@@ -504,6 +542,33 @@ namespace Anaglyph.Menu
 			SuspendFocus(previous);
 			ReleasePagePointers(previous);
 			if (transferFocus) next.Focus();
+		}
+
+		private static Action<float> CreateModalFade(NavPage previous, NavPage next,
+			NavPage slidingPage = null, float distance = 0)
+		{
+			StyleFloat previousOpacity = previous.style.opacity;
+			StyleFloat nextOpacity = next.style.opacity;
+			return progress =>
+			{
+				if (progress >= 1)
+				{
+					previous.style.opacity = previousOpacity;
+					next.style.opacity = nextOpacity;
+					return;
+				}
+
+				if (slidingPage != null)
+				{
+					float travel = progress * (2 - progress);
+					float offset = slidingPage == next ? 1 - travel : travel;
+					SetTranslation(slidingPage, new Vector2(0, distance * offset));
+				}
+
+				// Stagger the fades so overlapping text stays legible on transparent pages.
+				previous.style.opacity = Mathf.SmoothStep(1, 0, Mathf.InverseLerp(0, 0.46f, progress));
+				next.style.opacity = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0.32f, 1, progress));
+			};
 		}
 
 		private static bool IsDisplayed(VisualElement element)
@@ -524,6 +589,12 @@ namespace Anaglyph.Menu
 				return;
 			}
 
+			if (pageTransition != null)
+			{
+				pageTransition(progress);
+				return;
+			}
+
 			float eased = 1 - Mathf.Pow(1 - progress, 3);
 			SetTranslation(outgoingPage, outgoingEnd * eased);
 			SetTranslation(CurrentPage, incomingStart * (1 - eased));
@@ -533,6 +604,8 @@ namespace Anaglyph.Menu
 		{
 			transitionTick.Pause();
 			if (outgoingPage == null) return;
+			pageTransition?.Invoke(1);
+			pageTransition = null;
 			SetPageVisible(outgoingPage, false);
 			restoreTransitionStyles?.Invoke();
 			restoreTransitionStyles = null;

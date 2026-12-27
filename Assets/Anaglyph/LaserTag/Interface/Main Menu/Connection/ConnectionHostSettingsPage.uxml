@@ -1,40 +1,61 @@
 <ui:UXML xmlns:ui="UnityEngine.UIElements" editor-extension-mode="False">
-    <Anaglyph.Menu.NavHeader>
-        <Bindings>
-            <UnityEngine.Localization.LocalizedString property="Title" table="ConnectionMenu" entry="ConnectionHostSettingsPage.navheader-2.title"/>
-        </Bindings>
-    </Anaglyph.Menu.NavHeader>
-    <ui:VisualElement class="panel-content">
-        <ui:VisualElement name="host-mode-diagram" class="host-mode-diagram">
-            <ui:Button name="host-mode-relay" class="host-mode-tile no-press-flash">
-                <ui:VisualElement picking-mode="Ignore" class="host-mode-tile__icon host-mode-tile__icon--relay"/>
-                <ui:VisualElement picking-mode="Ignore" class="host-mode-tile__text">
-                    <ui:Label picking-mode="Ignore" class="host-mode-tile__name"/>
-                    <ui:Label picking-mode="Ignore" class="host-mode-tile__status"/>
+    <Style src="project://database/Assets/Anaglyph/LaserTag/Interface/LaserTagStyle.uss?fileID=7433441132597879392&amp;guid=9bde092a3b54b4999a5046033ab19531&amp;type=3#LaserTagStyle"/>
+    <Style src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/MainMenu.uss?fileID=7433441132597879392&amp;guid=c1815c0a509a844d382b6283cc18494d&amp;type=3#MainMenu"/>
+    <Style src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/Connection/ConnectionMenu.uss?fileID=7433441132597879392&amp;guid=5f5655591ecfa4454a112726c1337aa8&amp;type=3#ConnectionMenu"/>
+    <ui:VisualElement class="main-menu player-ui back-page host-choices">
+        <Anaglyph.Menu.NavButton class="page-back no-press-flash">
+            <ui:Label class="menu-word" picking-mode="Ignore">
+                <Bindings>
+                    <UnityEngine.Localization.LocalizedString property="text" table="ConnectionMenu" entry="ConnectionHomePage.host-button.text"/>
+                </Bindings>
+            </ui:Label>
+        </Anaglyph.Menu.NavButton>
+        <ui:VisualElement name="host-mode-diagram">
+            <ui:Button name="host-mode-direct" class="host-mode no-press-flash">
+                <ui:VisualElement picking-mode="Ignore" class="topology" style="background-image: url(&quot;project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/dual.svg?fileID=7388822144124034973&amp;guid=35cf8c69b95ea47438d6f5f3f03d3f55&amp;type=3#dual&quot;);"/>
+                <ui:VisualElement picking-mode="Ignore" class="host-mode__text">
+                    <ui:Label picking-mode="Ignore" class="host-mode__name">
+                        <Bindings>
+                            <UnityEngine.Localization.LocalizedString property="text" table="ConnectionMenu" entry="host-mode.direct.name"/>
+                        </Bindings>
+                    </ui:Label>
+                    <ui:Label picking-mode="Ignore" class="host-mode__status">
+                        <Bindings>
+                            <UnityEngine.Localization.LocalizedString property="text" table="ConnectionMenu" entry="host-mode.direct.tagline"/>
+                        </Bindings>
+                    </ui:Label>
                 </ui:VisualElement>
             </ui:Button>
-            <ui:Button name="host-mode-lan" class="host-mode-tile no-press-flash">
-                <ui:VisualElement picking-mode="Ignore" class="host-mode-tile__icon host-mode-tile__icon--lan"/>
-                <ui:VisualElement picking-mode="Ignore" class="host-mode-tile__text">
-                    <ui:Label picking-mode="Ignore" class="host-mode-tile__name"/>
-                    <ui:Label picking-mode="Ignore" class="host-mode-tile__status"/>
+            <ui:Button name="host-mode-lan" class="host-mode no-press-flash">
+                <ui:VisualElement picking-mode="Ignore" class="topology" style="background-image: url(&quot;project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/router.svg?fileID=7388822144124034973&amp;guid=03dbda5ad0a334504ac8eb7ba943e458&amp;type=3#router&quot;);"/>
+                <ui:VisualElement picking-mode="Ignore" class="host-mode__text">
+                    <ui:Label picking-mode="Ignore" class="host-mode__name">
+                        <Bindings>
+                            <UnityEngine.Localization.LocalizedString property="text" table="ConnectionMenu" entry="host-mode.lan.name"/>
+                        </Bindings>
+                    </ui:Label>
+                    <ui:Label picking-mode="Ignore" class="host-mode__status">
+                        <Bindings>
+                            <UnityEngine.Localization.LocalizedString property="text" table="ConnectionMenu" entry="host-mode.lan.tagline"/>
+                        </Bindings>
+                    </ui:Label>
                 </ui:VisualElement>
             </ui:Button>
-            <ui:Button name="host-mode-direct" class="host-mode-tile no-press-flash">
-                <ui:VisualElement picking-mode="Ignore" class="host-mode-tile__icon host-mode-tile__icon--direct"/>
-                <ui:VisualElement picking-mode="Ignore" class="host-mode-tile__text">
-                    <ui:Label picking-mode="Ignore" class="host-mode-tile__name"/>
-                    <ui:Label picking-mode="Ignore" class="host-mode-tile__status"/>
+            <ui:Button name="host-mode-relay" class="host-mode no-press-flash" style="display: none;">
+                <ui:VisualElement picking-mode="Ignore" class="topology" style="background-image: url(&quot;project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/cloud.svg?fileID=7388822144124034973&amp;guid=4ecea12168df842558c2b9647a4bdb1f&amp;type=3#cloud&quot;);"/>
+                <ui:VisualElement picking-mode="Ignore" class="host-mode__text">
+                    <ui:Label picking-mode="Ignore" class="host-mode__name">
+                        <Bindings>
+                            <UnityEngine.Localization.LocalizedString property="text" table="ConnectionMenu" entry="host-mode.relay.name"/>
+                        </Bindings>
+                    </ui:Label>
+                    <ui:Label picking-mode="Ignore" class="host-mode__status">
+                        <Bindings>
+                            <UnityEngine.Localization.LocalizedString property="text" table="ConnectionMenu" entry="host-mode.relay.tagline"/>
+                        </Bindings>
+                    </ui:Label>
                 </ui:VisualElement>
             </ui:Button>
-            <ui:VisualElement name="host-mode-headset-left" picking-mode="Ignore" class="host-mode-headset host-mode-headset--left"/>
-            <ui:VisualElement name="host-mode-headset-right" picking-mode="Ignore" class="host-mode-headset host-mode-headset--right"/>
         </ui:VisualElement>
-        <ui:Label name="host-mode-about" class="host-mode-about bold"/>
-        <ui:Button name="host-button">
-            <Bindings>
-                <UnityEngine.Localization.LocalizedString property="text" table="ConnectionMenu" entry="ConnectionHostSettingsPage.host-button.text"/>
-            </Bindings>
-        </ui:Button>
     </ui:VisualElement>
 </ui:UXML>

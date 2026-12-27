@@ -1,0 +1,33 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements" editor-extension-mode="False">
+    <Style src="project://database/Assets/Anaglyph/LaserTag/Interface/LaserTagStyle.uss?fileID=7433441132597879392&amp;guid=9bde092a3b54b4999a5046033ab19531&amp;type=3#LaserTagStyle"/>
+    <Style src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/MainMenu.uss?fileID=7433441132597879392&amp;guid=c1815c0a509a844d382b6283cc18494d&amp;type=3#MainMenu"/>
+    <Style src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/Connection/ConnectionMenu.uss?fileID=7433441132597879392&amp;guid=5f5655591ecfa4454a112726c1337aa8&amp;type=3#ConnectionMenu"/>
+    <ui:VisualElement class="main-menu player-ui back-page join-choices">
+        <Anaglyph.Menu.NavButton class="page-back no-press-flash">
+            <ui:Label class="menu-word" picking-mode="Ignore">
+                <Bindings>
+                    <UnityEngine.Localization.LocalizedString property="text" table="ConnectionMenu" entry="ConnectionHomePage.manual-connect-button.text"/>
+                </Bindings>
+            </ui:Label>
+        </Anaglyph.Menu.NavButton>
+        <ui:VisualElement class="join-search">
+            <ui:VisualElement picking-mode="Ignore" class="join-status" style="flex-direction: row; align-items: center;">
+                <Anaglyph.Menu.Throbber name="join-throbber"/>
+                <ui:Label name="join-status" picking-mode="Ignore" style="margin: 0; padding: 0; white-space: normal;">
+                    <Bindings>
+                        <UnityEngine.Localization.LocalizedString property="text" table="ConnectionMenu" entry="discovery.searching"/>
+                    </Bindings>
+                </ui:Label>
+            </ui:VisualElement>
+            <ui:VisualElement class="action-list">
+                <Anaglyph.Menu.NavButton name="manual-connect-button" target="manual-connect-page" class="no-press-flash">
+                    <ui:Label picking-mode="Ignore" class="action-word">
+                        <Bindings>
+                            <UnityEngine.Localization.LocalizedString property="text" table="ConnectionMenu" entry="join.connect-manually"/>
+                        </Bindings>
+                    </ui:Label>
+                </Anaglyph.Menu.NavButton>
+            </ui:VisualElement>
+        </ui:VisualElement>
+    </ui:VisualElement>
+</ui:UXML>

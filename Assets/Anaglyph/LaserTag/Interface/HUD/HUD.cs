@@ -108,6 +108,7 @@ namespace Anaglyph.LaserTag.Interface.HUD
 			public static readonly Message None = new(Style.None);
 		}
 
+		private MainMenuController menu;
 		private VisualElement messageHUD;
 		private FlashingLabel headline;
 		private FlashingLabel detail;
@@ -128,6 +129,8 @@ namespace Anaglyph.LaserTag.Interface.HUD
 		private bool wasReady;
 		private float resultsHideTime;
 		private float readyHideTime;
+
+		private void Start() => menu = transform.root.GetComponentInChildren<MainMenuController>(true);
 
 		private void OnEnable()
 		{
@@ -211,6 +214,9 @@ namespace Anaglyph.LaserTag.Interface.HUD
 		private Message ResolveMessage()
 		{
 			// connecting and aligning block play, so they outrank everything
+			if (NetcodeManagement.State == NetcodeState.Connecting && menu != null && menu.SessionVisible && !menu.OnCompanionScreen)
+				return Message.None;
+
 			string connectionKey = GetBlockingConnectionKey();
 			if (connectionKey != null)
 				return new Message(Style.Status, Text.Key(connectionKey),

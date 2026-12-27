@@ -186,6 +186,18 @@ MonoBehaviour:
     m_Localized: About
     m_Metadata:
       m_Items: []
+  - m_Id: 29191608170700801
+    m_Localized: Eye + hand
+    m_Metadata:
+      m_Items: []
+  - m_Id: 29191608170700802
+    m_Localized: Left
+    m_Metadata:
+      m_Items: []
+  - m_Id: 29191608170700803
+    m_Localized: Right
+    m_Metadata:
+      m_Items: []
   references:
     version: 2
     RefIds:

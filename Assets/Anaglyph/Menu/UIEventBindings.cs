@@ -21,6 +21,12 @@ namespace Anaglyph.Menu
 			unregister.Add(() => field.UnregisterValueChangedCallback(handler));
 		}
 
+		public void Navigation(NavView view, Action<NavPage> handler)
+		{
+			view.Changed += handler;
+			unregister.Add(() => view.Changed -= handler);
+		}
+
 		public void Dispose()
 		{
 			for (int i = unregister.Count - 1; i >= 0; i--)

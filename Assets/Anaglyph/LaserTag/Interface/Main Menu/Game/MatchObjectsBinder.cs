@@ -36,9 +36,16 @@ namespace Anaglyph.LaserTag.Interface
 			public readonly MapObject prefab;
 			public readonly Button button;
 			public readonly bool isBase;
-			public Entry(MapObject prefab, Button button, bool isBase) { this.prefab = prefab; this.button = button; this.isBase = isBase; }
+
+			public Entry(MapObject prefab, Button button, bool isBase)
+			{
+				this.prefab = prefab;
+				this.button = button;
+				this.isBase = isBase;
+			}
 		}
 
+		private readonly UIEventBindings bindings = new();
 		private readonly FlashingLabel recognizingSpaceLabel;
 		private readonly VisualElement rows;
 		private readonly List<Entry> entries = new();
@@ -47,7 +54,7 @@ namespace Anaglyph.LaserTag.Interface
 
 		public Button StartButton { get; }
 
-		/// <summary>Armed when setup begins: the red base, or the first entry without one.</summary>
+		/// <summary>Setup opens on the first missing piece in reading order, or the red base on a complete map.</summary>
 		public MapObject DefaultObject { get; private set; }
 
 		/// <param name="objectPressed">The player pressed a base's or flag's entry.</param>
@@ -58,58 +65,54 @@ namespace Anaglyph.LaserTag.Interface
 			rows = Require<VisualElement>(page, "match-object-rows");
 			StartButton = Require<Button>(page, "start-match-button");
 
-			rows.Clear();
-			// every needed marker pulses together
 			pulse = rows.schedule.Execute(() => rows.ToggleInClassList(PulseLowUssClassName)).Every(PulseHalfPeriodMs);
-			wallsEntry = MakeEntry(WallsEntryName, WallsUssClassName, MenuCopy.Get("GameMenu", "match-objects.walls"), wallsPressed, out _);
-			if (database == null)
+			wallsEntry = Require<Button>(rows, WallsEntryName);
+			bindings.Click(wallsEntry, wallsPressed);
+
+			foreach (VisualElement pair in rows.Query(className: "match-object-pair").ToList())
 			{
-				rows.Add(wallsEntry);
-				return;
+				int previousCount = entries.Count;
+				foreach (Button button in pair.Query<Button>(className: EntryUssClassName).ToList())
+				{
+					bool isBase = button.ClassListContains(BaseUssClassName);
+					bool red = button.ClassListContains("match-object--red");
+					MapObjectDatabase.Entry listed = FindObject(database, isBase, red);
+					SetShown(button, listed != null);
+					if (listed == null) continue;
+
+					MapObject prefab = listed.Prefab;
+					button.name = "match-object-" + prefab.PrefabId;
+					button.tooltip = listed.DisplayName;
+					VisualElement icon = button.Q(className: "match-object__icon");
+					icon.style.backgroundImage = listed.Icon != null ? new StyleBackground(listed.Icon) : StyleKeyword.Null;
+					bindings.Click(button, () => objectPressed(prefab));
+					entries.Add(new Entry(prefab, button, isBase));
+				}
+				SetShown(pair, entries.Count > previousCount);
 			}
-			bool defaultIsTheRedBase = false;
+		}
+
+		private static MapObjectDatabase.Entry FindObject(MapObjectDatabase database, bool isBase, bool red)
+		{
+			if (database == null) return null;
 			foreach (MapObjectDatabase.Category category in database.Categories)
 				foreach (MapObjectDatabase.Entry listed in category.Objects)
 				{
 					MapObject prefab = listed.Prefab;
 					if (prefab == null || !listed.OfferedInPalette(false)) continue;
-					bool isBase = prefab.GetComponent<TeamBase>() != null;
-					if (!isBase && prefab.GetComponent<TeamFlag>() == null) continue;
-
-					Button button = MakeEntry("match-object-" + prefab.PrefabId, isBase ? BaseUssClassName : FlagUssClassName,
-						listed.DisplayName, () => objectPressed(prefab), out VisualElement icon);
-					if (listed.Icon != null) icon.style.backgroundImage = new StyleBackground(listed.Icon);
+					if (isBase ? prefab.GetComponent<TeamBase>() == null : prefab.GetComponent<TeamFlag>() == null) continue;
 					TeamOwner owner = prefab.GetComponentInChildren<TeamOwner>(true);
-					if (owner != null && owner.Team != 0) icon.style.unityBackgroundImageTintColor = Teams.Colors[owner.Team];
-					rows.Add(button);
-					entries.Add(new Entry(prefab, button, isBase));
-					bool isRedBase = isBase && owner != null && owner.Team == Teams.Red;
-					if (DefaultObject == null || isRedBase && !defaultIsTheRedBase)
-					{
-						DefaultObject = prefab;
-						defaultIsTheRedBase = isRedBase;
-					}
+					if (owner != null && owner.Team == (red ? Teams.Red : Teams.Blue)) return listed;
 				}
-			rows.Add(wallsEntry);
+			return null;
 		}
 
-		// the icon comes from the database for objects, and from the style sheet for walls
-		private static Button MakeEntry(string name, string kindClassName, string tooltip, Action pressed, out VisualElement icon)
+		public void Dispose()
 		{
-			Button button = new() { name = name, tooltip = tooltip };
-			button.clickable = new PressClickable(pressed);
-			button.AddToClassList(EntryUssClassName);
-			button.AddToClassList(kindClassName);
-			icon = new VisualElement { pickingMode = PickingMode.Ignore };
-			icon.AddToClassList(EntryUssClassName + "__icon");
-			button.Add(icon);
-			VisualElement state = new() { pickingMode = PickingMode.Ignore };
-			state.AddToClassList(EntryUssClassName + "__state");
-			icon.Add(state);
-			return button;
+			bindings.Dispose();
+			pulse.Pause();
+			rows.RemoveFromClassList(PulseLowUssClassName);
 		}
-
-		public void Dispose() => pulse.Pause();
 
 		/// <summary>Marks what is placed, needed and armed. True when a match with these settings can start.</summary>
 		public bool Refresh(MatchSettings settings)
@@ -123,16 +126,20 @@ namespace Anaglyph.LaserTag.Interface
 			MissingMatchObjects missing = MapRequirements.MissingFor(settings);
 			bool editing = MapEditor.MapEditor.IsActive && MapEditorTool.CurrentMode == MapEditorTool.Mode.Place;
 			wallsEntry.EnableInClassList(ArmedUssClassName, MapEditor.MapEditor.IsActive && MapEditorTool.CurrentMode == MapEditorTool.Mode.Wall);
+			wallsEntry.EnableInClassList(PlacedUssClassName, spaces != null && spaces.Map?.wallSegments.Count > 0);
+			DefaultObject = null;
 			foreach (Entry entry in entries)
 			{
 				bool placed = IsPlaced(entry.prefab);
 				bool needed = !placed && missing.HasFlag(entry.isBase ? MissingMatchObjects.BothTeamBases : MissingMatchObjects.BothTeamFlags);
+				if (needed && DefaultObject == null) DefaultObject = entry.prefab;
 				entry.button.EnableInClassList(PlacedUssClassName, placed);
 				entry.button.EnableInClassList(NeededUssClassName, needed);
 				entry.button.EnableInClassList(ArmedUssClassName, editing && MapEditorTool.SelectedObject == entry.prefab);
 			}
 
-			bool canStart = missing == MissingMatchObjects.None;
+			if (DefaultObject == null && entries.Count > 0) DefaultObject = entries[0].prefab;
+			bool canStart = !recognizingSpace && missing == MissingMatchObjects.None;
 			StartButton.SetEnabled(canStart);
 			return canStart;
 		}

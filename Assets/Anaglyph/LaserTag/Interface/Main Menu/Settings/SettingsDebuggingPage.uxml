@@ -1,40 +1,44 @@
 <ui:UXML xmlns:ui="UnityEngine.UIElements" editor-extension-mode="False">
-    <Anaglyph.Menu.NavHeader>
-        <Bindings>
-            <UnityEngine.Localization.LocalizedString property="Title" table="SettingsMenu" entry="SettingsDebuggingPage.navheader-2.title"/>
-        </Bindings>
-    </Anaglyph.Menu.NavHeader>
-    <ui:VisualElement class="panel-content">
-        <Anaglyph.Menu.NavButton name="console-button" target="console-page">
-            <Bindings>
-                <UnityEngine.Localization.LocalizedString property="text" table="SettingsMenu" entry="SettingsDebuggingPage.console-button.text"/>
-            </Bindings>
-        </Anaglyph.Menu.NavButton>
-        <Anaglyph.Menu.NavButton name="alignment-sighting-button" target="alignment-sighting-page">
-            <Bindings>
-                <UnityEngine.Localization.LocalizedString property="text" table="SettingsMenu" entry="SettingsDebuggingPage.alignment-sighting-button.text"/>
-            </Bindings>
-        </Anaglyph.Menu.NavButton>
-        <Anaglyph.Menu.NavButton name="demo-button" target="demo-page">
-            <Bindings>
-                <UnityEngine.Localization.LocalizedString property="text" table="GameMenu" entry="demo.title"/>
-            </Bindings>
-        </Anaglyph.Menu.NavButton>
-        <ui:Toggle name="debug-mode-toggle">
-            <Bindings>
-                <UnityEngine.Localization.LocalizedString property="text" table="SettingsMenu" entry="SettingsDebuggingPage.debug-mode-toggle.text"/>
-            </Bindings>
-        </ui:Toggle>
-        <ui:Toggle name="force-camera2-toggle" text="Camera frames from Camera2"/>
-        <ui:Toggle name="show-debug-mesh-toggle">
-            <Bindings>
-                <UnityEngine.Localization.LocalizedString property="text" table="SettingsMenu" entry="SettingsDebuggingPage.show-debug-mesh-toggle.text"/>
-            </Bindings>
-        </ui:Toggle>
-        <ui:Slider name="debug-mesh-opacity-slider" low-value="0" high-value="1" show-input-field="true" class="stacked-field">
-            <Bindings>
-                <UnityEngine.Localization.LocalizedString property="label" table="SettingsMenu" entry="SettingsDebuggingPage.debug-mesh-opacity-slider.label"/>
-            </Bindings>
-        </ui:Slider>
+    <Style src="project://database/Assets/Anaglyph/LaserTag/Interface/LaserTagStyle.uss?fileID=7433441132597879392&amp;guid=9bde092a3b54b4999a5046033ab19531&amp;type=3#LaserTagStyle"/>
+    <Style src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/MainMenu.uss?fileID=7433441132597879392&amp;guid=c1815c0a509a844d382b6283cc18494d&amp;type=3#MainMenu"/>
+    <Style src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/Settings/SettingsMenu.uss?fileID=7433441132597879392&amp;guid=53742a5757b3a41aaa72b34510a4d50e&amp;type=3#SettingsMenu"/>
+    <ui:VisualElement class="main-menu player-ui settings-panel settings-page debugging-page" style="justify-content: center;">
+        <ui:ScrollView class="menu-scroll debugging-options" horizontal-scroller-visibility="Hidden">
+            <ui:VisualElement class="debugging-tools">
+                <ui:Toggle name="debug-mode-toggle">
+                    <Bindings>
+                        <UnityEngine.Localization.LocalizedString property="text" table="SettingsMenu" entry="SettingsDebuggingPage.debug-mode-toggle.text"/>
+                    </Bindings>
+                </ui:Toggle>
+                <ui:Toggle name="force-camera2-toggle" text="Camera frames from Camera2"/>
+                <ui:Toggle name="show-debug-mesh-toggle">
+                    <Bindings>
+                        <UnityEngine.Localization.LocalizedString property="text" table="SettingsMenu" entry="SettingsDebuggingPage.show-debug-mesh-toggle.text"/>
+                    </Bindings>
+                </ui:Toggle>
+                <ui:Slider name="debug-mesh-opacity-slider" low-value="0" high-value="1" show-input-field="true" class="stacked-field">
+                    <Bindings>
+                        <UnityEngine.Localization.LocalizedString property="label" table="SettingsMenu" entry="SettingsDebuggingPage.debug-mesh-opacity-slider.label"/>
+                    </Bindings>
+                </ui:Slider>
+            </ui:VisualElement>
+            <ui:VisualElement class="settings-links">
+                <ui:Button name="console-button" class="nav-button no-press-flash">
+                    <Bindings>
+                        <UnityEngine.Localization.LocalizedString property="text" table="SettingsMenu" entry="SettingsDebuggingPage.console-button.text"/>
+                    </Bindings>
+                </ui:Button>
+                <Anaglyph.Menu.NavButton name="alignment-sighting-button" target="alignment-sighting-page">
+                    <Bindings>
+                        <UnityEngine.Localization.LocalizedString property="text" table="SettingsMenu" entry="SettingsDebuggingPage.alignment-sighting-button.text"/>
+                    </Bindings>
+                </Anaglyph.Menu.NavButton>
+                <Anaglyph.Menu.NavButton name="demo-button" target="demo-page">
+                    <Bindings>
+                        <UnityEngine.Localization.LocalizedString property="text" table="GameMenu" entry="demo.title"/>
+                    </Bindings>
+                </Anaglyph.Menu.NavButton>
+            </ui:VisualElement>
+        </ui:ScrollView>
     </ui:VisualElement>
 </ui:UXML>

@@ -133,7 +133,7 @@ namespace Anaglyph.LaserTag.Tests
 			MenuCopy.SetVariable(version, "version", "test-build");
 			for (int i = 0; i < 10; i++) yield return null;
 			Assert.That(version.text, Is.EqualTo("Version: test-build"));
-			Assert.That(root.Q<NavHeader>().Title, Is.EqualTo("Settings"));
+			Assert.That(root.Q<Button>("settings-back-button").Q<Label>(className: "menu-word").text, Is.EqualTo("Settings"));
 			Assert.That(root.Q<Button>("graphics-button").text, Is.EqualTo("Graphics"));
 			Assert.That(root.Q<NavView>().GetPage("demo-page").Q<Button>("show-debug-mesh-for-everyone"), Is.Not.Null);
 			MenuCopy.SetVariable(version, "version", "next-build");
@@ -145,8 +145,11 @@ namespace Anaglyph.LaserTag.Tests
 			try
 			{
 				LocalizationSettings.SelectedLocale = pseudo;
-				for (int i = 0; i < 10; i++) yield return null;
+				deadline = EditorApplication.timeSinceStartup + 2;
+				while ((root.Q<Button>("graphics-button").text == "Graphics" || version.text == "Version: next-build")
+					&& EditorApplication.timeSinceStartup < deadline) yield return null;
 				Assert.That(root.Q<Button>("graphics-button").text, Is.Not.EqualTo("Graphics"));
+				Assert.That(root.Q<Button>("settings-back-button").Q<Label>(className: "menu-word").text, Is.Not.EqualTo("Settings"));
 				Assert.That(version.text, Is.Not.EqualTo("Version: next-build"));
 				Assert.That(((UnityEngine.Localization.SmartFormat.PersistentVariables.StringVariable)
 					((LocalizedString)version.GetBinding("text"))["version"]).Value, Is.EqualTo("next-build"));
@@ -241,7 +244,7 @@ namespace Anaglyph.LaserTag.Tests
 			var root = Load("GameMenu");
 			root.Q<NavView>("maps-nav").AddToClassList("game-menu-hidden");
 			root.Q<NavView>("match-nav").RemoveFromClassList("game-menu-hidden");
-			var binder = new MatchSettingsBinder(root);
+			using MatchSettingsBinder binder = new(root, infiniteRoundsLabel: "∞");
 			for (int i = 0; i < 10; i++) yield return null;
 			var end = root.Q<DetentField>("end-field");
 			Assert.That(end.Query<DetentMark>().ToList().Select(mark => mark.Text),
@@ -254,13 +257,13 @@ namespace Anaglyph.LaserTag.Tests
 			Assert.That(binder.Settings.CheckWinByTimer(), Is.True);
 			var points = root.Q<DetentField>("points-field");
 			Assert.That(points.Query<DetentMark>().ToList().Select(mark => mark.Text),
-				Is.EqualTo(new[] { "Kills", "Flag captures" }));
+				Is.EqualTo(new[] { "Kills", "Flags" }));
 			Assert.That(binder.Settings.pointsPerKill, Is.EqualTo(1));
 			Assert.That(binder.Settings.pointsPerFlagCapture, Is.EqualTo(0));
 			points.value = 1;
 			Assert.That(binder.Settings.pointsPerKill, Is.EqualTo(0));
 			Assert.That(binder.Settings.pointsPerFlagCapture, Is.EqualTo(1));
-			Assert.That(root.Q<Button>("start-button").text, Is.EqualTo("Start match"));
+			Assert.That(root.Q<Button>("start-button").text, Is.EqualTo("Start"));
 			Assert.That(root.Q<Button>("start-button").worldBound.height, Is.GreaterThan(0));
 		}
 

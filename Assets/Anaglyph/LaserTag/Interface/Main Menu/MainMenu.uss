@@ -1,264 +1,650 @@
 .main-menu,
+.gate-panel,
+.secrets-panel {
+	--ink: #0b0b24;
+	--ivory: #fffbf6;
+	--signal: #ff653d;
+	--lilac: #b3b6ff;
+	--rule: rgba(188, 189, 255, 0.78);
+	--text-color: var(--ivory);
+	text-shadow: 0 1px 3px rgba(5, 5, 30, 0.8);
+}
+
+.main-menu.player-ui,
+.main-menu.player-ui .din-expanded,
+.gate-panel.player-ui {
+	--font-regular: url("project://database/Assets/Resources/Fonts/DeltaRay%20SDF.asset");
+	--font-nav-title: var(--font-regular);
+	--font-light: var(--font-regular);
+	--font-bold: var(--font-regular);
+	--font-italic: var(--font-regular);
+	--font-bold-italic: var(--font-regular);
+}
+
+.main-menu,
 .menu-view {
-    flex-grow: 1;
-    flex-basis: 0;
-    min-height: 0;
+	flex-grow: 1;
+	flex-basis: 0;
+	min-height: 0;
 }
 
-.game-menu-tabs {
-    flex-direction: row;
-    flex-grow: 1;
+#gate-view,
+#connection-view {
+	align-self: center;
+	margin-top: auto;
+	margin-bottom: auto;
+	flex-grow: 0;
+	flex-basis: auto;
+	width: var(--menu-width);
+	height: 480px;
 }
 
-.unity-button.game-menu-tab {
-    flex-grow: 1;
-    flex-basis: 0;
-    margin: 0;
-    color: var(--secondary);
-    -unity-text-align: middle-center;
+.touch-screen #gate-view,
+.touch-screen #connection-view {
+	width: 100%;
+	height: 100%;
 }
 
-#menu-tabs {
-    flex-grow: 0;
-    flex-shrink: 0;
-    height: 48px;
-    margin-left: 10px;
-    margin-right: 10px;
+.main-menu {
+	--menu-width: 720px;
+	--back-gutter: 96px;
+	--heading-size: 500px;
+	--heading-height: 200px;
+	--heading-overlap: -80px;
+	--heading-opacity: 0.1;
+	--primary: var(--lilac);
+	--secondary: var(--ink);
+	font-size: var(--font-size-body, 20px);
 }
 
-/* Keep the content aligned with Secrets when viewed from behind. */
-.menu-tabs-rear {
-    visibility: hidden;
+.player-ui {
+	--font-body: url("project://database/Assets/Resources/Fonts/DINishExpanded-Regular.ttf");
+	--action-size: 64px;
+	--action-height: 64px;
+	--action-inset: 42px;
 }
 
-#menu-tabs > #session-tab {
-    margin-right: 6px;
+.player-ui .body-copy,
+.player-ui .alert__body,
+.player-ui .console-entry,
+.player-ui .demo-instructions,
+.player-ui .unity-label.warning,
+.player-ui .discovery-line.warning .session-discovery-status,
+#editor-controls-panel .unity-label {
+	-unity-font-definition: var(--font-body);
 }
 
-#menu-tabs > #settings-tab {
-    margin-left: 6px;
+.player-ui .action-list {
+	flex-direction: column;
+	align-items: flex-start;
+	flex-shrink: 0;
 }
 
-.unity-button.game-menu-tab:hover:enabled {
-    background-color: var(--primary);
+.player-ui .action-list > .unity-button,
+.player-ui .unity-button.match-action {
+	flex-grow: 0;
+	flex-shrink: 0;
+	flex-basis: auto;
+	align-items: flex-start;
+	justify-content: center;
+	height: var(--action-height);
+	min-height: var(--action-height);
+	max-width: 100%;
+	margin: 0;
+	padding: 0 0 0 var(--action-inset);
+	background-color: transparent;
+	background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/chevron.svg");
+	background-position: left center;
+	background-size: auto var(--action-inset);
+	background-repeat: no-repeat;
+	-unity-background-image-tint-color: var(--lilac);
 }
 
-.unity-button.game-menu-tab.game-menu-tab-selected,
-.unity-button.game-menu-tab.game-menu-tab-selected:hover:enabled {
-    background-color: white;
+.player-ui .action-list > .unity-button,
+.player-ui .unity-button.match-action,
+.player-ui .action-list .action-word {
+	color: var(--ivory);
+	font-size: var(--action-size);
+	-unity-text-align: middle-left;
+	text-shadow: 0 1px 3px var(--ink);
 }
 
-/* The session page frames both its header and content in the active page's color. */
-.main-menu .menu-root.multiplayer-panel,
-.main-menu .game-menu {
-    border-width: 0;
+.player-ui .action-list .action-word {
+	margin: 0 0 0 -3px;
+	padding: 0;
+	overflow: visible;
 }
 
-#session-nav > .nav-page {
-    border-width: var(--panel-border-width);
-    border-color: var(--primary);
+.player-ui .action-list > .unity-button:hover:enabled,
+.player-ui .unity-button.match-action:hover:enabled,
+.player-ui .action-list > .unity-button:hover:enabled > .action-word {
+	color: var(--signal);
+	-unity-background-image-tint-color: var(--signal);
+	background-color: transparent;
 }
 
-.main-menu #home-page > TemplateContainer > .nav-header,
-.main-menu .match-root > TemplateContainer > .nav-header,
-#match-header > .nav-header__title {
-    display: none;
+.touch-screen .player-ui {
+	--action-size: 28px;
+	--action-height: 48px;
+	--action-inset: 26px;
 }
 
-#match-session-page {
-    background-color: var(--secondary);
+.touch-screen .player-ui.connection-home {
+	--action-size: 48px;
+	--action-height: 56px;
+	--action-inset: 36px;
 }
 
-#match-header > .nav-header__back-button {
-    width: auto;
-    padding-left: 28px;
-    padding-right: 10px;
-    background-position-x: left 8px;
-    background-color: var(--secondary);
-    -unity-background-image-tint-color: var(--connection-primary);
-    color: var(--connection-primary);
+.compact-screen .player-ui {
+	--action-size: 24px;
+	--action-height: 44px;
+	--action-inset: 24px;
 }
 
-#match-header > .nav-header__back-button:hover {
-    background-color: var(--connection-primary);
-    -unity-background-image-tint-color: var(--secondary);
-    color: var(--secondary);
+.compact-screen .player-ui.connection-home {
+	--action-size: 36px;
+	--action-height: 44px;
+	--action-inset: 24px;
 }
 
-.session-details {
-    flex-grow: 1;
-    align-items: flex-end;
+.player-ui .alert__content {
+	padding: 0 16px 12px;
 }
 
-.session-details > .unity-label {
-    margin: 0;
-    font-size: 16px;
-    --text-color: var(--secondary);
-    color: var(--secondary);
+.player-ui .alert__title {
+	height: 168px;
+	margin: 0 0 8px;
+	padding: 0;
+	-unity-text-auto-size: best-fit 28px 200px;
+	-unity-text-align: lower-left;
+	color: var(--lilac);
+	opacity: 0.45;
+	white-space: normal;
+	text-shadow: 0 0 0 transparent;
+}
+
+.player-ui .alert__body {
+	margin: 0 0 24px;
+	padding: 0;
+	font-size: 24px;
+	color: var(--ivory);
+}
+
+.player-ui .alert .action-list > .unity-button {
+	height: auto;
+	white-space: normal;
+}
+
+.touch-screen .player-ui .alert__title {
+	height: 84px;
+	margin-bottom: 4px;
+	-unity-text-auto-size: best-fit 16px 72px;
+	opacity: 0.8;
+}
+
+.touch-screen .player-ui .alert__body {
+	font-size: 17px;
+	margin-bottom: 12px;
+}
+
+.compact-screen .player-ui .alert__title {
+	height: 60px;
+	-unity-text-auto-size: best-fit 15px 48px;
+}
+
+.player-ui .nav-view {
+	--nav-modal-transition: slide-fade;
+}
+
+.main-menu.menu-root,
+.main-menu .menu-root,
+.main-menu .game-panel {
+	--primary: var(--lilac);
+	--secondary: var(--ink);
+	background-color: transparent;
+	border-width: 0;
+}
+
+.main-menu .unity-button {
+	--highlight: var(--signal);
+	text-shadow: 0 0 0 transparent;
+}
+
+.main-menu .unity-button.destructive {
+	--primary: #ffd250;
+	--secondary: var(--ink);
+}
+
+.main-menu .nav-header,
+.gate-panel .nav-header {
+	background-color: transparent;
+	height: 52px;
+}
+
+.main-menu .nav-header > .nav-header__title,
+.gate-panel .nav-header > .nav-header__title {
+	color: var(--ivory);
+	font-size: 26px;
+	-unity-text-align: middle-left;
+	-unity-font-definition: var(--font-bold);
+}
+
+.menu-scroll {
+	flex-grow: 1;
+	flex-basis: 0;
+	min-height: 0;
+}
+
+.main-menu .nav-button,
+.main-menu .nav-button.nav-header__back-button {
+	background-color: transparent;
+	color: var(--ivory);
+	-unity-background-image-tint-color: var(--lilac);
+	text-shadow: 0 1px 3px var(--ink);
+}
+
+.main-menu .nav-button:hover:enabled {
+	color: var(--signal);
+	-unity-background-image-tint-color: var(--signal);
+	background-color: transparent;
+}
+
+.main-menu .panel-content > .nav-button,
+.main-menu .menu-scroll .nav-button {
+	min-height: 48px;
+	margin: 0;
+	padding-left: 0;
+	border-bottom-width: 1px;
+	border-bottom-color: var(--rule);
+}
+
+.main-menu .dominance-button {
+	background-color: transparent;
+	-unity-background-image-tint-color: var(--lilac);
+}
+
+.main-menu .dominance-button.option--selected {
+	background-color: transparent;
+	-unity-background-image-tint-color: var(--signal);
+}
+
+.main-menu .dominance-button:hover:enabled {
+	-unity-background-image-tint-color: var(--ivory);
+}
+
+.gate-page .nav-header__back-button {
+	display: none;
+}
+
+#session-nav {
+	--nav-transition-duration-ms: 200;
+	--nav-back-transition-duration-ms: 200;
+}
+
+.touch-screen #session-nav {
+	--nav-transition-duration-ms: 120;
+}
+
+/* Input is suspended while Map moves. The animation controls the fade. */
+.main-menu #match-session-page.unity-disabled {
+	opacity: 1;
+}
+
+.main-menu.back-page {
+	padding-left: var(--back-gutter);
+	padding-right: var(--back-gutter);
+}
+
+/* The XR word extends beyond the chevron's hit area. */
+.main-menu .unity-button.page-back {
+	align-self: flex-start;
+	flex-shrink: 0;
+	width: 78px;
+	height: var(--heading-height);
+	padding: 0;
+	margin: 0 0 0 -120px;
+	overflow: visible;
+	background-color: transparent;
+	background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/back%20chevron.svg");
+	background-size: contain;
+	background-repeat: no-repeat;
+	background-position: center;
+	-unity-background-image-tint-color: var(--lilac);
+	margin-bottom: var(--heading-overlap);
+}
+
+.main-menu .unity-button.page-back:hover:enabled {
+	-unity-background-image-tint-color: var(--signal);
+	background-color: transparent;
+}
+
+.main-menu .menu-word,
+.main-menu .transition-word {
+	position: absolute;
+	overflow: visible;
+	white-space: nowrap;
+	margin: 0;
+	padding: 0;
+	color: var(--lilac);
+	text-shadow: 0 0 0 transparent;
+	-unity-text-align: middle-left;
+}
+
+.main-menu .transition-word {
+	display: none;
+	font-size: 120px;
+	top: 0;
+	left: 0;
+	width: 100%;
+	height: 100%;
+	-unity-text-align: middle-center;
+}
+
+.main-menu .menu-word {
+	font-size: var(--heading-size);
+	opacity: var(--heading-opacity);
+	left: 0;
+	top: 8px;
+	width: var(--menu-width);
+	height: 100%;
+	-unity-text-align: middle-center;
+}
+
+/* Center the word on the menu while the chevron sits 24px outside it. */
+.main-menu .page-back > .menu-word {
+	left: 24px;
+}
+
+/* Keep the original layout anchor for the page transition. */
+.main-menu .menu-word.world-title-source {
+	visibility: hidden;
+}
+
+/* Delta Ray's J extends below the baseline. */
+.main-menu .join-choices .menu-word {
+	top: -17px;
+}
+
+.main-menu .match-header {
+	flex-direction: row;
+	flex-shrink: 0;
+	align-items: flex-start;
+	height: var(--heading-height);
+	padding-left: 0;
+}
+
+.touch-screen .main-menu {
+	--back-gutter: 0px;
+	--heading-overlap: 0px;
+}
+
+.touch-screen .main-menu .match-header {
+	align-items: center;
+	height: 48px;
+	padding-left: var(--spacing-small, 4px);
+}
+
+.touch-screen .main-menu .unity-button.page-back {
+	position: relative;
+	top: auto;
+	left: auto;
+	width: auto;
+	min-width: 48px;
+	height: 48px;
+	min-height: 48px;
+	margin: 0;
+	padding: 0 10px 0 32px;
+	background-position-x: left 6px;
+	background-size: auto 22px;
+}
+
+.touch-screen .main-menu .match-header > .menu-word,
+.touch-screen .main-menu .page-back > .menu-word {
+	position: relative;
+	top: auto;
+	left: auto;
+	width: auto;
+	opacity: 1;
+	height: 48px;
+	font-size: 28px;
+	-unity-text-align: middle-left;
+}
+
+.touch-screen .main-menu .page-back:active > .menu-word {
+	color: var(--signal);
+}
+
+.secrets-panel .secrets-title {
+	color: var(--lilac);
+}
+
+#handheld-actions {
+	position: absolute;
+	align-items: center;
+	justify-content: flex-end;
+}
+
+#handheld-camera,
+#handheld-menu-toggle {
+	width: 48px;
+	height: 48px;
+	flex-shrink: 0;
+	padding: 0;
+	align-items: center;
+	justify-content: center;
+	background-color: transparent;
+}
+
+#handheld-camera {
+	background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/camera.svg");
+	background-size: 24px auto;
+	background-repeat: no-repeat;
+	background-position: center;
+	-unity-background-image-tint-color: white;
+}
+
+#handheld-camera:active,
+#handheld-menu-toggle:active {
+	background-color: rgba(25, 24, 58, 0.54);
+	border-radius: 24px;
+}
+
+.touch-screen .main-menu .nav-header__back-button,
+.touch-screen .gate-panel .nav-header__back-button {
+	--header-button-size: 48px;
+}
+
+.compact-screen .main-menu .nav-header {
+	height: 48px;
+}
+
+.touch-screen .nav-header > .nav-header__title {
+	font-size: 21px;
+}
+
+.touch-screen .main-menu Toggle,
+.touch-screen .gate-panel Toggle,
+.stacked-screen .main-menu .map-actions > .unity-button,
+.stacked-screen .settings-page .panel-content .unity-button,
+.stacked-screen .settings-page .unity-radio-button {
+	font-size: 16px;
+}
+
+.compact-screen .main-menu.panel-content,
+.compact-screen .main-menu .panel-content {
+	padding-top: 0;
+	padding-bottom: 4px;
+}
+
+.compact-screen .main-menu .panel-content > .nav-button,
+.compact-screen .main-menu .menu-scroll .nav-button {
+	min-height: 42px;
+	font-size: 17px;
 }
 
 /* Gate and Secrets */
 
+.menu-root.gate-panel,
+.menu-root.secrets-panel {
+	--primary: var(--lilac);
+	--secondary: var(--ink);
+	background-color: transparent;
+	border-width: 0;
+}
+
+.secrets-panel .unity-toggle {
+	margin: 0;
+	min-height: 78px;
+	font-size: 20px;
+}
+
+.secrets-panel .unity-toggle > .unity-toggle__input > .unity-toggle__checkmark,
+.settings-panel .unity-toggle > .unity-toggle__input > .unity-toggle__checkmark,
+.menu-root.gate-panel .unity-toggle > .unity-toggle__input > .unity-toggle__checkmark {
+	width: 24px;
+	height: 24px;
+	margin-right: 14px;
+	border-radius: 50%;
+	border-width: 2px;
+	background-color: transparent;
+	border-color: var(--lilac);
+}
+
+.secrets-panel .unity-toggle > .unity-toggle__input:checked > .unity-toggle__checkmark,
+.settings-panel .unity-toggle > .unity-toggle__input:checked > .unity-toggle__checkmark,
+.menu-root.gate-panel .unity-toggle > .unity-toggle__input:checked > .unity-toggle__checkmark {
+	border-color: var(--signal);
+	background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/check.svg");
+	background-position: center;
+	background-repeat: no-repeat;
+	background-size: 15px 15px;
+	-unity-background-image-tint-color: var(--signal);
+}
+
+.secrets-panel .unity-toggle:hover > .unity-toggle__input > .unity-toggle__checkmark,
+.settings-panel .unity-toggle:hover > .unity-toggle__input > .unity-toggle__checkmark {
+	border-color: var(--ivory);
+}
+
 .permission-toggle.permission-granted:disabled {
-    opacity: 1;
+	opacity: 1;
 }
 
-.secrets-panel Toggle .unity-toggle__input {
-    flex-shrink: 1;
-    min-width: 0;
+.main-menu Toggle .unity-toggle__input,
+.gate-panel Toggle .unity-toggle__input {
+	flex-shrink: 1;
+	min-width: 0;
 }
 
-.secrets-panel Toggle .unity-toggle__text {
-    white-space: normal;
-    flex-shrink: 1;
+.main-menu Toggle .unity-toggle__text,
+.gate-panel Toggle .unity-toggle__text {
+	white-space: normal;
+	flex-shrink: 1;
 }
 
-/* Status bar */
-
-.menu-status-bar {
-    flex-direction: row;
-    align-items: center;
-    justify-content: space-between;
-    padding-left: var(--panel-padding, 12px);
-    padding-right: var(--panel-padding, 12px);
-}
-
-.battery {
-    flex-direction: row;
-    align-items: center;
-}
-
-.battery__label {
-    margin-right: var(--spacing-medium, 8px);
-}
-
-.battery__body {
-    width: 36px;
-    height: 18px;
-    padding: 2px;
-    border-width: 2px;
-    border-radius: 3px;
-    border-color: rgb(255, 255, 255);
-}
-
-.battery__fill {
-    height: 100%;
-    background-color: rgb(255, 255, 255);
-}
-
-.battery__tip {
-    width: 3px;
-    height: 8px;
-    background-color: rgb(255, 255, 255);
-}
-
-.battery--low .battery__fill {
-    background-color: rgb(255, 80, 96);
-}
-
-.battery--charging .battery__fill {
-    background-color: rgb(120, 230, 120);
+#editor-controls-panel .unity-label {
+	color: white;
 }
 
 /* Camera mode: a phone filming the game */
 
 .camera-mode {
-    --primary: rgb(200, 200, 200);
-    --secondary: rgb(20, 20, 20);
-    position: absolute;
-    left: 0;
-    top: 0;
-    right: 0;
-    bottom: 0;
-    background-color: black;
+	--primary: rgb(200, 200, 200);
+	--secondary: rgb(20, 20, 20);
+	position: absolute;
+	left: 0;
+	top: 0;
+	right: 0;
+	bottom: 0;
+	background-color: black;
 }
 
 .camera-mode-view {
-    position: absolute;
+	position: absolute;
 }
 
 .camera-mode-bar {
-    position: absolute;
-    align-items: center;
-    justify-content: space-between;
+	position: absolute;
+	align-items: center;
+	justify-content: space-between;
 }
 
 .camera-mode-bar-slot {
-    width: 96px;
-    height: 72px;
-    align-items: center;
-    justify-content: center;
+	width: 96px;
+	height: 72px;
+	align-items: center;
+	justify-content: center;
 }
 
 .camera-mode-done {
-    min-width: 96px;
-    min-height: var(--control-min-height, 46px);
-    margin: 0;
-    border-width: var(--panel-border-width, 2px);
-    border-color: var(--primary);
-    background-color: var(--secondary);
-    color: white;
-    -unity-text-align: middle-center;
+	min-width: 96px;
+	min-height: var(--control-min-height, 46px);
+	margin: 0;
+	border-width: var(--panel-border-width, 2px);
+	border-color: var(--primary);
+	background-color: var(--secondary);
+	color: white;
+	-unity-text-align: middle-center;
 }
 
 .camera-mode-record {
-    width: 72px;
-    height: 72px;
-    align-items: center;
-    justify-content: center;
-    border-width: 4px;
-    border-color: white;
-    background-color: rgba(0, 0, 0, 0.4);
+	width: 72px;
+	height: 72px;
+	align-items: center;
+	justify-content: center;
+	border-width: 4px;
+	border-color: white;
+	background-color: rgba(0, 0, 0, 0.4);
 }
 
 .camera-mode-record-core {
-    width: 52px;
-    height: 52px;
-    background-color: rgb(255, 0, 38);
-    transition-property: width, height;
-    transition-duration: 0.12s;
+	width: 52px;
+	height: 52px;
+	background-color: rgb(255, 0, 38);
+	transition-property: width, height;
+	transition-duration: 0.12s;
 }
 
 .camera-mode-record--recording > .camera-mode-record-core {
-    width: 26px;
-    height: 26px;
+	width: 26px;
+	height: 26px;
 }
 
 .camera-mode-record--busy {
-    opacity: 0.4;
+	opacity: 0.4;
 }
 
 .camera-mode-status {
-    position: absolute;
-    flex-direction: row;
-    align-items: center;
-    justify-content: center;
+	position: absolute;
+	flex-direction: row;
+	align-items: center;
+	justify-content: center;
 }
 
 .camera-mode-status > .chip {
-    margin-left: var(--spacing-small, 4px);
-    font-size: var(--font-size-body, 20px);
+	margin-left: var(--spacing-small, 4px);
+	font-size: var(--font-size-body, 20px);
 }
 
 .camera-mode-status > .camera-mode-chip--switchable {
-    padding-top: var(--spacing-medium, 8px);
-    padding-bottom: var(--spacing-medium, 8px);
-    padding-left: var(--spacing-large, 12px);
-    padding-right: var(--spacing-large, 12px);
-    background-color: var(--secondary);
-    border-width: var(--panel-border-width, 2px);
-    border-color: var(--primary);
-    color: white;
+	padding-top: var(--spacing-medium, 8px);
+	padding-bottom: var(--spacing-medium, 8px);
+	padding-left: var(--spacing-large, 12px);
+	padding-right: var(--spacing-large, 12px);
+	background-color: var(--secondary);
+	border-width: var(--panel-border-width, 2px);
+	border-color: var(--primary);
+	color: white;
 }
 
 .camera-mode-message {
-    position: absolute;
-    left: 0;
-    right: 0;
-    top: 50%;
-    color: white;
-    font-size: var(--font-size-body, 20px);
-    -unity-font-definition: var(--font-bold);
-    -unity-text-align: middle-center;
-    text-shadow: 0 0 4px black;
+	position: absolute;
+	left: 0;
+	right: 0;
+	top: 50%;
+	color: white;
+	font-size: var(--font-size-body, 20px);
+	-unity-font-definition: var(--font-bold);
+	-unity-text-align: middle-center;
+	text-shadow: 0 0 4px black;
 }

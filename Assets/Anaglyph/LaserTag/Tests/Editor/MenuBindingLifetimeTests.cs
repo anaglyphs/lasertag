@@ -54,17 +54,19 @@ namespace Anaglyph.LaserTag.Tests
 			for (int i = 0; i < 2; i++) yield return null;
 			var score = root.Q<DetentField>("score-target-field");
 			var damage = root.Q<DetentField>("damage-field");
-			DetentField extraBots = root.Q<DetentField>("extra-bots-field");
+			DetentField bots = root.Q<DetentField>("bots-field");
 			var end = root.Q<DetentField>("end-field");
 			using var previous = new MatchSettingsBinder(root);
 			score.value = 6;
 			damage.value = 0;
-			extraBots.value = 2;
+			Assert.That(bots.childCount, Is.EqualTo(10));
+			Assert.That(previous.Settings.botCount, Is.EqualTo(3));
+			bots.value = 9;
 			end.value = 1;
 			MatchSettings saved = previous.Settings;
 			Assert.That(saved.scoreTarget, Is.EqualTo(7));
 			Assert.That(saved.damageMultiplier, Is.EqualTo(0.5f));
-			Assert.That(saved.extraBots, Is.EqualTo(2));
+			Assert.That(saved.botCount, Is.EqualTo(10));
 			Assert.That(saved.CheckWinByTimer(), Is.False);
 
 			previous.Dispose();
@@ -72,14 +74,14 @@ namespace Anaglyph.LaserTag.Tests
 			using var current = new MatchSettingsBinder(root);
 			score.value = 11;
 			damage.value = 2;
-			extraBots.value = 1;
+			bots.value = 0;
 			end.value = 0;
 
 			Assert.That(previous.Settings, Is.EqualTo(saved),
 				"Controls retained by the panel must not update a disposed owner.");
 			Assert.That(current.Settings.scoreTarget, Is.EqualTo(12));
 			Assert.That(current.Settings.damageMultiplier, Is.EqualTo(2f));
-			Assert.That(current.Settings.extraBots, Is.EqualTo(1));
+			Assert.That(current.Settings.botCount, Is.EqualTo(1));
 			Assert.That(current.Settings.CheckWinByScore(), Is.False);
 			Assert.That(current.Settings.CheckWinByTimer(), Is.True);
 			Assert.That(root.Q<DetentField>("round-time-field").style.display.value, Is.EqualTo(DisplayStyle.Flex));
@@ -91,7 +93,7 @@ namespace Anaglyph.LaserTag.Tests
 		{
 			var root = LoadMatchPage();
 			for (int i = 0; i < 2; i++) yield return null;
-			DetentField extraBots = root.Q<DetentField>("extra-bots-field");
+			DetentField bots = root.Q<DetentField>("bots-field");
 			var score = root.Q<DetentField>("score-target-field");
 			int starts = 0;
 			int edits = 0;
@@ -108,19 +110,19 @@ namespace Anaglyph.LaserTag.Tests
 					starts++;
 					submitted = match.Settings;
 				});
-				events.Value(extraBots, _ => edits++);
+				events.Value(bots, _ => edits++);
 				score.value = 7 + cycle;
-				extraBots.value = cycle + 1;
+				bots.value = 9 - cycle;
 				Submit(match.StartButton);
 				Assert.That(starts, Is.EqualTo(cycle + 1));
 				Assert.That(edits, Is.EqualTo(cycle + 1));
 				Assert.That(submitted.scoreTarget, Is.EqualTo(8 + cycle));
-				Assert.That(submitted.extraBots, Is.EqualTo(cycle + 1));
+				Assert.That(submitted.botCount, Is.EqualTo(10 - cycle));
 
 				events.Dispose();
 				events.Dispose();
 				match.Dispose();
-				extraBots.value = 0;
+				bots.value = 0;
 				Submit(match.StartButton);
 				Assert.That(starts, Is.EqualTo(cycle + 1), "A disabled menu must not start a match.");
 				Assert.That(edits, Is.EqualTo(cycle + 1), "A disabled menu must not process field edits.");

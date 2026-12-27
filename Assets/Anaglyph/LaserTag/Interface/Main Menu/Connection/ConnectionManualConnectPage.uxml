@@ -1,41 +1,53 @@
 <ui:UXML xmlns:ui="UnityEngine.UIElements" editor-extension-mode="False">
-    <Anaglyph.Menu.NavHeader>
-        <Bindings>
-            <UnityEngine.Localization.LocalizedString property="Title" table="ConnectionMenu" entry="ConnectionManualConnectPage.navheader-2.title"/>
-        </Bindings>
-    </Anaglyph.Menu.NavHeader>
-    <ui:VisualElement class="panel-content">
-        <ui:Toggle name="use-relay-toggle">
-            <Bindings>
-                <UnityEngine.Localization.LocalizedString property="text" table="ConnectionMenu" entry="ConnectionManualConnectPage.use-relay-toggle.text"/>
-            </Bindings>
-        </ui:Toggle>
-        <ui:VisualElement name="ip-field-row" class="field-row">
-            <ui:Label>
+    <Style src="project://database/Assets/Anaglyph/LaserTag/Interface/LaserTagStyle.uss?fileID=7433441132597879392&amp;guid=9bde092a3b54b4999a5046033ab19531&amp;type=3#LaserTagStyle"/>
+    <Style src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/MainMenu.uss?fileID=7433441132597879392&amp;guid=c1815c0a509a844d382b6283cc18494d&amp;type=3#MainMenu"/>
+    <Style src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/Connection/ConnectionMenu.uss?fileID=7433441132597879392&amp;guid=5f5655591ecfa4454a112726c1337aa8&amp;type=3#ConnectionMenu"/>
+    <ui:VisualElement class="main-menu player-ui back-page manual-choices">
+        <Anaglyph.Menu.NavButton class="page-back no-press-flash">
+            <ui:Label class="menu-word" picking-mode="Ignore">
                 <Bindings>
-                    <UnityEngine.Localization.LocalizedString property="text" table="ConnectionMenu" entry="ConnectionManualConnectPage.label-5.text"/>
+                    <UnityEngine.Localization.LocalizedString property="text" table="ConnectionMenu" entry="join.manual-title"/>
                 </Bindings>
             </ui:Label>
-            <ui:TextField name="ip-field" keyboard-type="URL"/>
+        </Anaglyph.Menu.NavButton>
+        <ui:VisualElement class="join-methods">
+            <ui:VisualElement class="join-method">
+                <ui:Label class="join-label">
+                    <Bindings>
+                        <UnityEngine.Localization.LocalizedString property="text" table="ConnectionMenu" entry="ConnectionManualConnectPage.label-5.text"/>
+                    </Bindings>
+                </ui:Label>
+                <ui:VisualElement class="join-input">
+                    <ui:TextField name="ip-field" keyboard-type="URL"/>
+                    <ui:Button name="connect-button" class="join-submit">
+                        <Bindings>
+                            <UnityEngine.Localization.LocalizedString property="tooltip" table="ConnectionMenu" entry="ConnectionManualConnectPage.connect-button.text"/>
+                        </Bindings>
+                    </ui:Button>
+                </ui:VisualElement>
+            </ui:VisualElement>
+            <ui:VisualElement class="join-method">
+                <ui:Label class="join-label">
+                    <Bindings>
+                        <UnityEngine.Localization.LocalizedString property="text" table="ConnectionMenu" entry="ConnectionManualConnectPage.label-8.text"/>
+                    </Bindings>
+                </ui:Label>
+                <ui:VisualElement class="join-input">
+                    <ui:TextField name="room-field" keyboard-type="ASCIICapable"/>
+                    <ui:Button name="connect-relay-button" class="join-submit">
+                        <Bindings>
+                            <UnityEngine.Localization.LocalizedString property="tooltip" table="ConnectionMenu" entry="ConnectionManualConnectPage.connect-button.text"/>
+                        </Bindings>
+                    </ui:Button>
+                </ui:VisualElement>
+            </ui:VisualElement>
+            <ui:VisualElement class="action-list">
+                <ui:Button name="connect-operator-button">
+                    <Bindings>
+                        <UnityEngine.Localization.LocalizedString property="text" table="ConnectionMenu" entry="ConnectionManualConnectPage.connect-operator-button.text"/>
+                    </Bindings>
+                </ui:Button>
+            </ui:VisualElement>
         </ui:VisualElement>
-        <ui:VisualElement name="room-field-row" class="field-row">
-            <ui:Label>
-                <Bindings>
-                    <UnityEngine.Localization.LocalizedString property="text" table="ConnectionMenu" entry="ConnectionManualConnectPage.label-8.text"/>
-                </Bindings>
-            </ui:Label>
-            <ui:TextField name="room-field" keyboard-type="ASCIICapable"/>
-        </ui:VisualElement>
-        <ui:Button name="connect-button">
-            <Bindings>
-                <UnityEngine.Localization.LocalizedString property="text" table="ConnectionMenu" entry="ConnectionManualConnectPage.connect-button.text"/>
-            </Bindings>
-        </ui:Button>
-        <ui:VisualElement class="spacer"/>
-        <ui:Button name="connect-operator-button">
-            <Bindings>
-                <UnityEngine.Localization.LocalizedString property="text" table="ConnectionMenu" entry="ConnectionManualConnectPage.connect-operator-button.text"/>
-            </Bindings>
-        </ui:Button>
     </ui:VisualElement>
 </ui:UXML>

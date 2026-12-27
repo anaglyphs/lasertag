@@ -63,7 +63,7 @@ MonoBehaviour:
     m_Metadata:
       m_Items: []
   - m_Id: 212852829
-    m_Localized: extra bots
+    m_Localized: bots
     m_Metadata:
       m_Items: []
   - m_Id: 212852831
@@ -152,6 +152,70 @@ MonoBehaviour:
       m_Items: []
   - m_Id: 35379364345405440
     m_Localized: Walls
+    m_Metadata:
+      m_Items: []
+  - m_Id: 38069374446198784
+    m_Localized: Points
+    m_Metadata:
+      m_Items: []
+  - m_Id: 38069374462976000
+    m_Localized: End
+    m_Metadata:
+      m_Items: []
+  - m_Id: 38069374462976001
+    m_Localized: Time
+    m_Metadata:
+      m_Items: []
+  - m_Id: 38069374462976002
+    m_Localized: Target
+    m_Metadata:
+      m_Items: []
+  - m_Id: 38069374462976003
+    m_Localized: Rounds
+    m_Metadata:
+      m_Items: []
+  - m_Id: 38069374462976004
+    m_Localized: Respawn
+    m_Metadata:
+      m_Items: []
+  - m_Id: 38069374462976005
+    m_Localized: Damage
+    m_Metadata:
+      m_Items: []
+  - m_Id: 38069374462976006
+    m_Localized: Bots
+    m_Metadata:
+      m_Items: []
+  - m_Id: 38069374462976014
+    m_Localized: Bots only spawn if a team has no human players.
+    m_Metadata:
+      m_Items: []
+  - m_Id: 38069374462976007
+    m_Localized: Flags
+    m_Metadata:
+      m_Items: []
+  - m_Id: 38069374462976008
+    m_Localized: Next
+    m_Metadata:
+      m_Items: []
+  - m_Id: 38069374462976009
+    m_Localized: Base
+    m_Metadata:
+      m_Items: []
+  - m_Id: 38069374462976010
+    m_Localized: Play
+    m_Metadata:
+      m_Items: []
+  - m_Id: 38069374462976011
+    m_Localized: End match?
+    m_Metadata:
+      m_Items: []
+  - m_Id: 38069374462976012
+    m_Localized: Resume
+    m_Metadata:
+      m_Items: []
+  - m_Id: 38069374462976013
+    m_Localized: End match
     m_Metadata:
       m_Items: []
   references:

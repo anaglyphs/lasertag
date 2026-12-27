@@ -15,48 +15,38 @@ namespace Anaglyph.LaserTag.Interface
 	[DefaultExecutionOrder(100)]
 	public class ConnectionMenu : MonoBehaviour
 	{
-		private enum SessionState
-		{
-			Connecting,
-			Colocating,
-			Connected
-		}
-
 		private static NetworkManager Manager => NetworkManager.Singleton;
 
 		[SerializeField] private IntObject hostModeSetting;
 
 		private NavView navView;
 		private NavPage homePage;
-		private NavPage matchPage;
-		private NavButton disconnectButton;
+		private NavPage joinPage;
 		private bool? networkWarningShown;
 		private MenuAlerts alerts;
+		private Alert disconnectConfirmation;
 		private Alert networkAlert;
 		private Alert wifiOffAlert;
 		private Alert bluetoothOffAlert;
-		private UIToolkitPanelXRSetup panel;
 		private MainMenuController mainMenu;
 		private SessionDiscoveryController sessionDiscoveryController;
 
 		private HostModePicker hostModePicker;
+		private MenuWordTransition words;
 		private bool directHostingSupported;
 		private FlashingLabel sessionDiscoveryStatus;
+		private Label joinStatus;
+		private Throbber joinThrobber;
 		private string shownDiscoveryKey;
-		private Button resumeDiscovery;
 		private bool discoveryPaused;
 
-		private Toggle useRelayToggle;
-		private VisualElement ipFieldRow;
-		private TextField ipField;
-		private VisualElement roomFieldRow;
-		private TextField roomField;
-		private bool useRelay;
 		private string manualIp;
 		private string manualRoom = "";
 
-		private readonly List<Label> sessionStates = new();
-		private readonly List<Label> sessionAddresses = new();
+		private Throbber sessionThrobber;
+		private Label sessionAddress;
+		private readonly List<Label> connectAddresses = new();
+		private readonly List<Button> leaveButtons = new();
 
 		private readonly ConnectionConnectivityMonitor connectivity = new();
 		private readonly UIEventBindings bindings = new();
@@ -73,48 +63,32 @@ namespace Anaglyph.LaserTag.Interface
 			root = Require<VisualElement>(root, "connection-view");
 			root.MakeButtonsActOnPress();
 			navView = Require<NavView>(root, "session-nav");
+			words = new MenuWordTransition(Require<Label>(root, "transition-word"));
+			navView.CreatePageTransition = (previous, next) => mainMenu.OnScreen ? null : words.Begin(previous, next, mainMenu.WorldTitles);
 			homePage = navView.GetPage("home-page");
-			matchPage = navView.GetPage("match-session-page");
-			matchPage.NavigatingBack += HandleMatchBack;
-			NavHeader header = Require<NavHeader>(matchPage, "match-header");
-			disconnectButton = header.Q<NavButton>();
-			disconnectButton.AddToClassList("destructive");
-			RefreshDisconnectLabel();
-			root.Query<Label>("session-state").ForEach(sessionStates.Add);
-			root.Query<Label>("session-address").ForEach(sessionAddresses.Add);
+			joinPage = navView.GetPage("join-page");
+			joinStatus = Require<Label>(joinPage, "join-status");
+			joinThrobber = Require<Throbber>(joinPage, "join-throbber");
+			sessionThrobber = Require<Throbber>(root, "session-throbber");
+			sessionAddress = Require<Label>(root, "session-address");
 			bindings.Click(Require<Button>(root, "disconnect-button"), Disconnect);
+			root.Query<Label>("connect-address").ForEach(connectAddresses.Add);
+			root.Query<Button>("leave-session-button").ForEach(leaveButtons.Add);
+			foreach (Button button in leaveButtons)
+				bindings.Click(button, () => alerts.Show(disconnectConfirmation));
 			networkWarningShown = null;
 			sessionDiscoveryStatus = Require<FlashingLabel>(root, "session-discovery-status");
-			resumeDiscovery = Require<Button>(root, "resume-discovery-button");
-			bindings.Click(resumeDiscovery, ResumeDiscovery);
+			bindings.Click(Require<Button>(root, "resume-discovery-button"), ResumeDiscovery);
 			shownDiscoveryKey = null;
 
-			bindings.Click(Require<Button>(root, "host-button"), Host);
 			Require<NavButton>(root, "host-settings-button").clickable = new PressClickable(OpenHostSettings);
 
 			hostModePicker = new HostModePicker(root, bindings, hostModeSetting,
-				directHostingSupported || Application.isEditor, alerts.Show);
-
-			useRelayToggle = Require<Toggle>(root, "use-relay-toggle");
-			ipFieldRow = Require<VisualElement>(root, "ip-field-row");
-			ipField = Require<TextField>(root, "ip-field");
-			roomFieldRow = Require<VisualElement>(root, "room-field-row");
-			roomField = Require<TextField>(root, "room-field");
-			bindings.Value(useRelayToggle, change =>
-			{
-				useRelay = change.newValue;
-				UpdateManualConnectionFields(useRelay);
-			});
-			bindings.Value(ipField, change => manualIp = change.newValue);
-			bindings.Value(roomField, change => manualRoom = change.newValue);
+				directHostingSupported, Host, alerts.Show);
 
 			manualIp ??= NetcodeManagement.GetLocalIPv4();
-			useRelayToggle.SetValueWithoutNotify(useRelay);
-			ipField.SetValueWithoutNotify(manualIp);
-			roomField.SetValueWithoutNotify(manualRoom);
-			UpdateManualConnectionFields(useRelay);
-
-			bindings.Click(Require<Button>(root, "connect-button"), Connect);
+			BindJoin(root, "ip-field", "connect-button", manualIp, value => manualIp = value, NetcodeManagement.ConnectLAN);
+			BindJoin(root, "room-field", "connect-relay-button", manualRoom, value => manualRoom = value, NetcodeManagement.ConnectUnityServices);
 			bindings.Click(Require<Button>(root, "connect-operator-button"), ConnectToOperator);
 
 			navView.Changed += OnNavPageChange;
@@ -154,18 +128,10 @@ namespace Anaglyph.LaserTag.Interface
 		{
 			InitializeUI();
 			MenuCopy.Changed += OnCopyChanged;
-			panel = GetComponent<UIToolkitPanelXRSetup>();
-			if (panel == null)
-				throw new InvalidOperationException(
-					"ConnectionMenu requires UIToolkitPanelXRSetup on the same object.");
-
-			mainMenu.TabChanged += RefreshSessionConnectionState;
-			panel.VisibleChanged += OnPanelVisibilityChanged;
+			mainMenu.SessionVisibilityChanged += OnSessionVisibilityChanged;
 
 			NetcodeManagement.StateChanged += OnNetcodeStateChanged;
 			OperatorQRScanner.ScanningChanged += OnOperatorQRScanningChanged;
-			ColocationManager.LocalizedChanged += OnLocalizedChanged;
-			hostModeSetting.Changed += OnHostModeSettingChanged;
 			RefreshSessionConnectionState();
 
 			RefreshHostModes();
@@ -181,43 +147,40 @@ namespace Anaglyph.LaserTag.Interface
 
 		private void OnDisable()
 		{
+			ClearDisconnectConfirmation();
 			alerts.Unbind();
 			MenuCopy.Changed -= OnCopyChanged;
 			if (sessionDiscoveryStatus != null)
 				sessionDiscoveryStatus.Flashing = false;
+			joinThrobber.Running = false;
 
-			mainMenu.TabChanged -= RefreshSessionConnectionState;
-			matchPage.NavigatingBack -= HandleMatchBack;
-			sessionStates.Clear();
-			sessionAddresses.Clear();
+			sessionThrobber.Running = false;
+			sessionAddress = null;
+			connectAddresses.Clear();
+			leaveButtons.Clear();
 			connectivity.Stop();
 			connectivity.WifiEnabledChanged -= OnWifiEnabledChanged;
 			connectivity.LanConnectionChanged -= OnLanConnectionChanged;
 			connectivity.InternetConnectionChanged -= OnInternetConnectionChanged;
 			connectivity.BluetoothEnabledChanged -= OnBluetoothEnabledChanged;
+			hostModePicker = null;
 			bindings.Dispose();
 
 			NetcodeManagement.StateChanged -= OnNetcodeStateChanged;
 			OperatorQRScanner.ScanningChanged -= OnOperatorQRScanningChanged;
-			ColocationManager.LocalizedChanged -= OnLocalizedChanged;
-			hostModeSetting.Changed -= OnHostModeSettingChanged;
-			if (panel != null)
-				panel.VisibleChanged -= OnPanelVisibilityChanged;
+			if (mainMenu != null) mainMenu.SessionVisibilityChanged -= OnSessionVisibilityChanged;
 			sessionDiscoveryController?.SetMenuAllowsListening(true);
 
 			if (navView != null)
 			{
+				navView.CreatePageTransition = null;
 				navView.Changed -= OnNavPageChange;
 				navView = null;
 			}
 		}
 
-		private void RefreshDisconnectLabel() =>
-			disconnectButton.text = MenuCopy.Get("ConnectionMenu", "ConnectionSessionPage.disconnect-button.text");
-
 		private void OnCopyChanged()
 		{
-			RefreshDisconnectLabel();
 			shownDiscoveryKey = null;
 			OnNetcodeStateChanged(NetcodeManagement.State);
 			RefreshHostModes();
@@ -225,7 +188,8 @@ namespace Anaglyph.LaserTag.Interface
 
 		private void Update()
 		{
-			if (sessionDiscoveryStatus == null || discoveryPaused || mainMenu.SettingsSelected || mainMenu.MatchSelected)
+			if (discoveryPaused || !mainMenu.SessionVisible ||
+				(navView.CurrentPage != homePage && navView.CurrentPage != joinPage))
 				return;
 
 			string unjoinableKey = UnjoinableSessionKey(SessionDiscovery.UnjoinableSessionNearby);
@@ -238,8 +202,12 @@ namespace Anaglyph.LaserTag.Interface
 						: "discovery.preparing";
 			if (key == shownDiscoveryKey) return;
 			shownDiscoveryKey = key;
-			sessionDiscoveryStatus.text = MenuCopy.Get("ConnectionMenu", key);
-			sessionDiscoveryStatus.EnableInClassList("warning", key == unjoinableKey);
+			sessionDiscoveryStatus.SetBinding("text", MenuCopy.String("ConnectionMenu", key));
+			bool warning = key == unjoinableKey || key == "discovery.bluetooth-off";
+			sessionDiscoveryStatus.parent.EnableInClassList("warning", warning);
+			joinStatus.SetBinding("text", MenuCopy.String("ConnectionMenu", key));
+			joinStatus.EnableInClassList("warning", warning);
+			joinThrobber.style.display = warning ? DisplayStyle.None : DisplayStyle.Flex;
 		}
 
 		private static string UnjoinableSessionKey(UnjoinableSessionReason reason) => reason switch
@@ -252,27 +220,11 @@ namespace Anaglyph.LaserTag.Interface
 			_ => null
 		};
 
-		private void OnHostModeSettingChanged(int _) => RefreshHostModes();
-
 		private void RefreshHostModes()
 		{
 			bool bluetoothOn = !connectivity.HasBluetoothState || connectivity.BluetoothIsEnabled;
 			hostModePicker?.Refresh(connectivity.WifiIsEnabled, connectivity.HasLocalNetwork,
 				connectivity.HasFullInternet, bluetoothOn);
-		}
-
-		private void UpdateManualConnectionFields(bool usingRelay)
-		{
-			ipFieldRow.style.display = usingRelay ? DisplayStyle.None : DisplayStyle.Flex;
-			roomFieldRow.style.display = usingRelay ? DisplayStyle.Flex : DisplayStyle.None;
-		}
-
-		private void Connect()
-		{
-			if (useRelayToggle.value)
-				NetcodeManagement.ConnectUnityServices(roomField.value);
-			else
-				NetcodeManagement.ConnectLAN(ipField.value);
 		}
 
 		private void ConnectToOperator()
@@ -286,11 +238,21 @@ namespace Anaglyph.LaserTag.Interface
 
 		private void OnOperatorQRScanningChanged(bool _) => RefreshSessionConnectionState();
 
-		private void OnNavPageChange(NavPage page) => RefreshSessionConnectionState();
-
-		private void OnPanelVisibilityChanged(bool visible)
+		private void OnNavPageChange(NavPage page)
 		{
-			if (!visible) discoveryPaused = false;
+			if (page == joinPage && discoveryPaused)
+				ResumeDiscovery();
+			else
+				RefreshSessionConnectionState();
+		}
+
+		private void OnSessionVisibilityChanged(bool visible)
+		{
+			if (!visible)
+			{
+				discoveryPaused = false;
+				alerts.Hide(disconnectConfirmation);
+			}
 			if (visible && OperatorQRScanner.IsScanning)
 				OperatorQRScanner.StopScanning();
 
@@ -302,58 +264,77 @@ namespace Anaglyph.LaserTag.Interface
 			if (discoveryPaused || OperatorQRScanner.IsScanning)
 				return false;
 
-			return !panel.IsVisible || mainMenu.SettingsSelected || navView.CurrentPage == homePage;
+			return !mainMenu.SessionVisible || mainMenu.SettingsSelected ||
+				navView.CurrentPage == homePage || navView.CurrentPage == joinPage;
 		}
 
 		private void RefreshSessionConnectionState()
 		{
 			sessionDiscoveryController?.SetMenuAllowsListening(AutomaticDiscoveryAllowed());
 			if (sessionDiscoveryStatus == null) return;
-			sessionDiscoveryStatus.style.display = discoveryPaused ? DisplayStyle.None : DisplayStyle.Flex;
-			resumeDiscovery.style.display = discoveryPaused ? DisplayStyle.Flex : DisplayStyle.None;
-			sessionDiscoveryStatus.Flashing = !discoveryPaused && panel.IsVisible && !mainMenu.SettingsSelected &&
-				!mainMenu.MatchSelected && navView.CurrentPage == homePage;
+			sessionDiscoveryStatus.parent.EnableInClassList("discovery-paused", discoveryPaused);
+			bool scanning = !discoveryPaused && mainMenu.SessionVisible && !OperatorQRScanner.IsScanning;
+			sessionDiscoveryStatus.Flashing = scanning && navView.CurrentPage == homePage;
+			joinThrobber.Running = scanning && navView.CurrentPage == joinPage;
+			sessionThrobber.Running = mainMenu.SessionVisible && navView.CurrentPage?.name == "session-page";
 		}
 
 		private void OnNetcodeStateChanged(NetcodeState state)
 		{
+			if (state != NetcodeState.Connected) ClearDisconnectConfirmation();
 			if (state != NetcodeState.Disconnected) discoveryPaused = false;
 			RefreshSessionConnectionState();
-			if (state == NetcodeState.Disconnected) return;
-			string address = SessionAddress();
-			foreach (Label label in sessionAddresses) label.text = address;
-			if (state == NetcodeState.Connecting) SetSessionState(SessionState.Connecting);
-			else OnLocalizedChanged(ColocationManager.IsLocalized);
-		}
-
-		private static string SessionAddress()
-		{
-			NetworkTransport transport = Manager?.NetworkConfig?.NetworkTransport;
-			if (transport == null) return "";
-			if (transport.GetType().Name == "DistributedAuthorityTransport")
-				return MenuCopy.Format("ConnectionMenu", "session.relay", NetcodeManagement.CurrentSessionName);
-			if (transport is UnityTransport unityTransport && Manager.IsListening)
-				return unityTransport.ConnectionData.Address;
-			return "";
-		}
-
-		private void OnLocalizedChanged(bool isLocalized)
-		{
-			if (NetcodeManagement.State == NetcodeState.Connected)
-				SetSessionState(isLocalized ? SessionState.Connected : SessionState.Colocating);
-		}
-
-		private void SetSessionState(SessionState state)
-		{
-			string key = state switch
+			words.Hosting = NetcodeManagement.IsHosting;
+			string address = "";
+			bool relay = false;
+			if (state != NetcodeState.Disconnected)
 			{
-				SessionState.Connecting => "session.connecting",
-				SessionState.Colocating => "session.aligning",
-				_ => Manager != null && Manager.CurrentSessionOwner == Manager.LocalClientId
-					? "session.hosting" : "session.connected"
-			};
-			string text = MenuCopy.Get("ConnectionMenu", key);
-			foreach (Label label in sessionStates) label.text = text;
+				NetworkTransport transport = Manager?.NetworkConfig?.NetworkTransport;
+				relay = transport?.GetType().Name == "DistributedAuthorityTransport";
+				if (relay) address = NetcodeManagement.CurrentSessionName;
+				else if (transport is UnityTransport unityTransport &&
+					(Manager.IsListening || string.IsNullOrEmpty(NetcodeManagement.DirectSessionToken)))
+					address = unityTransport.ConnectionData.Address;
+			}
+
+			if (state == NetcodeState.Connecting)
+			{
+				sessionAddress.style.display = string.IsNullOrEmpty(address) ? DisplayStyle.None : DisplayStyle.Flex;
+				sessionAddress.text = relay ? MenuCopy.Format("ConnectionMenu", "session.relay", address) : address;
+			}
+			foreach (Label label in connectAddresses) label.text = address;
+			if (state == NetcodeState.Connected)
+				disconnectConfirmation ??= ConfigureLeaveSession(leaveButtons, NetcodeManagement.IsHosting, Disconnect);
+		}
+
+		private static bool CanConnect => NetcodeManagement.State == NetcodeState.Disconnected &&
+			!NetcodeManagement.IsHosting && Manager != null && !Manager.IsListening && !Manager.ShutdownInProgress;
+
+		private void Host(NetcodeManagement.Protocol mode)
+		{
+			if (!CanConnect) return;
+			words.ConnectionButton = HostModePicker.ButtonName(mode);
+			NetcodeManagement.Host(mode);
+		}
+
+		private void BindJoin(VisualElement root, string fieldName, string buttonName, string value,
+			Action<string> remember, Action<string> connect)
+		{
+			TextField field = Require<TextField>(root, fieldName);
+			Button submit = Require<Button>(root, buttonName);
+			field.SetValueWithoutNotify(value);
+			submit.SetEnabled(!string.IsNullOrWhiteSpace(value));
+			bindings.Value(field, change =>
+			{
+				remember(change.newValue);
+				submit.SetEnabled(!string.IsNullOrWhiteSpace(change.newValue));
+			});
+			bindings.Click(submit, () =>
+			{
+				if (!CanConnect || string.IsNullOrWhiteSpace(field.value)) return;
+				words.ConnectionButton = buttonName;
+				connect(field.value.Trim());
+			});
 		}
 
 		private void OpenHostSettings()
@@ -363,12 +344,6 @@ namespace Anaglyph.LaserTag.Interface
 					"host-mode.blocked.no-camera.details"));
 			else
 				navView.GoToPage("host-settings-page");
-		}
-
-		private void Host()
-		{
-			if (hostModePicker.SelectedMode is { } mode)
-				NetcodeManagement.Host(mode);
 		}
 
 		private void OnWifiEnabledChanged(bool isEnabled)
@@ -436,9 +411,27 @@ namespace Anaglyph.LaserTag.Interface
 			IsError = true
 		};
 
-		private void HandleMatchBack()
+		public static Alert ConfigureLeaveSession(IEnumerable<Button> buttons, bool hosting, Action disconnect)
 		{
-			if (NetcodeManagement.State == NetcodeState.Connected) Disconnect();
+			string leaveKey = hosting ? "session.stop-hosting" : "ConnectionSessionPage.disconnect-button.text";
+			foreach (Button button in buttons)
+				button.SetBinding("text", MenuCopy.String("ConnectionMenu", leaveKey));
+
+			return new Alert
+			{
+				Title = MenuCopy.String("ConnectionMenu", hosting ? "session.confirm-stop-hosting" : "session.confirm-disconnect"),
+				PrimaryText = MenuCopy.String("ConnectionMenu", leaveKey),
+				PrimaryIsDestructive = true,
+				Primary = disconnect,
+				SecondaryText = MenuCopy.String("ConnectionMenu", "session.cancel"),
+				UserDismissible = true
+			};
+		}
+
+		private void ClearDisconnectConfirmation()
+		{
+			alerts.Hide(disconnectConfirmation);
+			disconnectConfirmation = null;
 		}
 
 		private void Disconnect()

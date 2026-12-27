@@ -22,6 +22,7 @@ namespace Anaglyph.LaserTag.Interface
 
 		private readonly UIEventBindings bindings = new();
 
+		private NavView sessionNavigation;
 		private NavView navView;
 		private NavPage consolePage;
 		private InGameConsoleView consoleView;
@@ -37,16 +38,15 @@ namespace Anaglyph.LaserTag.Interface
 		private Toggle lightEffectsToggle;
 		private Label provisioningStatus;
 		private Button unprovisionButton;
-		private NavButton operatorProvisioningButton;
+		private Button provisioningSidebarButton, provisioningListButton;
 		private Button dominantEyeLeftButton, dominantEyeRightButton;
 		private Button dominantHandLeftButton, dominantHandRightButton;
+		private Label dominantEyeValue, dominantHandValue;
 		private bool showDebugMesh;
-		private UIToolkitPanelXRSetup panel;
 		private MainMenuController menu;
 
 		private void Awake()
 		{
-			panel = GetComponent<UIToolkitPanelXRSetup>();
 			menu = GetComponentInParent<MainMenuController>();
 		}
 
@@ -62,17 +62,24 @@ namespace Anaglyph.LaserTag.Interface
 			root = Require<VisualElement>(root, "settings-view");
 			root.MakeButtonsActOnPress();
 
+			sessionNavigation = root.GetFirstAncestorOfType<NavView>();
+			bindings.Navigation(sessionNavigation, HandleSessionPageChanged);
+			BindNavigation(root, bindings);
 			navView = NavView.RequireIn(root);
-			consolePage = navView.GetPage("console-page");
+			// Sliding the full-width page would carry the controls across the XR sidebar.
+			navView.CreatePageTransition = (previous, next) => menu.OnScreen
+				? null : progress => MenuWordTransition.Fade(previous, next, progress);
+			consolePage = sessionNavigation.GetPage("console-page");
 
 			// the console only processes log messages while its page is on screen
 			consoleView = new InGameConsoleView(consolePage);
-			navView.Changed += OnNavPageChange;
 
 			dominantEyeLeftButton = Require<Button>(root, "dominant-eye-left-button");
 			dominantEyeRightButton = Require<Button>(root, "dominant-eye-right-button");
 			dominantHandLeftButton = Require<Button>(root, "dominant-hand-left-button");
 			dominantHandRightButton = Require<Button>(root, "dominant-hand-right-button");
+			dominantEyeValue = Require<Label>(root, "dominant-eye-value");
+			dominantHandValue = Require<Label>(root, "dominant-hand-value");
 			bindings.Click(dominantEyeLeftButton, () => Dominance.Eye = Handedness.Left);
 			bindings.Click(dominantEyeRightButton, () => Dominance.Eye = Handedness.Right);
 			bindings.Click(dominantHandLeftButton, () => Dominance.Hand = Handedness.Left);
@@ -80,7 +87,6 @@ namespace Anaglyph.LaserTag.Interface
 
 			debugModeToggle = Require<Toggle>(root, "debug-mode-toggle");
 			showDebugMeshToggle = Require<Toggle>(root, "show-debug-mesh-toggle");
-			demoControls = new DemoControlsBinder(navView.GetPage("demo-page"));
 
 			bindings.Value(debugModeToggle,
 				change => AnaglyphDebugging.SetDebugMode(change.newValue));
@@ -113,8 +119,11 @@ namespace Anaglyph.LaserTag.Interface
 			bindings.Value(forceCamera2Toggle, change => PassthroughFrames.ForceCamera2 = change.newValue);
 			forceCamera2Toggle.SetValueWithoutNotify(PassthroughFrames.ForceCamera2);
 
-			if (!Debug.isDebugBuild)
+			if (Debug.isDebugBuild)
+				demoControls = new DemoControlsBinder(navView.GetPage("demo-page"));
+			else
 			{
+				Require<Button>(root, "demo-button").style.display = DisplayStyle.None;
 				Require<VisualElement>(root, "alignment-sighting-button").style.display = DisplayStyle.None;
 				forceCamera2Toggle.style.display = DisplayStyle.None;
 			}
@@ -124,7 +133,8 @@ namespace Anaglyph.LaserTag.Interface
 			lightEffectsToggle = Require<Toggle>(root, "light-effects-toggle");
 			provisioningStatus = Require<Label>(root, "provisioning-status");
 			unprovisionButton = Require<Button>(root, "unprovision-headset-button");
-			operatorProvisioningButton = Require<NavButton>(root, "operator-provisioning-button");
+			provisioningSidebarButton = Require<Button>(Require<VisualElement>(root, "settings-sidebar"), "operator-provisioning-button");
+			provisioningListButton = Require<Button>(Require<VisualElement>(root, "settings-list"), "operator-provisioning-button");
 			bindings.Click(unprovisionButton, UnprovisionHeadset);
 
 			bindings.Value(healthPassthroughTintToggle,
@@ -132,21 +142,59 @@ namespace Anaglyph.LaserTag.Interface
 			bindings.Value(lightEffectsToggle,
 				change => lightEffectsSetting.Value = change.newValue);
 
-			Label version = Require<Label>(root, "version");
-			MenuCopy.SetVariable(version, "version", NetcodeManagement.GameVersion);
+			root.Query<Label>(className: "version").ForEach(version =>
+				MenuCopy.SetVariable(version, "version", NetcodeManagement.GameVersion));
+		}
+
+		internal static void BindNavigation(VisualElement root, UIEventBindings bindings)
+		{
+			NavView details = Require<NavView>(root, "settings-nav");
+			VisualElement sidebar = Require<VisualElement>(root, "settings-sidebar");
+			VisualElement list = Require<VisualElement>(root, "settings-list");
+			NavView session = details.GetFirstAncestorOfType<NavView>();
+			if (session != null)
+				bindings.Click(Require<Button>(root, "console-button"), () => session.GoToPage("console-page"));
+			bindings.Navigation(details, UpdateSidebar);
+			UpdateSidebar(details.CurrentPage);
+
+			void UpdateSidebar(NavPage page)
+			{
+				sidebar.EnableInClassList("settings-sidebar--hidden", page != null && !page.ClassListContains("settings-section"));
+			}
+
+			bindings.Click(Require<Button>(root, "settings-back-button"), () =>
+			{
+				if (details.CanGoBack)
+					details.GoBack();
+				else
+					session?.GoBack();
+			});
+
+			BindCategory("dominance-button", details.FirstPageName);
+			BindCategory("graphics-button", "graphics-page");
+			BindCategory("debugging-button", "debugging-page");
+			BindCategory("about-button", "about-page");
+			BindCategory("operator-provisioning-button", "operator-provisioning-page");
+
+			void BindCategory(string buttonName, string pageName)
+			{
+				NavPage page = details.GetPage(pageName);
+				bindings.Click(Require<Button>(sidebar, buttonName), () => details.GoToRootPage(page));
+				bindings.Click(Require<Button>(list, buttonName), page.NavigateHere);
+			}
 		}
 
 		private void OnEnable()
 		{
 			InitializeUI();
 			MenuCopy.Changed += RefreshHeadsetConfiguration;
+			MenuCopy.Changed += OnDominanceChanged;
 
 			AnaglyphDebugging.DebugModeChanged += OnDebugModeChanged;
 			AlignmentSightingTool.Changed += OnSightingChanged;
 			healthPassthroughTintSetting.Changed += OnHealthPassthroughTintChanged;
 			lightEffectsSetting.Changed += OnLightEffectsChanged;
-			menu.TabChanged += UpdateConsoleVisible;
-			panel.VisibleChanged += OnPanelVisibleChanged;
+			menu.SessionVisibilityChanged += OnSessionVisibilityChanged;
 			HeadsetConfiguration.Changed += RefreshHeadsetConfiguration;
 			Dominance.Changed += OnDominanceChanged;
 
@@ -163,19 +211,17 @@ namespace Anaglyph.LaserTag.Interface
 		{
 			bindings.Dispose();
 			MenuCopy.Changed -= RefreshHeadsetConfiguration;
+			MenuCopy.Changed -= OnDominanceChanged;
 			AnaglyphDebugging.DebugModeChanged -= OnDebugModeChanged;
 			AlignmentSightingTool.Changed -= OnSightingChanged;
 			healthPassthroughTintSetting.Changed -= OnHealthPassthroughTintChanged;
 			lightEffectsSetting.Changed -= OnLightEffectsChanged;
-			menu.TabChanged -= UpdateConsoleVisible;
-			if (panel != null) panel.VisibleChanged -= OnPanelVisibleChanged;
+			if (menu != null) menu.SessionVisibilityChanged -= OnSessionVisibilityChanged;
 			HeadsetConfiguration.Changed -= RefreshHeadsetConfiguration;
 			Dominance.Changed -= OnDominanceChanged;
 			if (navView != null)
-			{
-				navView.Changed -= OnNavPageChange;
-				navView = null;
-			}
+				navView.CreatePageTransition = null;
+			navView = null;
 
 			consoleView?.Dispose();
 			consoleView = null;
@@ -184,20 +230,23 @@ namespace Anaglyph.LaserTag.Interface
 			consolePage = null;
 		}
 
-		private void OnPanelVisibleChanged(bool visible)
+		private void OnSessionVisibilityChanged(bool visible)
 		{
 			UpdateConsoleVisible();
 		}
 
-		private void OnNavPageChange(NavPage page)
+		private void HandleSessionPageChanged(NavPage page)
 		{
+			// A modal covers Settings without removing it from the navigation history.
+			if (!menu.SettingsSelected && page == sessionNavigation.History[^1] && navView.History.Count > 1)
+				navView.GoToPage(navView.History[0]);
 			UpdateConsoleVisible();
 		}
 
 		// redrawing the log is expensive, so the console only listens while it is on screen
 		private void UpdateConsoleVisible()
 		{
-			consoleView?.SetVisible(panel.IsVisible && menu.SettingsSelected && navView?.CurrentPage == consolePage);
+			consoleView?.SetVisible(menu.SessionVisible && sessionNavigation.CurrentPage == consolePage);
 		}
 
 		private void OnDebugModeChanged(bool enabled)
@@ -217,6 +266,10 @@ namespace Anaglyph.LaserTag.Interface
 		private void OnDominanceChanged()
 		{
 			const string selected = "option--selected";
+			string left = MenuCopy.Get("SettingsMenu", "dominance.left");
+			string right = MenuCopy.Get("SettingsMenu", "dominance.right");
+			dominantEyeValue.text = Dominance.Eye == Handedness.Left ? left : right;
+			dominantHandValue.text = Dominance.Hand == Handedness.Left ? left : right;
 			dominantEyeLeftButton.EnableInClassList(selected, Dominance.Eye == Handedness.Left);
 			dominantEyeRightButton.EnableInClassList(selected, Dominance.Eye == Handedness.Right);
 			dominantHandLeftButton.EnableInClassList(selected, Dominance.Hand == Handedness.Left);
@@ -269,7 +322,11 @@ namespace Anaglyph.LaserTag.Interface
 				? MenuCopy.Format("SettingsMenu", locked ? "provisioning.host-locked" : "provisioning.host", HeadsetConfiguration.PinnedHostAddress)
 				: MenuCopy.Get("SettingsMenu", locked ? "provisioning.locked" : "provisioning.none");
 			unprovisionButton.style.display = provisioned ? DisplayStyle.Flex : DisplayStyle.None;
-			operatorProvisioningButton.style.display = provisioned ? DisplayStyle.Flex : DisplayStyle.None;
+			DisplayStyle access = provisioned ? DisplayStyle.Flex : DisplayStyle.None;
+			provisioningSidebarButton.style.display = access;
+			provisioningListButton.style.display = access;
+			if (!provisioned && navView.CurrentPage?.name == "operator-provisioning-page")
+				navView.GoToRootPage(navView.GetPage(navView.FirstPageName));
 		}
 	}
 }

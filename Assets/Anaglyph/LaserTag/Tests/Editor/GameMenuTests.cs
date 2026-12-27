@@ -54,14 +54,15 @@ namespace Anaglyph.LaserTag.Tests
 			LocalizationSettings.SelectedLocale = AssetDatabase.LoadAssetAtPath<Locale>(
 				"Assets/Anaglyph/LaserTag/Localization/English.asset");
 			window = ScriptableObject.CreateInstance<MenuPresentationTestWindow>();
-			window.position = new Rect(100, 100, 440, 500);
 			window.Show();
+			window.position = new Rect(100, 100, 760, 540);
 			window.rootVisualElement.styleSheets.Add(AssetDatabase.LoadAssetAtPath<ThemeStyleSheet>(
 				"Assets/Anaglyph/LaserTag/Interface/LaserTagRuntimeTheme.tss"));
 			VisualElement shell = AssetDatabase.LoadAssetAtPath<VisualTreeAsset>(
 				"Assets/Anaglyph/LaserTag/Interface/Main Menu/MainMenu.uxml").CloneTree();
-			shell.style.width = 400;
-			shell.style.height = 448;
+			shell.style.width = 720;
+			shell.style.height = 480;
+			shell.style.flexShrink = 0;
 			window.rootVisualElement.Add(shell);
 			NavView session = shell.Q<NavView>("session-nav");
 			session.GoToPage("match-session-page");
@@ -79,7 +80,7 @@ namespace Anaglyph.LaserTag.Tests
 			Bind();
 		}
 
-		private bool StartOffered => root.Q<Button>("start-button").style.display.value == DisplayStyle.Flex;
+		private bool MapReady => root.Q<Button>("start-match-button").enabledSelf;
 		private Button Entry(string prefabId) => match.Q<Button>("match-object-" + prefabId);
 		private MapEditor.MapObject Prefab(Func<MapEditor.MapObject, bool> matches)
 		{
@@ -116,27 +117,32 @@ namespace Anaglyph.LaserTag.Tests
 		}
 
 		[UnityTest]
-		public IEnumerator MatchUsesTheSessionNavigationHeader()
+		public IEnumerator MatchAndPlayingHaveSessionControls()
 		{
 			yield return Layout();
 			NavPage page = root.GetFirstAncestorOfType<NavPage>();
-			NavHeader header = page.Q<NavHeader>("match-header");
-			Assert.That(header.Q<NavButton>().worldBound.height, Is.GreaterThan(0));
-			Assert.That(header.Q<Label>("session-address"), Is.Not.Null);
-			Assert.That(page.ParentView.CanGoBack, Is.True);
+			VisualElement header = match.CurrentPage.Q("match-header");
+			Assert.That(header.Q<Button>("match-back-button"), Is.Null);
+			Assert.That(header.Q<Label>(className: "menu-word").pickingMode, Is.EqualTo(PickingMode.Ignore));
+			Assert.That(window.rootVisualElement.Q("menu-status"), Is.Null);
+			foreach (string name in new[] { "match-page", "playing-page" })
+			{
+				NavPage destination = match.GetPage(name);
+				Assert.That(destination.Q<Label>("connect-address").pickingMode, Is.EqualTo(PickingMode.Ignore));
+				Assert.That(destination.Q<Button>("open-settings-button"), Is.Not.Null);
+				Assert.That(destination.Q<Button>("leave-session-button"), Is.Not.Null);
+			}
+			Assert.That(page.ParentView.CanGoBack, Is.False);
 			Assert.That(match.resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex));
 			Assert.That(maps.resolvedStyle.display, Is.EqualTo(DisplayStyle.None));
-			Assert.That(menu.AtMatchRoot, Is.True);
-			Assert.That(match.CurrentPage.Q<NavHeader>().resolvedStyle.display, Is.EqualTo(DisplayStyle.None));
-			Assert.That(page.layout.size, Is.EqualTo(new Vector2(400, 400)));
-			VisualElement tabs = window.rootVisualElement.Q("menu-tabs");
-			Assert.That(tabs.layout.size, Is.EqualTo(new Vector2(400, 48)));
-			foreach (VisualElement tab in tabs.Children())
-				Assert.That(tab.worldBound.yMin, Is.EqualTo(page.worldBound.yMax).Within(0.1f));
-			Assert.That(tabs[0].worldBound.xMax, Is.LessThan(tabs[1].worldBound.xMin));
-			Assert.That(page.resolvedStyle.borderTopWidth, Is.EqualTo(2));
+			Assert.That(match.CurrentPage.Q<NavHeader>(), Is.Null);
+			Assert.That(match.CurrentPage.Q("match-grid").worldBound.height, Is.GreaterThan(0));
+			Assert.That(page.layout.size, Is.EqualTo(new Vector2(720, 480)));
+			Assert.That(page.resolvedStyle.backgroundColor.a, Is.Zero);
+			Assert.That(window.rootVisualElement.Q("menu-tabs"), Is.Null);
+			Assert.That(page.resolvedStyle.borderTopWidth, Is.Zero);
 			Assert.That(root.Q("game-menu-panel").resolvedStyle.borderTopWidth, Is.Zero);
-			Assert.That(root.Q("game-menu-panel").layout.height + header.layout.height, Is.EqualTo(page.contentRect.height).Within(0.1f));
+			Assert.That(root.Q("game-menu-panel").layout.height, Is.EqualTo(page.contentRect.height).Within(0.1f));
 		}
 
 		[TestCase(MatchState.Mustering)]
@@ -186,36 +192,39 @@ namespace Anaglyph.LaserTag.Tests
 		}
 
 		[Test]
-		public void PanelFitsInsideXrTouchArea()
+		public void XrTouchAreaMatchesControlsInsideLargerDocument()
 		{
 			GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Anaglyph/LaserTag/Interface/Main Menu/Menu.prefab");
 			UIToolkitPanelXRSetup panel = prefab.GetComponent<MainMenuController>().GamePanel;
 			Assert.That(panel.GetComponent<ConnectionMenu>(), Is.Not.Null);
 			Assert.That(panel.GetComponent<SettingsMenu>(), Is.Not.Null);
 			Assert.That(panel.GetComponent<GameMenu>(), Is.Not.Null);
-			Assert.That(panel.GetComponent<UIDocument>().worldSpaceSize, Is.EqualTo(new Vector2(400, 448)));
+			Assert.That(panel.GetComponent<UIDocument>().worldSpaceSize, Is.EqualTo(new Vector2(1440, 800)));
+			Assert.That(panel.ContentSizeInLocalUnits, Is.EqualTo(new Vector2(7.2f, 4.8f)));
 			BoxCollider collider = panel.GetComponent<BoxCollider>();
-			Assert.That(collider.size.x, Is.EqualTo(panel.PanelSizeInLocalUnits.x).Within(.001f));
-			Assert.That(collider.size.y, Is.EqualTo(panel.PanelSizeInLocalUnits.y).Within(.001f));
+			Assert.That(collider.size.x, Is.EqualTo(panel.ContentSizeInLocalUnits.x).Within(.001f));
+			Assert.That(collider.size.y, Is.EqualTo(panel.ContentSizeInLocalUnits.y).Within(.001f));
 		}
 
 		[UnityTest]
-		public IEnumerator SetupMapIsAlwaysOfferedAndStartOnlyOnceTheMapIsReady()
+		public IEnumerator StartOpensSetupUntilTheMapIsReady()
 		{
-			var setup = root.Q<Button>("setup-map-button");
-			var startOnHand = root.Q<Button>("start-match-button");
+			Button setup = root.Q<Button>("setup-map-button");
+			Button start = root.Q<Button>("start-button");
+			Button startOnHand = root.Q<Button>("start-match-button");
 			Call("RefreshMatchObjects");
 			yield return Layout();
-			Assert.That(setup.text, Is.EqualTo("Set up map"));
+			Assert.That(setup.text, Is.EqualTo("Map"));
+			Assert.That(start.text, Is.EqualTo("Start"));
+			Assert.That(start.resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex));
 			Assert.That(setup.resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex));
-			Assert.That(StartOffered, Is.False);
+			Assert.That(MapReady, Is.False);
 
-			Press(setup);
-			Assert.That(menu.AtMatchRoot, Is.False);
+			Press(start);
 			Assert.That(root.GetFirstAncestorOfType<NavPage>().ParentView.CanGoBack, Is.False);
 			Assert.That(match.CurrentPage.name, Is.EqualTo(MatchObjectsBinder.PageName));
 			Assert.That(MapEditor.MapEditor.IsActive, Is.True);
-			Assert.That(match.Query<Button>(className: MatchObjectsBinder.EntryUssClassName).ToList().Count, Is.EqualTo(4));
+			Assert.That(match.Query<Button>(className: MatchObjectsBinder.EntryUssClassName).ToList().Count, Is.EqualTo(5));
 			var redBase = Prefab(p => p.GetComponent<TeamBase>() != null);
 			Assert.That(Entry(redBase.PrefabId).ClassListContains(MatchObjectsBinder.NeededUssClassName), Is.True);
 			Assert.That(startOnHand.enabledSelf, Is.False);
@@ -230,7 +239,9 @@ namespace Anaglyph.LaserTag.Tests
 
 			match.GoBack();
 			Assert.That(MapEditor.MapEditor.IsActive, Is.False);
-			Assert.That(StartOffered, Is.True, "A map that is set up starts from the match page.");
+			Assert.That(MapReady, Is.True);
+			Press(setup);
+			Assert.That(match.CurrentPage.name, Is.EqualTo(MatchObjectsBinder.PageName));
 		}
 
 		[Test]
@@ -267,7 +278,7 @@ namespace Anaglyph.LaserTag.Tests
 
 			points.value = 0;
 			Call("RefreshMatchObjects");
-			Assert.That(StartOffered, Is.True, "Kills need no flag.");
+			Assert.That(MapReady, Is.True, "Kills need no flag.");
 
 			points.value = 1;
 			AddFlag(Teams.Red);
@@ -275,7 +286,7 @@ namespace Anaglyph.LaserTag.Tests
 			{
 				respawn.value = respawnChoice;
 				Call("RefreshMatchObjects");
-				Assert.That(StartOffered, Is.False, "One team's flag is not enough.");
+				Assert.That(MapReady, Is.False, "One team's flag is not enough.");
 				Assert.That(Entry(flag.PrefabId).ClassListContains(MatchObjectsBinder.NeededUssClassName), Is.True);
 			}
 
@@ -284,12 +295,12 @@ namespace Anaglyph.LaserTag.Tests
 			{
 				respawn.value = respawnChoice;
 				Call("RefreshMatchObjects");
-				Assert.That(StartOffered, Is.True);
+				Assert.That(MapReady, Is.True);
 			}
 
 			points.value = 0;
 			Call("RefreshMatchObjects");
-			Assert.That(StartOffered, Is.True);
+			Assert.That(MapReady, Is.True);
 		}
 
 		[Test]

@@ -12,17 +12,24 @@ See [Main menu structure](Main%20Menu/README.md) for controller composition, sha
 | Change | Start here |
 | --- | --- |
 | Reusable controls, navigation and input | [Anaglyph.Menu](../../Menu). Controls expose USS classes for the game to style. |
-| Fonts, interaction sounds and touch visibility | `LaserTagRuntimeTheme.tss`, `Resources/LaserTagTouchTheme.tss` and `Sounds/UI Sounds.asset` |
+| Player typography | `.main-menu.player-ui` in [MainMenu.uss](Main%20Menu/MainMenu.uss) selects [Delta Ray](../../../Resources/Fonts/DeltaRay%20SDF.asset) for XR and phones with DINish Expanded and Zector fallbacks. Menu prose, instructions and logs use [DINish Expanded](../../../Resources/Fonts/DINishExpanded-Regular.ttf). Other player screens use [SquareType B](../../../Resources/Fonts/SquareTypeB%20SDF.asset). Operator keeps its DINish faces. |
+| Interaction sounds and touch visibility | `LaserTagRuntimeTheme.tss`, `Resources/LaserTagTouchTheme.tss` and `Sounds/UI Sounds.asset` |
 | Common control styles and panel colors | [LaserTagStyle.uss](LaserTagStyle.uss) |
-| XR tabs, session header, Gate, Secrets, status bar and phone overlay | [MainMenu.uss](Main%20Menu/MainMenu.uss) |
-| Discovery and hosting, match setup, or settings | `ConnectionMenu.uss`, `GameMenu.uss` or `SettingsMenu.uss` beside the matching UXML |
+| Title, hosting and session status | [ConnectionHomePage.uxml](Main%20Menu/Connection/ConnectionHomePage.uxml), [ConnectionHostSettingsPage.uxml](Main%20Menu/Connection/ConnectionHostSettingsPage.uxml) and [ConnectionMenu.uxml](Main%20Menu/Connection/ConnectionMenu.uxml) |
+| Player match pages | [PlayerMatchSettingsPage.uxml](Main%20Menu/Game/PlayerMatchSettingsPage.uxml) and [PlayerMatchPlayingPage.uxml](Main%20Menu/Game/PlayerMatchPlayingPage.uxml) |
+| Settings | [SettingsMenu.uxml](Main%20Menu/Settings/SettingsMenu.uxml) and [SettingsHomePage.uxml](Main%20Menu/Settings/SettingsHomePage.uxml) |
+| Shared headers, Gate, Secrets and phone overlay | [MainMenu.uss](Main%20Menu/MainMenu.uss) |
 | Shared map and match forms | [Shared/Game](Shared/Game/README.md) |
 | Desktop tabs, split views, device list and popups | [OperatorStyle.uss](../Operator/OperatorStyle.uss) |
-| Map editor palette | [MapEditorPalette.uxml](../MapEditor/MapEditorPalette.uxml) and its matching stylesheet |
+| Match placement palette | [GameMatchObjectsPage.uxml](Main%20Menu/Game/GameMatchObjectsPage.uxml) and [GameMenu.uss](Main%20Menu/Game/GameMenu.uss) |
+| Map catalog editor palette | [MapEditorPalette.uxml](../MapEditor/MapEditorPalette.uxml) and its matching stylesheet |
 
-Open the owning menu in UI Builder to preview a page with its styles. Page templates
-inherit the menu's sheets. Shared sections used independently carry their own styles.
-The phone overlay copies the sheets from `MainMenu.uxml` for its tabs and camera controls.
+Open the page's UXML in UI Builder. Select an element and use **Inlined Styles**
+for changes specific to it. Keep shared styles, interaction states and device
+overrides in the corresponding USS. An inline value takes priority over those rules.
+Select **Laser Tag Touch Theme** and resize the canvas to check phone layouts.
+
+The phone overlay copies the sheets from `MainMenu.uxml` for its menu and camera actions.
 
 ## Editing words
 

@@ -317,7 +317,7 @@ namespace Anaglyph.LaserTag.Tests
 		}
 
 		[UnityTest]
-		public IEnumerator GameMenuKeepsItsViewportAndUsesAnOpaqueModalSurface()
+		public IEnumerator GameMenuFillsItsViewportAndKeepsTheModalSurfaceTransparent()
 		{
 			root.Clear();
 			var game = AssetDatabase.LoadAssetAtPath<VisualTreeAsset>(
@@ -328,13 +328,12 @@ namespace Anaglyph.LaserTag.Tests
 			nav.TransitionDurationMs = 1000;
 			yield return Layout();
 			Vector2 viewport = nav.layout.size;
-			var panel = game.Q("game-menu-panel");
-			Assert.That(panel.layout.width, Is.EqualTo(400).Within(.5f));
-			Assert.That(panel.layout.height, Is.EqualTo(400).Within(.5f));
+			VisualElement panel = game.Q("game-menu-panel");
+			Assert.That(panel.layout.size, Is.EqualTo(root.contentRect.size));
+			Assert.That(panel.resolvedStyle.backgroundColor.a, Is.Zero);
 			Assert.That(game.Q("game-menu-tabs"), Is.Null);
-			var header = game.Q<NavView>("match-nav").Q<NavHeader>();
-			Assert.That(header.resolvedStyle.visibility, Is.EqualTo(Visibility.Visible));
-			Assert.That(header.worldBound.height, Is.GreaterThan(0));
+			Assert.That(game.Q("match-grid").worldBound.height, Is.GreaterThan(0));
+			Assert.That(game.Q<Button>("start-button").worldBound.height, Is.GreaterThan(0));
 			var first = nav.CurrentPage;
 			var maps = game.Q<NavView>("maps-nav");
 			var match = game.Q<NavView>("match-nav");

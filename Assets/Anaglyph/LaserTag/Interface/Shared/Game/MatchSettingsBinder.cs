@@ -33,7 +33,8 @@ namespace Anaglyph.LaserTag.Interface
 		private readonly DetentField roundsField;
 		private readonly DetentField damageField;
 		private readonly DetentField respawnField;
-		private readonly DetentField extraBotsField;
+		private readonly DetentField botsField;
+		private readonly string infiniteRoundsLabel;
 
 		private readonly UIEventBindings bindings = new();
 
@@ -44,7 +45,7 @@ namespace Anaglyph.LaserTag.Interface
 		/// <summary>Opens map setup, where a menu has one; a menu without hides it.</summary>
 		public Button SetupMapButton { get; }
 
-		public MatchSettingsBinder(VisualElement root)
+		public MatchSettingsBinder(VisualElement root, string infiniteRoundsLabel = null)
 		{
 			pointsField = Require<DetentField>(root, "points-field");
 			endField = Require<DetentField>(root, "end-field");
@@ -53,9 +54,9 @@ namespace Anaglyph.LaserTag.Interface
 			roundsField = Require<DetentField>(root, "rounds-field");
 			damageField = Require<DetentField>(root, "damage-field");
 			respawnField = Require<DetentField>(root, "respawn-field");
-			extraBotsField = Require<DetentField>(root, "extra-bots-field");
-			extraBotsField.SetTicks(MatchSettings.MaxExtraBots + 1);
-			extraBotsField.FormatValue = choice => choice.ToString();
+			botsField = Require<DetentField>(root, "bots-field");
+			botsField.SetTicks(MatchSettings.MaxBots - MatchSettings.MinBots + 1);
+			botsField.FormatValue = choice => BotCount(choice).ToString();
 			StartButton = Require<Button>(root, "start-button");
 			SetupMapButton = Require<Button>(root, "setup-map-button");
 
@@ -65,8 +66,9 @@ namespace Anaglyph.LaserTag.Interface
 			scoreTargetField.FormatValue = choice => (choice + MinScoreTarget).ToString();
 			roundsField.SetSegments(InfiniteRoundsChoice + 1);
 			roundsField.AddMarkClass(InfiniteRoundsChoice, "match-segment--arrow");
+			this.infiniteRoundsLabel = infiniteRoundsLabel;
 			FormatRounds();
-			MenuCopy.Changed += FormatRounds;
+			if (infiniteRoundsLabel == null) MenuCopy.Changed += FormatRounds;
 
 			pointsField.SetValueWithoutNotify(matchSettings.pointsPerFlagCapture > 0 ? PointsForFlagCapturesChoice : PointsForKillsChoice);
 			// Winning by both time and score shows as score.
@@ -80,7 +82,7 @@ namespace Anaglyph.LaserTag.Interface
 			// A timed respawn shows as at base.
 			RespawnCondition shownRespawn = matchSettings.respawnCondition == RespawnCondition.Timer ? RespawnCondition.InBases : matchSettings.respawnCondition;
 			respawnField.SetValueWithoutNotify(RespawnChoices.IndexOf(shownRespawn));
-			extraBotsField.SetValueWithoutNotify(matchSettings.extraBots);
+			botsField.SetValueWithoutNotify(matchSettings.botCount - MatchSettings.MinBots);
 
 			SetPoints(pointsField.value);
 			SetEnd(endField.value);
@@ -101,7 +103,7 @@ namespace Anaglyph.LaserTag.Interface
 			bindings.Value(roundsField, change => SetRounds(change.newValue));
 			bindings.Value(damageField, change => SetDamage(change.newValue));
 			bindings.Value(respawnField, change => SetRespawnCondition(change.newValue));
-			bindings.Value(extraBotsField, change => matchSettings.extraBots = (byte)change.newValue);
+			bindings.Value(botsField, change => matchSettings.botCount = BotCount(change.newValue));
 		}
 
 		public void Dispose()
@@ -113,7 +115,7 @@ namespace Anaglyph.LaserTag.Interface
 		// "Endless" follows the language, so it is looked up again when the language changes
 		private void FormatRounds()
 		{
-			string endless = MenuCopy.Get("GameMenu", "GameMatchSettingsPage.rounds-field.endless");
+			string endless = infiniteRoundsLabel ?? MenuCopy.Get("GameMenu", "GameMatchSettingsPage.rounds-field.endless");
 			roundsField.FormatValue = choice => choice >= InfiniteRoundsChoice ? endless : (choice + MinRounds).ToString();
 		}
 
@@ -143,6 +145,9 @@ namespace Anaglyph.LaserTag.Interface
 			matchSettings.numRounds = choice >= InfiniteRoundsChoice
 				? (byte)0
 				: (byte)Mathf.Clamp(choice + MinRounds, MinRounds, MaxRounds);
+
+		private static byte BotCount(int choice) =>
+			(byte)Mathf.Clamp(choice + MatchSettings.MinBots, MatchSettings.MinBots, MatchSettings.MaxBots);
 
 		private void SetDamage(int choice) =>
 			matchSettings.damageMultiplier = DamageMultiplierChoices[ClampChoice(choice, DamageMultiplierChoices.Length)];

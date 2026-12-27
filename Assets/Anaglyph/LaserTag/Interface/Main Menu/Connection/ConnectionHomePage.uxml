@@ -1,25 +1,44 @@
 <ui:UXML xmlns:ui="UnityEngine.UIElements" editor-extension-mode="False">
-    <Anaglyph.Menu.NavHeader>
-        <Bindings>
-            <UnityEngine.Localization.LocalizedString property="Title" table="ConnectionMenu" entry="ConnectionHomePage.navheader-2.title"/>
-        </Bindings>
-    </Anaglyph.Menu.NavHeader>
-    <ui:VisualElement class="panel-content">
-        <Anaglyph.Menu.FlashingLabel name="session-discovery-status" class="body-copy session-discovery-status din-expanded bold"/>
-        <ui:Button name="resume-discovery-button" style="display: none;">
-            <Bindings>
-                <UnityEngine.Localization.LocalizedString property="text" table="ConnectionMenu" entry="discovery.resume"/>
-            </Bindings>
-        </ui:Button>
-        <Anaglyph.Menu.NavButton name="manual-connect-button" target="manual-connect-page">
-            <Bindings>
-                <UnityEngine.Localization.LocalizedString property="text" table="ConnectionMenu" entry="ConnectionHomePage.manual-connect-button.text"/>
-            </Bindings>
-        </Anaglyph.Menu.NavButton>
-        <Anaglyph.Menu.NavButton name="host-settings-button" target="host-settings-page">
-            <Bindings>
-                <UnityEngine.Localization.LocalizedString property="text" table="ConnectionMenu" entry="ConnectionHomePage.host-button.text"/>
-            </Bindings>
-        </Anaglyph.Menu.NavButton>
+    <Style src="project://database/Assets/Anaglyph/LaserTag/Interface/LaserTagStyle.uss?fileID=7433441132597879392&amp;guid=9bde092a3b54b4999a5046033ab19531&amp;type=3#LaserTagStyle"/>
+    <Style src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/MainMenu.uss?fileID=7433441132597879392&amp;guid=c1815c0a509a844d382b6283cc18494d&amp;type=3#MainMenu"/>
+    <Style src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/Connection/ConnectionMenu.uss?fileID=7433441132597879392&amp;guid=5f5655591ecfa4454a112726c1337aa8&amp;type=3#ConnectionMenu"/>
+    <ui:VisualElement class="main-menu player-ui connection-home">
+        <ui:VisualElement picking-mode="Ignore" class="lasertag-wordmark" style="background-image: url(&quot;project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/lasertag.svg?fileID=7388822144124034973&amp;guid=2d429af72cf8d4eda97fcb0a0f6b344c&amp;type=3#lasertag&quot;); background-size: contain; background-repeat: no-repeat; background-position-x: left; background-position-y: center;"/>
+        <ui:VisualElement class="action-list" style="width: 100%;">
+            <Anaglyph.Menu.NavButton name="host-settings-button" target="host-settings-page" class="no-press-flash">
+                <ui:Label picking-mode="Ignore" class="action-word">
+                    <Bindings>
+                        <UnityEngine.Localization.LocalizedString property="text" table="ConnectionMenu" entry="ConnectionHomePage.host-button.text"/>
+                    </Bindings>
+                </ui:Label>
+            </Anaglyph.Menu.NavButton>
+            <Anaglyph.Menu.NavButton name="join-button" target="join-page" class="no-press-flash">
+                <ui:Label picking-mode="Ignore" class="action-word">
+                    <Bindings>
+                        <UnityEngine.Localization.LocalizedString property="text" table="ConnectionMenu" entry="ConnectionHomePage.manual-connect-button.text"/>
+                    </Bindings>
+                </ui:Label>
+            </Anaglyph.Menu.NavButton>
+            <Anaglyph.Menu.NavButton name="open-settings-button" target="settings-page" class="no-press-flash">
+                <ui:Label picking-mode="Ignore" class="action-word">
+                    <Bindings>
+                        <UnityEngine.Localization.LocalizedString property="text" table="SettingsMenu" entry="SettingsHomePage.navheader-2.title"/>
+                    </Bindings>
+                </ui:Label>
+            </Anaglyph.Menu.NavButton>
+        </ui:VisualElement>
+        <ui:VisualElement picking-mode="Ignore" class="discovery-line" style="align-self: flex-start; min-height: 28px; flex-direction: row; align-items: center; justify-content: center;">
+            <ui:VisualElement picking-mode="Ignore" class="discovery-light" style="flex-shrink: 0;"/>
+            <Anaglyph.Menu.FlashingLabel name="session-discovery-status" text="searching" class="session-discovery-status" style="margin-top: 0; margin-right: 0; margin-bottom: 0; margin-left: 0; white-space: normal; -unity-text-align: middle-center;">
+                <Bindings>
+                    <UnityEngine.Localization.LocalizedString property="text" table="ConnectionMenu" entry="discovery.searching"/>
+                </Bindings>
+            </Anaglyph.Menu.FlashingLabel>
+            <ui:Button name="resume-discovery-button" class="no-press-flash">
+                <Bindings>
+                    <UnityEngine.Localization.LocalizedString property="text" table="ConnectionMenu" entry="discovery.resume"/>
+                </Bindings>
+            </ui:Button>
+        </ui:VisualElement>
     </ui:VisualElement>
 </ui:UXML>

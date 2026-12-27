@@ -1,101 +1,397 @@
-.session-discovery-status {
-    font-size: 18px;
+.connection-home,
+.host-choices,
+.join-choices,
+.manual-choices,
+.session-progress {
     flex-grow: 1;
-    -unity-text-align: middle-center;
-}
-
-.host-mode-diagram {
+    width: 100%;
+    align-self: center;
     align-items: center;
-    flex-shrink: 0;
-    margin-top: auto;
-    padding-top: var(--spacing-small, 4px);
-    padding-bottom: var(--spacing-small, 4px);
+    justify-content: center;
 }
 
-.unity-button.host-mode-tile {
-    width: 52px;
-    height: 52px;
-    margin: 0;
-    margin-top: var(--spacing-small, 4px);
-    margin-bottom: var(--spacing-small, 4px);
-    padding: 0;
+.connection-home {
+    max-width: 530px;
+    --caption-size: 15px;
+}
+
+.lasertag-wordmark {
+    width: 150%;
+    height: 192px;
+    margin-bottom: 48px;
+}
+
+#host-mode-diagram {
     flex-direction: row;
+    align-self: stretch;
+    justify-content: center;
+}
+
+.main-menu #resume-discovery-button,
+.main-menu .unity-button.host-mode,
+.main-menu .unity-button.join-submit {
+    background-color: transparent;
+    background-image: none;
+    margin: 0;
+    padding: 0;
+    min-height: 48px;
     align-items: center;
-    overflow: hidden;
-    transition: width 0.15s ease-out;
+    justify-content: center;
+    -unity-text-align: middle-center;
+    text-shadow: 0 1px 3px var(--ink);
 }
 
-.unity-button.host-mode-tile.option--selected {
-    width: 180px;
+.main-menu #join-button > .action-word {
+    margin-left: 9px;
 }
 
-.host-mode-tile__icon {
-    width: 34px;
-    height: 34px;
-    margin: 0 9px;
+.main-menu #resume-discovery-button:hover:enabled {
+    color: var(--signal);
+}
+
+.discovery-line {
     flex-shrink: 0;
-    background-size: contain;
-    -unity-background-image-tint-color: var(--secondary);
-}
-
-.host-mode-tile__icon--relay { background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/cloud.svg"); }
-.host-mode-tile__icon--lan { background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/router.svg"); }
-.host-mode-tile__icon--direct { background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/dual.svg"); }
-
-.host-mode-tile__text {
     display: none;
 }
 
-.option--selected > .host-mode-tile__text {
+.session-progress #session-address {
+    color: var(--lilac);
+}
+
+.discovery-line .session-discovery-status {
+    font-size: var(--caption-size);
+    color: var(--ivory);
+}
+
+.discovery-light {
+    background-color: var(--lilac);
+    width: 10px;
+    height: 10px;
+    margin-right: 6px;
+    border-radius: 50%;
+}
+
+.discovery-line .session-discovery-status.flashing-label--dimmed {
+    opacity: 0.74;
+}
+
+.discovery-line.warning,
+.discovery-line.discovery-paused {
     display: flex;
+    max-width: 100%;
 }
 
-.host-mode-tile__text > Label {
+.discovery-line.warning .session-discovery-status {
+    flex-shrink: 1;
+    opacity: 1;
+}
+
+.discovery-paused .discovery-light,
+.discovery-paused .session-discovery-status,
+#resume-discovery-button {
+    display: none;
+}
+
+.discovery-paused #resume-discovery-button {
+    display: flex;
+    color: var(--lilac);
+    font-size: 18px;
+}
+
+.touch-screen .connection-home {
+    max-width: 410px;
+    --caption-size: 14px;
+}
+
+.touch-screen .lasertag-wordmark {
+    width: 100%;
+    height: 76px;
+    margin-bottom: 32px;
+}
+
+.touch-screen .main-menu #join-button > .action-word {
+    margin-left: 7px;
+}
+
+.stacked-screen .connection-home {
+    width: 94%;
+    max-width: 366px;
+    --caption-size: 13px;
+}
+
+.stacked-screen .lasertag-wordmark {
+    height: 68px;
+    margin-bottom: 42px;
+}
+
+.compact-screen .connection-home {
+    max-width: 300px;
+    --caption-size: 12px;
+}
+
+.compact-screen .lasertag-wordmark {
+    height: 56px;
+    margin-bottom: 14px;
+}
+
+.compact-screen .main-menu #join-button > .action-word {
+    margin-left: 5px;
+}
+
+/* Host */
+
+.host-choices {
+    --diagram-width: 120px;
+    --diagram-height: 80px;
+    --mode-size: 36px;
+    --status-size: 16px;
+}
+
+.main-menu #host-mode-diagram > .host-mode {
+    flex-direction: column;
+    flex-grow: 1;
+    flex-basis: 0;
+    max-width: 35%;
+    padding: 8px 0;
+    --mode-color: var(--lilac);
+}
+
+.main-menu #host-mode-diagram > .host-mode--unusable {
+    opacity: 0.6;
+}
+
+.main-menu #host-mode-diagram > .host-mode:hover:enabled {
+    --mode-color: var(--signal);
+    opacity: 1;
+}
+
+.topology {
+    width: var(--diagram-width);
+    height: var(--diagram-height);
+    margin-bottom: 10px;
+    flex-shrink: 0;
+    background-size: contain;
+    background-position: center;
+    background-repeat: no-repeat;
+    -unity-background-image-tint-color: var(--mode-color);
+}
+
+.host-mode__text {
+    align-items: center;
+    max-width: 100%;
+}
+
+.host-mode__text .host-mode__name {
+    font-size: var(--mode-size);
+    color: var(--mode-color);
+    -unity-font-definition: var(--font-bold);
     margin: 0;
-    padding: 0;
 }
 
-.host-mode-tile__name {
+.host-mode__text .host-mode__status {
+    color: var(--ivory);
+    white-space: normal;
+    font-size: var(--status-size);
+    -unity-font-definition: var(--font-regular);
+    margin: 0;
+    -unity-text-align: upper-center;
+}
+
+.touch-screen .host-choices {
+    --diagram-width: 90px;
+    --diagram-height: 60px;
+    --mode-size: 26px;
+    --status-size: 13px;
+}
+
+.touch-screen #host-mode-diagram {
+    align-self: center;
+    width: 100%;
+    max-width: 600px;
+}
+
+.touch-screen .host-choices,
+.touch-screen .join-choices,
+.touch-screen .manual-choices {
+    justify-content: flex-start;
+}
+
+.touch-screen #host-mode-diagram,
+.touch-screen .join-methods {
+    flex-grow: 1;
+}
+
+.stacked-screen #host-mode-diagram {
+    flex-direction: column;
+    align-items: center;
+}
+
+.stacked-screen .main-menu #host-mode-diagram > .host-mode {
+    flex-direction: row;
+    flex-grow: 0;
+    flex-basis: auto;
+    max-width: 100%;
+    width: 272px;
+    min-height: 88px;
+    justify-content: flex-start;
+}
+
+.stacked-screen .topology {
+    margin: 0 32px 0 12px;
+}
+
+.stacked-screen .host-mode__text {
+    align-items: flex-start;
+    flex-shrink: 1;
+}
+
+.stacked-screen .host-mode__text .host-mode__status {
+    -unity-text-align: upper-left;
+}
+
+/* Join */
+
+.join-search {
+    width: 100%;
+    justify-content: center;
+    --action-size: 48px;
+}
+
+.join-status {
+    margin-bottom: 32px;
+}
+
+.join-status .throbber {
+    width: 42px;
+    height: 42px;
+    margin-right: 16px;
+    flex-shrink: 0;
+    color: var(--lilac);
+}
+
+.join-status .unity-label {
+    color: var(--lilac);
+    font-size: 36px;
+    flex-shrink: 1;
+}
+
+.join-status .unity-label.warning {
+    color: var(--ivory);
+    font-size: 24px;
+}
+
+.touch-screen .join-search {
+    flex-grow: 1;
+    width: 90%;
+    max-width: 340px;
+    --action-size: 26px;
+}
+
+.touch-screen .join-status {
+    margin-bottom: 16px;
+}
+
+.touch-screen .join-status .throbber {
+    width: 26px;
+    height: 26px;
+    margin-right: 10px;
+}
+
+.touch-screen .join-status .unity-label {
+    font-size: 20px;
+}
+
+.touch-screen .join-status .unity-label.warning {
+    font-size: 16px;
+}
+
+.join-search .action-word {
+    flex-shrink: 1;
+    max-width: 100%;
+    -unity-text-auto-size: best-fit 14px var(--action-size);
+}
+
+.join-methods {
+    width: 100%;
+    max-width: 460px;
+    justify-content: center;
+}
+
+.join-method {
+    margin: 10px 0;
+}
+
+.join-method .join-label {
+    color: var(--lilac);
+    margin: 0;
+    font-size: 24px;
     -unity-font-definition: var(--font-bold);
 }
 
-.unity-label.host-mode-tile__status {
-    font-size: var(--font-size-small, 14px);
+.join-input {
+    flex-direction: row;
+    align-items: center;
 }
 
-.unity-button.host-mode-tile--unusable {
-    background-color: var(--secondary);
-    border-width: 2px;
-    border-color: var(--primary);
+.join-input > .unity-base-text-field {
+    flex-grow: 1;
+    flex-basis: 0;
+    min-width: 0;
+    margin: 0;
 }
 
-.unity-button.host-mode-tile--unusable:hover {
-    border-color: var(--highlight);
+.join-input .unity-base-text-field > .unity-base-text-field__input {
+    font-size: 22px;
+    -unity-font-definition: var(--font-regular);
+    padding: 0;
+    height: 48px;
+    border-width: 0 0 2px;
+    border-color: var(--lilac);
 }
 
-.host-mode-tile--unusable > .host-mode-tile__icon {
-    margin: 0 7px;
-    -unity-background-image-tint-color: var(--primary);
+.join-input .unity-base-text-field > .unity-base-text-field__input:focus {
+    border-color: var(--ivory);
 }
 
-/* bottom centers the headsets on the lowest tile */
-.host-mode-headset {
-    position: absolute;
-    bottom: 16px;
-    width: 36px;
-    height: 36px;
-    background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/person.svg");
-    background-size: contain;
-}
-
-.host-mode-headset--left { left: var(--spacing-large, 12px); }
-.host-mode-headset--right { right: var(--spacing-large, 12px); }
-
-/* height holds three lines */
-.host-mode-about {
+.main-menu .join-input > .unity-button.join-submit {
     flex-shrink: 0;
-    height: 60px;
-    white-space: normal;
-    -unity-text-align: lower-left;
-    font-size: var(--font-size-small, 14px);
+    width: 52px;
+    margin-left: 8px;
+    background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/chevron.svg");
+    background-position: center;
+    background-size: auto 30px;
+    background-repeat: no-repeat;
+    -unity-background-image-tint-color: var(--lilac);
+}
+
+.main-menu .join-input > .join-submit:hover:enabled {
+    -unity-background-image-tint-color: var(--signal);
+}
+
+.main-menu .join-input > .join-submit:disabled {
+    opacity: 0.45;
+}
+
+.join-methods > .action-list {
+    margin-top: 18px;
+}
+
+.touch-screen .join-methods {
+    width: 90%;
+}
+
+.touch-screen .join-label {
+    font-size: 18px;
+}
+
+.touch-screen .join-input .unity-base-text-field > .unity-base-text-field__input {
+    font-size: 16px;
+}
+
+.compact-screen .join-methods > .action-list {
+    margin-top: 6px;
+}
+
+.compact-screen .join-method {
+    margin: 3px 0;
 }

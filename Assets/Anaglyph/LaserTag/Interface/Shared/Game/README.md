@@ -1,11 +1,11 @@
 # Shared game forms
 
-Both the headset and the desktop operator instantiate these templates. Each menu
-owns its navigation and decides which actions are available.
+The player and operator menus share the scoreboard and map templates. Each menu
+owns its navigation and match layout.
 
 | Template | Responsibility |
 | --- | --- |
-| `GameMatchSettingsPage` | `MatchSettingsBinder` reads the match form. The headset also offers object setup. |
+| `GameMatchSettingsPage` | The operator's match form. [PlayerMatchSettingsPage.uxml](../../Main%20Menu/Game/PlayerMatchSettingsPage.uxml) uses the same `MatchSettingsBinder` for XR and mobile. |
 | `GameMatchPlayingPage` | Shows the score and Stop button during play. |
 | `MapCatalogPage` | Provides the header and layout around the `MapCatalog` section. |
 | `MapCatalog` | `MapManagerUI` binds `MapPickerBinder` to `map-catalog-section`. Only the operator can create spaces. |

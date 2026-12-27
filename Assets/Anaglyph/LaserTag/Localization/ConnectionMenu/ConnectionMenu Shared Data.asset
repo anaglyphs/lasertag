@@ -311,6 +311,30 @@ MonoBehaviour:
     m_Key: discovery.resume
     m_Metadata:
       m_Items: []
+  - m_Id: 26032498545778709
+    m_Key: session.stop-hosting
+    m_Metadata:
+      m_Items: []
+  - m_Id: 26032498545778710
+    m_Key: session.confirm-disconnect
+    m_Metadata:
+      m_Items: []
+  - m_Id: 26032498545778711
+    m_Key: session.confirm-stop-hosting
+    m_Metadata:
+      m_Items: []
+  - m_Id: 26032498545778713
+    m_Key: join.connect-manually
+    m_Metadata:
+      m_Items: []
+  - m_Id: 26032498545778714
+    m_Key: join.manual-title
+    m_Metadata:
+      m_Items: []
+  - m_Id: 26032498545778712
+    m_Key: session.cancel
+    m_Metadata:
+      m_Items: []
   m_Metadata:
     m_Items: []
   m_KeyGenerator:

@@ -20,15 +20,15 @@ MonoBehaviour:
     - rid: 533178702104363356
   m_TableData:
   - m_Id: 217047040
-    m_Localized: Bluetooth is off. You can't find games automatically without Bluetooth.
+    m_Localized: Bluetooth off. Join manually.
     m_Metadata:
       m_Items: []
   - m_Id: 217047041
-    m_Localized: Searching for nearby host
+    m_Localized: Scanning for host
     m_Metadata:
       m_Items: []
   - m_Id: 217047042
-    m_Localized: Preparing to search for nearby host
+    m_Localized: STARTING SEARCH
     m_Metadata:
       m_Items: []
   - m_Id: 217047043
@@ -102,23 +102,23 @@ MonoBehaviour:
     m_Metadata:
       m_Items: []
   - m_Id: 221241357
-    m_Localized: Connect manually
+    m_Localized: join
     m_Metadata:
       m_Items: []
   - m_Id: 221241358
-    m_Localized: Host session
+    m_Localized: host
     m_Metadata:
       m_Items: []
   - m_Id: 25851322312941569
-    m_Localized: 'Your headset makes its own network. You don''t need a router or hotspot, but range and player count are limited. May also lag on some devices. '
+    m_Localized: The host creates a network for a few nearby players. No router needed.
     m_Metadata:
       m_Items: []
   - m_Id: 25851322312941568
-    m_Localized: Anywhere!
+    m_Localized: NO ROUTER
     m_Metadata:
       m_Items: []
   - m_Id: 221241361
-    m_Localized: Host
+    m_Localized: HOST
     m_Metadata:
       m_Items: []
   - m_Id: 221241376
@@ -134,11 +134,11 @@ MonoBehaviour:
     m_Metadata:
       m_Items: []
   - m_Id: 221241364
-    m_Localized: Manual
+    m_Localized: JOIN
     m_Metadata:
       m_Items: []
   - m_Id: 221241365
-    m_Localized: Relay connection with room code
+    m_Localized: Join with room code
     m_Metadata:
       m_Items: []
   - m_Id: 221241366
@@ -154,7 +154,7 @@ MonoBehaviour:
     m_Metadata:
       m_Items: []
   - m_Id: 221241369
-    m_Localized: Connect
+    m_Localized: Join
     m_Metadata:
       m_Items: []
   - m_Id: 221241370
@@ -182,7 +182,7 @@ MonoBehaviour:
     m_Metadata:
       m_Items: []
   - m_Id: 25851322304552960
-    m_Localized: Direct
+    m_Localized: DIRECT
     m_Metadata:
       m_Items: []
   - m_Id: 25851322312941570
@@ -190,23 +190,23 @@ MonoBehaviour:
     m_Metadata:
       m_Items: []
   - m_Id: 25851322312941571
-    m_Localized: Same network
+    m_Localized: SAME WI-FI
     m_Metadata:
       m_Items: []
   - m_Id: 25851322312941572
-    m_Localized: Everyone must be on the same local network to join you. Recommended for large areas with good coverage. If other people can't connect, try switching to Relay hosting.
+    m_Localized: Everyone joins the same local network. Best for large spaces with good Wi-Fi.
     m_Metadata:
       m_Items: []
   - m_Id: 25851322312941573
-    m_Localized: Relay
+    m_Localized: RELAY
     m_Metadata:
       m_Items: []
   - m_Id: 25851322312941574
-    m_Localized: Via internet
+    m_Localized: VIA INTERNET
     m_Metadata:
       m_Items: []
   - m_Id: 25851322312941575
-    m_Localized: Everyone needs full internet to join you. All traffic goes to far-away cloud servers. Only recommended if the other modes won't work.
+    m_Localized: Everyone needs internet access. Try Relay if players can't connect locally.
     m_Metadata:
       m_Items: []
   - m_Id: 25851322312941576
@@ -310,11 +310,35 @@ MonoBehaviour:
     m_Metadata:
       m_Items: []
   - m_Id: 26032498545778697
-    m_Localized: Connect to operator
+    m_Localized: Scan code
     m_Metadata:
       m_Items: []
   - m_Id: 26032498545778698
     m_Localized: Search again
+    m_Metadata:
+      m_Items: []
+  - m_Id: 26032498545778709
+    m_Localized: Stop hosting
+    m_Metadata:
+      m_Items: []
+  - m_Id: 26032498545778710
+    m_Localized: Disconnect?
+    m_Metadata:
+      m_Items: []
+  - m_Id: 26032498545778711
+    m_Localized: Stop hosting?
+    m_Metadata:
+      m_Items: []
+  - m_Id: 26032498545778713
+    m_Localized: Connect manually
+    m_Metadata:
+      m_Items: []
+  - m_Id: 26032498545778714
+    m_Localized: Manual
+    m_Metadata:
+      m_Items: []
+  - m_Id: 26032498545778712
+    m_Localized: Cancel
     m_Metadata:
       m_Items: []
   references:

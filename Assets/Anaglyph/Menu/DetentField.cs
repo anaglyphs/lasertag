@@ -2,6 +2,7 @@ using System;
 using Unity.Properties;
 using UnityEngine;
 using UnityEngine.UIElements;
+using PointerType = UnityEngine.UIElements.PointerType;
 
 namespace Anaglyph.Menu
 {
@@ -30,8 +31,19 @@ namespace Anaglyph.Menu
 		private bool cumulative;
 		private Func<int, string> formatValue;
 		private int hoveredIndex = -1;
+		private int pendingTouchId = PointerId.invalidPointerId;
+		private Vector2 touchStart;
 
 		public override VisualElement contentContainer => marks ?? this;
+
+		/// <summary>Preview just the pointed-at mark and its label, keeping the selected value lit.</summary>
+		public bool PreviewOnHover { get; set; }
+
+		/// <summary>Pick by the drawn edges of unequal segments.</summary>
+		public bool UseMarkBounds { get; set; }
+
+		/// <summary>The first mark stands for zero and lights only on its own.</summary>
+		public bool FirstMarkIsZero { get; set; }
 
 		/// <summary>Replaces the marks with evenly spaced ticks.</summary>
 		public void SetTicks(int count) => ReplaceMarks(count, tickUssClassName, null);
@@ -97,6 +109,12 @@ namespace Anaglyph.Menu
 			marks.RegisterCallback<PointerMoveEvent>(OnPointerMove);
 			marks.RegisterCallback<PointerUpEvent>(OnPointerUp);
 			marks.RegisterCallback<PointerLeaveEvent>(_ => SetHoveredIndex(-1));
+			marks.RegisterCallback<PointerCancelEvent>(_ => SetHoveredIndex(-1));
+			marks.RegisterCallback<PointerCaptureOutEvent>(evt =>
+			{
+				if (evt.pointerId == pendingTouchId) pendingTouchId = PointerId.invalidPointerId;
+			});
+			RegisterCallback<DetachFromPanelEvent>(_ => SetHoveredIndex(-1));
 			RegisterCallback<NavigationMoveEvent>(OnNavigationMove);
 			RegisterCallback<AttachToPanelEvent>(_ => Refresh());
 		}
@@ -121,21 +139,27 @@ namespace Anaglyph.Menu
 			for (int i = 0; i < marks.childCount; i++)
 			{
 				bool lit = Covers(chosen, i);
+				bool hovered = PreviewOnHover
+					? i == hoveredIndex && i != chosen
+					: Covers(hoveredIndex, i) && (!lit || hoverShowsOverChoice);
 				marks[i].EnableInClassList(litMarkUssClassName, lit);
-				marks[i].EnableInClassList(hoveredMarkUssClassName, Covers(hoveredIndex, i) && (!lit || hoverShowsOverChoice));
+				marks[i].EnableInClassList(hoveredMarkUssClassName, hovered);
 			}
 		}
 
 		internal void RefreshValueText()
 		{
-			int chosen = value;
+			bool preview = PreviewOnHover && hoveredIndex >= 0 && hoveredIndex < marks.childCount && hoveredIndex != value;
+			if (PreviewOnHover) valueText.EnableInClassList("detent-field__value--preview", preview);
+			int chosen = preview ? hoveredIndex : value;
 			if (formatValue != null)
 				valueText.text = formatValue(chosen);
 			else
 				valueText.text = chosen >= 0 && chosen < marks.childCount && marks[chosen] is DetentMark mark ? mark.Text : string.Empty;
 		}
 
-		private bool Covers(int markedIndex, int i) => Cumulative ? i <= markedIndex : i == markedIndex;
+		private bool Covers(int markedIndex, int i) =>
+			i == markedIndex || Cumulative && i < markedIndex && (i > 0 || !FirstMarkIsZero);
 
 		private void SetHoveredIndex(int index)
 		{
@@ -143,6 +167,7 @@ namespace Anaglyph.Menu
 				return;
 			hoveredIndex = index;
 			RefreshMarks();
+			if (PreviewOnHover) RefreshValueText();
 		}
 
 		private int NearestMarkIndex(Vector2 panelPosition)
@@ -154,6 +179,7 @@ namespace Anaglyph.Menu
 			{
 				Rect markRect = marks[i].layout;
 				float distance = Mathf.Abs(marksLocalPosition.x - markRect.center.x);
+				if (UseMarkBounds) distance = Mathf.Max(0, distance - markRect.width * 0.5f);
 				if (distance < nearestDistance)
 				{
 					nearestDistance = distance;
@@ -193,15 +219,44 @@ namespace Anaglyph.Menu
 			if (!enabledInHierarchy)
 				return;
 			marks.CapturePointer(evt.pointerId);
+			if (PreviewOnHover) SetHoveredIndex(-1);
+			// Let a vertical swipe scroll without committing the mark under the finger.
+			if (evt.pointerType == PointerType.touch && GetFirstAncestorOfType<ScrollView>()?.verticalScroller.highValue > 0)
+			{
+				pendingTouchId = evt.pointerId;
+				touchStart = evt.position;
+			}
+			else
+				PressMark(evt.position);
+			evt.StopPropagation();
+		}
+
+		private void PressMark(Vector2 position)
+		{
 			int previousValue = value;
-			ChooseMarkUnder(evt.position);
+			ChooseMarkUnder(position);
 			FlashChosenMarks();
 			AnnounceChoiceFrom(previousValue);
-			evt.StopPropagation();
 		}
 
 		private void OnPointerMove(PointerMoveEvent evt)
 		{
+			if (evt.pointerId == pendingTouchId)
+			{
+				const float dragThreshold = 10;
+				Vector2 delta = (Vector2)evt.position - touchStart;
+				if (Mathf.Max(Mathf.Abs(delta.x), Mathf.Abs(delta.y)) < dragThreshold) return;
+				pendingTouchId = PointerId.invalidPointerId;
+				if (Mathf.Abs(delta.y) >= Mathf.Abs(delta.x))
+				{
+					marks.ReleasePointer(evt.pointerId);
+					return;
+				}
+				PressMark(evt.position);
+			}
+			// ScrollView also listens on the element holding the pointer.
+			if (evt.pointerType == PointerType.touch && marks.HasPointerCapture(evt.pointerId))
+				evt.StopImmediatePropagation();
 			if (enabledInHierarchy)
 				SetHoveredIndex(NearestMarkIndex(evt.position));
 			// each detent crossed while dragging clicks
@@ -212,8 +267,14 @@ namespace Anaglyph.Menu
 
 		private void OnPointerUp(PointerUpEvent evt)
 		{
+			if (evt.pointerId == pendingTouchId)
+			{
+				pendingTouchId = PointerId.invalidPointerId;
+				if (enabledInHierarchy && marks.HasPointerCapture(evt.pointerId)) PressMark(touchStart);
+			}
 			if (marks.HasPointerCapture(evt.pointerId))
 				marks.ReleasePointer(evt.pointerId);
+			if (PreviewOnHover) SetHoveredIndex(-1);
 		}
 
 		private void OnNavigationMove(NavigationMoveEvent evt)

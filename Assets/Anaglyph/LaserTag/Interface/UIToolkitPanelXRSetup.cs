@@ -22,6 +22,9 @@ namespace Anaglyph.LaserTag.Interface
 	{
 		private const float PixelsPerUnit = 100f;
 
+		[SerializeField, Tooltip("Centered menu size in pixels. Zero uses the entire document.")]
+		private Vector2 contentSize;
+
 		public bool IsVisible { get; private set; } = true;
 		private bool isRendered = true;
 
@@ -64,6 +67,20 @@ namespace Anaglyph.LaserTag.Interface
 
 		public Vector2 PanelSizeInLocalUnits => GetComponent<UIDocument>().worldSpaceSize / PixelsPerUnit;
 
+		public Vector2 ContentSizeInLocalUnits => contentSize.x > 0 && contentSize.y > 0
+			? Vector2.Min(contentSize / PixelsPerUnit, PanelSizeInLocalUnits)
+			: PanelSizeInLocalUnits;
+
+		public void SetInputSize(Vector2? sizeInPixels, float extraBottomPixels = 0)
+		{
+			Vector2 size = sizeInPixels.HasValue ? sizeInPixels.Value / PixelsPerUnit : ContentSizeInLocalUnits;
+			float bottom = extraBottomPixels / PixelsPerUnit;
+			Vector2 center = PanelCenterInLocalUnits;
+			BoxCollider panelCollider = GetComponent<BoxCollider>();
+			panelCollider.center = new Vector3(center.x, center.y - bottom * 0.5f, 0);
+			panelCollider.size = new Vector3(size.x, size.y + bottom, panelCollider.size.z);
+		}
+
 		public Vector2 PanelCenterInLocalUnits
 		{
 			get
@@ -96,7 +113,7 @@ namespace Anaglyph.LaserTag.Interface
 			XRSimpleInteractable interactable = GetComponent<XRSimpleInteractable>();
 			XRPokeFilter pokeFilter = GetComponent<XRPokeFilter>();
 
-			Vector2 panelSize = PanelSizeInLocalUnits;
+			Vector2 panelSize = ContentSizeInLocalUnits;
 			Vector2 panelCenter = PanelCenterInLocalUnits;
 
 			panelCollider.isTrigger = true;

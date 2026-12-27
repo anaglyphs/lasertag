@@ -21,6 +21,13 @@ namespace Anaglyph.Menu
 		private readonly NavButton backButton = new();
 		private string title;
 
+		[UxmlAttribute("back-text"), CreateProperty]
+		public string BackText
+		{
+			get => backButton.text;
+			set => backButton.text = value;
+		}
+
 		/// <summary>The authored title; it displays in capitals.</summary>
 		[UxmlAttribute("title"), CreateProperty]
 		public string Title

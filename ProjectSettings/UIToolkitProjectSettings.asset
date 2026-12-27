@@ -12,6 +12,8 @@ MonoBehaviour:
   m_Script: {fileID: 15135, guid: 0000000000000000e000000000000000, type: 0}
   m_Name: 
   m_EditorClassIdentifier: UnityEditor.dll::UnityEditor.UIElements.UIToolkitProjectSettings
+  m_DefaultRuntimeTheme: {fileID: -4733365628477956816, guid: 52e841786cc5f4526a0079f4e855ced6, type: 3}
+  m_DefaultRuntimeCanvasTheme: 4
   m_EnableAdvancedText: 1
   m_ConsistentAttributeOrderingWhenExporting: 0
   m_EnableLowLevelDebugger: 0

@@ -14,7 +14,6 @@
 	--scrollbar-size: 24px;
 	--panel-padding: 12px;
 	--header-button-size: 38px;
-	--font-nav-title: url("project://database/Assets/Resources/Fonts/DINishCondensed-Light.ttf?fileID=12800000&guid=67a02d15b790b4aa98aa67d81f08ef7c&type=3#DINishCondensed-Light");
 	--connection-primary: rgb(255, 80, 96);
 	--highlight: rgb(255, 255, 255);
 	--disabled: rgb(128, 128, 128);

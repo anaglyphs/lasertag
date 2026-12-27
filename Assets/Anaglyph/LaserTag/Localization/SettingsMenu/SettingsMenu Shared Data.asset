@@ -179,6 +179,18 @@ MonoBehaviour:
     m_Key: SettingsAboutPage.navheader.title
     m_Metadata:
       m_Items: []
+  - m_Id: 29191608170700801
+    m_Key: SettingsHomePage.dominance-button.text
+    m_Metadata:
+      m_Items: []
+  - m_Id: 29191608170700802
+    m_Key: dominance.left
+    m_Metadata:
+      m_Items: []
+  - m_Id: 29191608170700803
+    m_Key: dominance.right
+    m_Metadata:
+      m_Items: []
   m_Metadata:
     m_Items: []
   m_KeyGenerator:

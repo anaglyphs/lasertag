@@ -26,16 +26,7 @@ namespace Anaglyph.LaserTag.Interface
 			weapons = Require<VisualElement>(page, "demo-weapons");
 			weapons.Clear();
 			WeaponDatabase database = SessionWeaponSwitcher.Instance ? SessionWeaponSwitcher.Instance.Database : null;
-			for (int id = 0; database != null && id < database.Count; id++)
-			{
-				GameObject weapon = database.GetWeapon(id);
-				if (weapon == null) continue;
-				int weaponId = id;
-				Button button = new() { name = $"demo-weapon-{id}", text = weapon.name };
-				button.MakeActOnPress();
-				bindings.Click(button, () => SessionWeaponSwitcher.Instance?.SwitchEveryone(weaponId));
-				weapons.Add(button);
-			}
+			PopulateWeapons(weapons, database, bindings);
 
 			showDebugMeshForEveryone = Require<Button>(page, "show-debug-mesh-for-everyone");
 			hideDebugMeshForEveryone = Require<Button>(page, "hide-debug-mesh-for-everyone");
@@ -46,6 +37,21 @@ namespace Anaglyph.LaserTag.Interface
 			SyncBus.Deactivated += Refresh;
 			MatchReferee.StateChanged += OnMatchStateChanged;
 			Refresh();
+		}
+
+		internal static void PopulateWeapons(VisualElement container, WeaponDatabase database, UIEventBindings bindings = null)
+		{
+			for (int id = 0; database != null && id < database.Count; id++)
+			{
+				GameObject weapon = database.GetWeapon(id);
+				if (weapon == null) continue;
+				Button button = new() { name = $"demo-weapon-{id}", text = weapon.name };
+				container.Add(button);
+				if (bindings == null) continue;
+				int weaponId = id;
+				button.MakeActOnPress();
+				bindings.Click(button, () => SessionWeaponSwitcher.Instance?.SwitchEveryone(weaponId));
+			}
 		}
 
 		public void Dispose()

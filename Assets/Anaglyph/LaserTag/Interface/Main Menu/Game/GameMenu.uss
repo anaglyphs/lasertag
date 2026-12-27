@@ -1,122 +1,558 @@
-.game-menu {
-    width: 400px;
-    height: 400px;
-    flex-shrink: 0;
-    flex-grow: 0;
+.main-menu #match-nav {
+	--nav-transition-duration-ms: 0;
 }
 
-.main-menu .game-menu,
-.touch-screen .game-menu {
-    width: auto;
-    height: auto;
-    flex-grow: 1;
-    flex-shrink: 1;
+.map-fade-out {
+	position: absolute;
+	left: 0;
+	right: 0;
+	top: 0;
+	bottom: 0;
+}
+
+.main-menu.player-match {
+	margin: var(--heading-overlap) 49px 0;
+	padding-bottom: 0;
+}
+
+.touch-screen .main-menu.player-match {
+	margin: 0;
+}
+
+#match-grid {
+	--purpose-size: 22px;
+	--value-size: 35px;
+	--icon-size: 47px;
+	--pair-width: 126px;
+}
+
+#match-grid .unity-scroll-view__vertical-scroller,
+#match-grid .unity-scroll-view__vertical-scroller * {
+	--scrollbar-size: 8px;
+}
+
+#match-grid .unity-scroll-view__content-container {
+	flex-direction: row;
+}
+
+.match-column {
+	flex-grow: 1;
+	flex-basis: 0;
+	min-width: 0;
+}
+
+.match-column > .unity-base-field.detent-field {
+	flex-shrink: 0;
+	height: 64px;
+	margin: 0;
+	padding-left: 5%;
+	border-color: var(--rule);
+	border-bottom-width: 1px;
+}
+
+.match-column > #rounds-field,
+.match-column > #bots-field {
+	border-bottom-width: 0;
+}
+
+.match-column--players > .unity-base-field.detent-field,
+.match-column--players > #bots-note {
+	border-left-width: 1px;
+}
+
+.match-column .detent-field > .unity-base-field__label {
+	font-size: var(--purpose-size);
+	-unity-font-definition: var(--font-regular);
+	color: var(--lilac);
+}
+
+.match-column .detent-field > .detent-field__value {
+	margin-top: 2px;
+	font-size: var(--value-size);
+	color: var(--ivory);
+}
+
+.match-column .detent-field > .detent-field__value--preview {
+	color: var(--lilac);
+}
+
+.match-column .detent-field > .detent-field__marks {
+	width: 52%;
+	right: 5%;
+	align-items: center;
+	justify-content: space-around;
+	padding: 0;
+	border-width: 0;
+}
+
+.match-column .match-pair > .detent-field__marks {
+	width: var(--pair-width);
+	right: 3%;
+}
+
+#bots-field .detent-field__marks {
+	width: 58%;
+	right: 3%;
+}
+
+#bots-note {
+	height: 64px;
+	flex-shrink: 0;
+	margin: 0;
+	padding: 0 5%;
+	border-left-color: var(--rule);
+	color: var(--ivory);
+	-unity-text-align: upper-left;
+	-unity-text-auto-size: best-fit 13px 18px;
+}
+
+.match-column .detent-field__mark {
+	--mark-color: var(--lilac);
+}
+
+.match-column .detent-field__mark--lit {
+	--mark-color: var(--signal);
+}
+
+.match-column .detent-field__mark--hovered {
+	--mark-color: var(--ivory);
+}
+
+.match-column .match-icon {
+	width: var(--icon-size);
+	height: var(--icon-size);
+	margin: 0;
+}
+
+#damage-field .match-icon {
+	width: 31%;
+}
+
+#round-time-field .detent-field__segment {
+	height: var(--icon-size);
+	margin: 0 1.5px;
+}
+
+#score-target-field .detent-field__tick {
+	height: var(--value-size);
+	width: 2.5%;
+}
+
+#score-target-field .score-tick--major {
+	height: var(--icon-size);
+}
+
+#rounds-field .detent-field__segment {
+	margin: 0;
+	max-width: 18px;
+	height: var(--icon-size);
+	border-radius: 9px;
+}
+
+#bots-field {
+	--increase-sound: var(--click-sound);
+	--decrease-sound: var(--click-sound);
+}
+
+#bots-field .detent-field__tick {
+	width: 4.5%;
+	height: var(--icon-size);
+}
+
+.narrow-screen #match-grid .unity-scroll-view__content-container {
+	flex-direction: column;
+}
+
+.narrow-screen .match-column {
+	flex-grow: 0;
+	flex-basis: auto;
+}
+
+.narrow-screen .match-column > .unity-base-field.detent-field {
+	padding-left: 4%;
+	border-left-width: 0;
+}
+
+.narrow-screen .match-column > #rounds-field {
+	border-bottom-width: 1px;
+}
+
+.narrow-screen .match-column > #bots-note {
+	border-left-width: 0;
+	padding: 0 4%;
+}
+
+.touch-screen #rounds-field .detent-field__segment {
+	max-width: 14px;
+	border-radius: 7px;
+}
+
+#rounds-field .detent-field__segment.match-segment--arrow {
+	background-size: contain;
+	-unity-slice-right: 0;
+	max-width: 17%;
+	border-radius: 0;
+}
+
+.touch-screen #match-grid {
+	--purpose-size: 19px;
+	--value-size: 30px;
+	--icon-size: 41px;
+	--pair-width: 114px;
+}
+
+.compact-screen #match-grid {
+	--purpose-size: 15px;
+	--value-size: 24px;
+	--icon-size: 33px;
+	--pair-width: 98px;
+}
+
+.main-menu .match-actions {
+	flex-direction: row;
+	justify-content: space-between;
+	align-items: flex-end;
+	margin-top: 24px;
+	padding-left: 16px;
+}
+
+/* The XR document has room below the menu for the second action. */
+#match-view .match-actions {
+	margin-bottom: -80px;
+}
+
+.match-palette .unity-button.match-action {
+	--action-size: 50px;
+}
+
+.player-ui .match-action.start-action.unity-disabled {
+	color: rgb(197, 191, 218);
+}
+
+.playing-actions {
+	flex-grow: 1;
+	flex-direction: row;
+	align-items: center;
+	justify-content: space-between;
+	padding: 0 16px 24px;
+	--action-size: 54px;
+}
+
+.session-actions {
+	--action-size: 38px;
+	--action-inset: 28px;
+}
+
+.player-ui .action-list.session-actions > .unity-button,
+.player-ui .action-list.session-actions .action-word {
+	color: var(--lilac);
+}
+
+.main-menu .connect-address {
+	position: absolute;
+	top: -40px;
+	left: 56px;
+	padding: 0;
+	margin: 0;
+	font-size: 24px;
+	color: var(--ivory);
+}
+
+.player-match-playing .connect-address {
+	left: 16px;
+}
+
+.touch-screen .main-menu .match-header {
+	flex-direction: column;
+	align-items: flex-start;
+	height: 68px;
+}
+
+.touch-screen .main-menu .connect-address {
+	position: relative;
+	top: auto;
+	left: auto;
+	height: 20px;
+	font-size: 15px;
+}
+
+.touch-screen .session-actions {
+	--action-size: 22px;
+	--action-inset: 18px;
+}
+
+.touch-screen .playing-actions {
+	padding: 0 8px;
+	--action-size: 28px;
+}
+
+.narrow-screen .session-actions,
+.compact-screen .session-actions {
+	--action-size: 17px;
+	--action-inset: 14px;
+}
+
+.narrow-screen .playing-actions {
+	--action-size: 21px;
+	--action-inset: 16px;
+}
+
+.companion-screen .playing-actions #resume-button {
+	display: none;
+}
+
+.touch-screen .main-menu .match-actions,
+.touch-screen #match-view .match-actions {
+	margin: 0;
+	padding-left: 8px;
+}
+
+.touch-screen .match-palette .unity-button.match-action {
+	--action-height: 48px;
+	--action-size: 20px;
+}
+
+.palette-page {
+	justify-content: center;
+}
+
+.match-palette {
+	width: 244px;
+	height: 376px;
+	padding: 6px 8px;
+}
+
+#palette-shade {
+	position: absolute;
+	top: -12%;
+	bottom: -12%;
+	left: -20%;
+	right: -20%;
+	background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/Game/PaletteShade.svg?fileID=7388822144124034973&guid=dee97cce8b0b4ea9893b2a6c50a52aec&type=3#PaletteShade");
+	background-size: 100% 100%;
+	background-repeat: no-repeat;
+}
+
+#map-back-button {
+	background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/back%20chevron.svg?fileID=7388822144124034973&guid=ce2a202a9449e49a38f514f72b39cc20&type=3#back chevron");
+	margin-left: 0;
+	padding: 0;
+	width: 44px;
+	height: 56px;
+	flex-shrink: 0;
+	overflow: visible;
+	background-position: center;
+	background-size: auto 52px;
+	background-repeat: no-repeat;
+	-unity-background-image-tint-color: var(--lilac);
+}
+
+#map-back-button:hover:enabled {
+	-unity-background-image-tint-color: var(--signal);
+}
+
+#map-heading {
+	position: absolute;
+	left: 44px;
+	top: -16px;
+	width: 184px;
+	height: 88px;
+	overflow: visible;
+	font-size: 84px;
+	color: white;
+	text-shadow: 0 0 0 transparent;
+	white-space: nowrap;
 }
 
 .recognizing-space-label {
-    flex-grow: 1;
-    -unity-text-align: middle-center;
+	display: none;
+	flex-grow: 1;
+	-unity-text-align: middle-center;
 }
 
-/* Map setup: a checklist of bases and flags that is also the palette */
-.match-object-rows {
-    flex-grow: 1;
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-content: flex-start;
+.match-object-pair {
+	flex-grow: 1;
+	flex-basis: 0;
+	flex-direction: row;
 }
 
-.unity-button.match-object,
-.unity-button.match-object:hover {
-    width: 46%;
-    height: 44%;
-    margin: 2%;
-    padding: var(--spacing-large, 12px);
-    align-items: center;
-    justify-content: center;
-    background-color: rgba(0, 0, 0, 0);
+.match-object-rows .unity-button.match-object {
+	flex-grow: 1;
+	flex-basis: 0;
+	min-width: 0;
+	min-height: 0;
+	margin: 0;
+	padding: 0;
+	justify-content: center;
+	align-items: center;
+	background-color: transparent;
 }
 
-/* bases fill the first row; flags and walls share the second */
-.unity-button.match-object--flag,
-.unity-button.match-object--flag:hover,
-.unity-button.match-object--walls,
-.unity-button.match-object--walls:hover {
-    width: 29.33%;
-}
-
-.unity-button.match-object--armed,
-.unity-button.match-object--armed:hover {
-    background-color: var(--highlight);
+.match-object-rows .match-object--walls {
+	width: 50%;
+	align-self: center;
 }
 
 .match-object__icon {
-    width: 80px;
-    height: 80px;
-    -unity-background-scale-mode: scale-to-fit;
+	width: 46px;
+	height: 46px;
+	background-size: contain;
+	background-repeat: no-repeat;
+	background-position: center;
+	-unity-background-image-tint-color: var(--lilac);
 }
 
-.match-object--walls .match-object__icon {
-    background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/wall.svg");
+.match-object--base .match-object__icon {
+	background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/house.svg?fileID=7388822144124034973&guid=594693e81d0df455fb4e44f9a56860b1&type=3#house");
 }
 
-/* white icons would vanish on the highlight; team colors are set inline and stay */
-.match-object--armed .match-object__icon {
-    -unity-background-image-tint-color: var(--secondary, rgb(20, 20, 20));
+.match-object--flag .match-object__icon {
+	background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/flag.svg?fileID=7388822144124034973&guid=2dbb39668b51a43b98f6231c63b335e7&type=3#flag");
 }
 
-/* over the icon's bottom right corner: a plus, yellow and pulsing while the match needs the object, green once it is placed */
+.match-object--red .match-object__icon {
+	-unity-background-image-tint-color: rgb(255, 84, 86);
+}
+
+.match-object--blue .match-object__icon {
+	-unity-background-image-tint-color: rgb(83, 176, 255);
+}
+
+.match-object:hover .match-object__icon {
+	-unity-background-image-tint-color: rgb(206, 206, 252);
+}
+
+.match-object--red:hover .match-object__icon {
+	-unity-background-image-tint-color: rgb(255, 142, 142);
+}
+
+.match-object--blue:hover .match-object__icon {
+	-unity-background-image-tint-color: rgb(143, 204, 252);
+}
+
+.match-object__marker {
+	display: none;
+	position: absolute;
+	left: 50%;
+	top: -16px;
+	translate: -50% 0;
+	rotate: 90deg;
+	width: 9px;
+	height: 15px;
+	background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/arrow.svg?fileID=7388822144124034973&guid=458152bfe1c8447eb92ba8b920526d6d&type=3#arrow");
+	background-size: contain;
+	-unity-background-image-tint-color: var(--ivory);
+}
+
+.match-object--armed .match-object__marker {
+	display: flex;
+}
+
 .match-object__state {
-    position: absolute;
-    right: -13px;
-    bottom: -13px;
-    width: 40px;
-    height: 40px;
-    visibility: hidden;
-    background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/plus.svg?fileID=7388822144124034973&guid=9a1fa187910de450e893b1074e91461c&type=3#plus");
-    -unity-background-scale-mode: scale-to-fit;
+	position: absolute;
+	left: 108%;
+	bottom: 0;
+	width: 17px;
+	height: 17px;
+	display: none;
+	background-size: contain;
+	background-position: center;
+	background-repeat: no-repeat;
+	-unity-background-image-tint-color: var(--ivory);
+	transition-property: -unity-background-image-tint-color;
+	transition-duration: 0.5s;
 }
 
 .match-object--placed .match-object__state {
-    visibility: visible;
-    -unity-background-image-tint-color: rgb(80, 220, 120);
-    background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/check.svg?fileID=7388822144124034973&guid=b2465c5e2619e4911bd50a90f69a694c&type=3#check");
+	display: flex;
+	background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/check.svg?fileID=7388822144124034973&guid=b2465c5e2619e4911bd50a90f69a694c&type=3#check");
 }
 
 .match-object--needed .match-object__state {
-    visibility: visible;
-    -unity-background-image-tint-color: rgb(255, 255, 80);
+	display: flex;
+	background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/plus.svg?fileID=7388822144124034973&guid=9a1fa187910de450e893b1074e91461c&type=3#plus");
 }
 
 .match-object-rows--pulse-low .match-object--needed .match-object__state {
-    opacity: 0.3;
+	-unity-background-image-tint-color: rgba(255, 251, 246, 0.5);
 }
 
-/* On a screen every entry shares one row */
+.touch-screen .palette-page {
+	justify-content: flex-end;
+}
+
+.touch-screen .match-palette {
+	width: 100%;
+	max-width: 540px;
+	height: 100%;
+	max-height: 116px;
+	padding: 0 4px 4px;
+}
+
+.touch-screen #palette-shade {
+	top: -35%;
+	bottom: -35%;
+	left: -30%;
+	right: -30%;
+}
+
+.touch-screen #map-back-button {
+	background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/back%20chevron.svg?fileID=7388822144124034973&guid=ce2a202a9449e49a38f514f72b39cc20&type=3#back chevron");
+	margin-left: 8px;
+	width: auto;
+	height: 48px;
+	padding: 0 6px 0 34px;
+	background-size: auto 24px;
+	background-position-x: left 4px;
+}
+
+.touch-screen #map-back-button > #map-heading {
+	position: relative;
+	left: 0;
+	top: 0;
+	width: auto;
+	height: auto;
+	font-size: 20px;
+	text-shadow: 0 1px 3px var(--ink);
+}
+
+.touch-screen #start-match-button {
+	position: absolute;
+	right: 8px;
+	top: -48px;
+}
+
+.touch-screen .recognizing-space-label {
+	margin: 0;
+	font-size: 15px;
+}
+
 .touch-screen .match-object-rows {
-    flex-wrap: nowrap;
-    align-items: stretch;
+	flex-direction: row;
 }
 
-.touch-screen .unity-button.match-object,
-.touch-screen .unity-button.match-object:hover {
-    width: auto;
-    height: auto;
-    min-height: 72px;
-    flex-grow: 1;
-    flex-basis: 0;
-    margin: 0 4px;
+.touch-screen .match-object-pair {
+	flex-grow: 2;
+}
+
+.touch-screen .match-object-rows .match-object--walls {
+	width: auto;
+	align-self: stretch;
 }
 
 .touch-screen .match-object__icon {
-    width: 100%;
-    max-width: 44px;
-    height: 44px;
+	width: 30px;
+	height: 30px;
+}
+
+.touch-screen .match-object__marker {
+	width: 7px;
+	height: 12px;
+	top: -13px;
 }
 
 .touch-screen .match-object__state {
-    right: -8px;
-    bottom: -8px;
-    width: 22px;
-    height: 22px;
+	width: 13px;
+	height: 13px;
+	left: 100%;
 }

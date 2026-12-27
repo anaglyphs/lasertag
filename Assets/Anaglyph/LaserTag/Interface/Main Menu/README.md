@@ -1,23 +1,75 @@
 # Main menu structure
 
-The central document in `Menu.prefab` is 400 × 448. Its first tab uses one
-`NavView` for Connect, manual joins, hosting, progress and Match. Match keeps
-Connect as its back destination. The header button, controller Back and a
-committed back swipe all disconnect from the match root. Settings and closing
-the menu keep the session. After leaving a host, Search again or closing the
-menu resumes discovery.
+The 1440 × 800 XR document in `Menu.prefab` centers a 720 × 480 player menu.
+The input area extends below Match to include both columns of actions.
+The gate and session share the same document, XR layer and input area.
+The gate shows permissions, the limited-support warning or the password prompt.
+The session keeps its navigation history while the gate is visible.
 
-The two tabs share the main XR layer and touch area. They sit flush below
-the 400 × 400 content area in a 48-pixel row. Walking behind the menu hides
-the tabs and reveals Secrets on the back of Connect, Match and Settings.
-The gate, hand palette and touchscreens hide both the XR tabs and Secrets.
+The menu's `session-nav` opens on the logo, Host, Join and Settings. Host starts the chosen connection
+directly. Unavailable modes show the reason and open an explanation on press.
+Home and Join both listen for nearby hosts. Join shows the discovery status and a throbber.
+Connect manually pauses discovery while the address and room code fields are open.
+Back returns to Join and resumes discovery. Scan code opens the operator scanner.
+
+Match and Playing show the connection IP above the title, or the room code for relay sessions.
+Both pages use `SessionActions.uxml` for Settings and the session exit. Hosts see Stop hosting
+and clients see Disconnect. Settings opens on the outer session stack so Back restores the
+current match page.
+
+Connections taking longer than 200 ms show a cancellable progress modal below any alerts.
+Cancelling or failing returns to the originating page. A successful connection makes Match
+the root of the session before the modal closes. On the Playing page, Resume closes the
+menu and End match returns everyone to setup. The always-open companion
+screen omits Resume. Closing the menu keeps the session. Join, Search again or closing
+the menu resumes discovery after leaving a host.
+
+Home, Join, Match and alerts use the same left-aligned `action-list`. Its labels are
+64 px in XR and scale down on phones. The chevron and label turn red together on hover.
+Prose and logs use DINish Expanded.
+
+In XR, the page expands from the pressed action as its label becomes the
+background heading. The heading scales down to fit twice the page's content
+width, excluding the gutters. Only the back chevron takes input. The shared
+`back-page` style reserves equal gutters around the content in XR.
+Touch screens use a separate header row. The heading moves
+back as it grows and comes forward on Back. The menu controller's `Title Depth
+In Meters` sets the final gap. At zero and on phones the title stays inline.
+
+The XR controls and hand HUD use transparent compositor overlays above the scene.
+Each visible heading keeps its layout anchor in the menu and draws in a
+noninteractive world-space document sized to its text. During navigation the
+outgoing title fades with its page while the other title moves independently.
+The headings share panel settings and use no extra XR layers or cameras.
+The world-space menu and its headings use `MenuOverlay` to draw over scene
+geometry in the transparent pass. The controls sort above the headings even
+without an XR compositor. Screen-space menus use the default UI material.
+
+Settings shows a sidebar alongside each `settings-section`. Deeper pages
+use the full width. Console opens on the session navigation stack with its own
+heading. Back restores the section and sidebar. Demo is available in development
+builds and the Editor. Phone back buttons pair a title with the chevron, and
+categories open from a list.
+
+Behind the centered XR menu, the front document stops drawing
+and taking input. Secrets appears on the back when access is granted. Switching
+sides preserves the current page.
+
+The UI floats over the camera feed. `MainMenuController` sets the tint and fade duration.
+RGB controls the color and its brightness. Alpha controls the blend. `PassthroughStylingFeature` applies them to the headset
+and the camera background shader used by phones and XR simulation. The off-hand
+and phone palettes restore the gameplay colors for placement.
+
+Walking behind the XR menu reveals Secrets. The gate, hand palette and
+touchscreens hide Secrets. Phones use the same pages, stacking choices in
+portrait and keeping camera and menu actions at the physical edge of the device.
 
 ## Ownership
 
 | Owner | Responsibility |
 | --- | --- |
-| `MainMenuController` | Menu input, tab selection, centered placement, opening and closing, and the flight to the hand. |
-| `GateMenu` | Permission/password access, limited-support acknowledgement, and the single decision about panel visibility. |
+| `MainMenuController` | Session navigation, placement, visibility, room contrast and the flight to the hand. |
+| `GateMenu` | Permission checks, password access and limited-support acknowledgement. |
 | `SessionDiscoveryController` | Discovery activity and automatic pinned-host connection/retry policy. |
 | `ConnectionMenu` | Connection forms, discovery/session/alignment progress, and connectivity warnings. |
 | `ConnectionConnectivityMonitor` | Connectivity polling, Bluetooth state, and Android settings launch. It reports state; the menu chooses presentation. |
@@ -27,9 +79,21 @@ The gate, hand palette and touchscreens hide both the XR tabs and Secrets.
 
 ## Pages and styles
 
-`MainMenu.uxml` hosts `ConnectionMenu` and `SettingsMenu`. The session page in
-`ConnectionMenu` contains `GameMenu`. Its match settings and scoreboard are shared
-with the desktop operator. The headset's object setup page doubles as a hand palette.
+`MainMenu.uxml` hosts `ConnectionMenu`, which contains `GameMenu` and
+`SettingsMenu` on separate pages. Edit the player grid in
+[PlayerMatchSettingsPage.uxml](Game/PlayerMatchSettingsPage.uxml). Its columns stack
+on narrow touchscreens. `PlayerMatchGrid` binds the controls to the same match
+settings the operator uses. Time and score share a slot. Start opens Map when
+required objects are missing.
+
+The XR menu samples its visibility curve from start to finish on both open and close.
+Changing direction starts from the current position.
+
+On the way to the off hand, Play fades first to clear the path for Map. The grid
+fades as the palette tools appear. The flight to the hand and the return use
+separate durations. On phones the tools dock below the reticle.
+The XR texture keeps its full resolution while
+its touch area follows the palette. With one controller, setup stays in the menu.
 
 The headset's `maps-nav` still contains the loaded-space list, catalog and map editor.
 There is no player-facing entry to this section. The operator reaches the same
@@ -40,7 +104,7 @@ See [UI ownership](../README.md#where-to-edit-the-ui) for stylesheet locations a
 
 ## Binding and visibility lifetimes
 
-Switching tabs hides inactive trees. Closing the panel through `UIToolkitPanelXRSetup`
+Navigation hides inactive pages. Closing the menu through `UIToolkitPanelXRSetup`
 keeps the document and controller enabled. Input can stop before the closing animation ends.
 
 Controllers bind the current tree on enable and release callbacks on disable.
@@ -48,8 +112,10 @@ Controllers bind the current tree on enable and release callbacks on disable.
 callbacks for disposal. The probe binder cancels outstanding work on disposal.
 Alert queues survive rebinding and release their subscriptions on destruction.
 
-Each `NavView` owns its direct child pages and modal priorities. Dismissing an alert
-returns to the page underneath.
+Each `NavView` owns its direct child pages and modal priorities. The player theme sets
+`--nav-modal-transition: slide-fade`. Modals rise from below as they fade in and
+drop away as they fade out. The underlying page fades in place, and both pages
+can draw beyond the view. Dismissing an alert returns to the page underneath.
 
 ## Verification
 
@@ -57,7 +123,7 @@ returns to the page underneath.
 `MenuBindingLifetimeTests` covers disposal and rebinding on a surviving tree.
 `MapMenuCompositionTests` covers the shared catalog and platform controls.
 `GameMenuTests`, `MainMenuControllerTests` and `TouchThemeTests` cover the menu layout,
-tab behavior and touch visibility. Physical tracking and permission prompts still
+session history and touch visibility. Physical tracking and permission prompts still
 need device checks.
 
 ## Alignment references and simulator startup

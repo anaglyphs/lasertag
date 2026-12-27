@@ -5,6 +5,17 @@
     color: rgb(255, 255, 255);
 }
 
+.hud-root .unity-label {
+    -unity-font-definition: url("project://database/Assets/Resources/Fonts/DeltaRay%20SDF.asset");
+}
+
+/* Each score has 60 design pixels between the timer and the edge of the hand display. */
+.hud-root .score-display__timer-score {
+    width: 58px;
+    height: 46px;
+    -unity-text-auto-size: best-fit 18px 42px;
+}
+
 .hud-overlay {
     position: absolute;
     top: 0;

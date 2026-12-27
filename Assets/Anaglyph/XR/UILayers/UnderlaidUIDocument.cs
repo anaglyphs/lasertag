@@ -12,13 +12,8 @@ using UnityEngine.XR.OpenXR.CompositionLayers;
 namespace Anaglyph.XR.UILayers
 {
 	/// <summary>
-	/// Shows a fixed-size world-space UIDocument on an underlay quad layer while
-	/// composition layers are displayed. The document stays world-space, so input
-	/// is unchanged: it moves to a Unity layer only a mirror camera renders, and a
-	/// depth-tested hole lets the underlay show through wherever nothing is in front.
-	/// The layer is hidden while the main camera is behind the panel.
-	/// With <see cref="drawOverScene"/>, the hole ignores depth and draws after every
-	/// transparent renderer sorted below <see cref="overSceneSortingOrder"/>.
+	/// Mirrors a world-space document into an XR quad without changing its input surface.
+	/// Transparent overlays blend above the scene. Depth-tested underlays use a hole in the eye buffer.
 	/// </summary>
 	[RequireComponent(typeof(UIDocument))]
 	public class UnderlaidUIDocument : MonoBehaviour
@@ -31,12 +26,9 @@ namespace Anaglyph.XR.UILayers
 		[SerializeField] private Shader holeShader;
 
 		[SerializeField, Tooltip("Show the panel over all scene content, instead of behind nearer content.")]
-		private bool drawOverScene;
+		private bool drawOverScene = true;
 
-		[SerializeField, Tooltip("With Draw Over Scene, transparent renderers with a higher sorting order (e.g. pointer visuals) still draw over the panel.")]
-		private int overSceneSortingOrder = 31000;
-
-		[SerializeField, Tooltip("Where underlaid documents overlap, the one with the higher priority shows in front.")]
+		[SerializeField, Tooltip("Where documents on the same side of the scene overlap, the one with the higher priority shows in front.")]
 		private int drawPriority;
 
 		[SerializeField, Tooltip("URP renderer index for the mirror camera: one without features, rendering the mirrored Unity layer.")]
@@ -44,15 +36,13 @@ namespace Anaglyph.XR.UILayers
 
 		[SerializeField, Range(0.001f, MirrorCameraDistance * 0.5f)]
 		[Tooltip("Depth captured on each side of the document. Keep this below the distance to nearby panels.")]
-		private float mirrorHalfDepthInMeters = MirrorCameraDistance * 0.5f;
+		private float mirrorHalfDepthInMeters = 0.005f;
 
 		[SerializeField, Tooltip("Must match the world-space PanelSettings' Pixels Per Unit.")]
 		private float panelPixelsPerUnit = 100;
 
 		[SerializeField, Tooltip("Layer texture pixels per panel pixel.")]
 		private float textureScale = 1.5f;
-
-		private static readonly int HoleZTestId = Shader.PropertyToID("_ZTest");
 
 		private UIDocument document;
 		private int displayedUnityLayer;
@@ -70,7 +60,7 @@ namespace Anaglyph.XR.UILayers
 		[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
 		private static void ResetStatics() => documentsShowingLayers.Clear();
 
-		/// <summary>Where underlaid documents overlap, the one with the higher priority shows in front.</summary>
+		/// <summary>Where documents on the same side of the scene overlap, the one with the higher priority shows in front.</summary>
 		public int DrawPriority
 		{
 			get => drawPriority;
@@ -81,8 +71,6 @@ namespace Anaglyph.XR.UILayers
 				OrderLayersByDrawPriority();
 			}
 		}
-
-		private static bool CompositionLayersDisplayed => OpenXRLayerProvider.isStarted;
 
 		private bool IsDocumentDisplayed
 		{
@@ -119,6 +107,7 @@ namespace Anaglyph.XR.UILayers
 		private void OnDisable()
 		{
 			gameObject.layer = displayedUnityLayer;
+			if (layerRoot != null) layerRoot.SetActive(false);
 			documentsShowingLayers.Remove(this);
 		}
 
@@ -134,7 +123,7 @@ namespace Anaglyph.XR.UILayers
 
 		private void LateUpdate()
 		{
-			bool composited = mirroredUnityLayer >= 0 && CompositionLayersDisplayed;
+			bool composited = mirroredUnityLayer >= 0 && OpenXRLayerProvider.isStarted;
 			gameObject.layer = composited ? mirroredUnityLayer : displayedUnityLayer;
 
 			bool showLayer = composited && IsDocumentDisplayed && IsViewedFromFront;
@@ -157,7 +146,7 @@ namespace Anaglyph.XR.UILayers
 				return;
 
 			PlaceMirrorCamera();
-			KeepPassthroughBehindUnderlays();
+			if (!drawOverScene) KeepPassthroughBehindUnderlays();
 		}
 
 		private Vector2 PanelSizeInUnits => document.worldSpaceSize / panelPixelsPerUnit;
@@ -191,7 +180,7 @@ namespace Anaglyph.XR.UILayers
 				Mathf.CeilToInt(document.worldSpaceSize.y * textureScale),
 				16, RenderTextureFormat.ARGB32)
 			{
-				name = $"{name} Underlay",
+				name = $"{name} UI Layer",
 			};
 			layerTexture.Create();
 
@@ -214,7 +203,7 @@ namespace Anaglyph.XR.UILayers
 			textures.sourceTexture = TexturesExtension.SourceTextureEnum.LocalTexture;
 			textures.LeftTexture = layerTexture;
 
-			CreateHole(panelSize);
+			if (!drawOverScene) CreateHole(panelSize);
 			CreateMirrorCamera();
 
 			layerRoot.SetActive(true);
@@ -222,32 +211,34 @@ namespace Anaglyph.XR.UILayers
 			OrderLayersByDrawPriority();
 		}
 
-		// Among underlays the highest order is nearest the viewer. A layer cannot take an order another
-		// holds, so every layer first steps aside to an order none will end on.
+		// Move to unused slots before reordering. A layer cannot claim another live layer's order.
 		private static void OrderLayersByDrawPriority()
 		{
-			documentsShowingLayers.Sort((a, b) => b.drawPriority.CompareTo(a.drawPriority));
+			documentsShowingLayers.Sort((a, b) => a.drawPriority.CompareTo(b.drawPriority));
 			foreach (UnderlaidUIDocument document in documentsShowingLayers)
 				document.compositionLayer.Order = CompositionLayerManager.GetNextUnusedLayer(HighestScratchOrder);
 
-			int order = -1;
+			int overlayOrder = 1;
 			foreach (UnderlaidUIDocument document in documentsShowingLayers)
 			{
-				order = CompositionLayerManager.GetNextUnusedLayer(order);
-				document.compositionLayer.Order = order;
-				order--;
+				if (!document.drawOverScene) continue;
+				overlayOrder = CompositionLayerManager.GetNextUnusedLayer(overlayOrder);
+				document.compositionLayer.Order = overlayOrder++;
+			}
+
+			int underlayOrder = -1;
+			for (int i = documentsShowingLayers.Count - 1; i >= 0; i--)
+			{
+				UnderlaidUIDocument document = documentsShowingLayers[i];
+				if (document.drawOverScene) continue;
+				underlayOrder = CompositionLayerManager.GetNextUnusedLayer(underlayOrder);
+				document.compositionLayer.Order = underlayOrder--;
 			}
 		}
 
 		private void CreateHole(Vector2 panelSize)
 		{
 			holeMaterial = new Material(holeShader) { name = $"{name} Hole" };
-
-			if (drawOverScene)
-			{
-				holeMaterial.SetFloat(HoleZTestId, (float)CompareFunction.Always);
-				holeMaterial.renderQueue = (int)RenderQueue.Transparent;
-			}
 
 			var hole = new GameObject("Hole");
 			hole.layer = displayedUnityLayer;
@@ -259,9 +250,6 @@ namespace Anaglyph.XR.UILayers
 			holeRenderer.sharedMaterial = holeMaterial;
 			holeRenderer.shadowCastingMode = ShadowCastingMode.Off;
 			holeRenderer.receiveShadows = false;
-
-			if (drawOverScene)
-				holeRenderer.sortingOrder = overSceneSortingOrder;
 		}
 
 		private void CreateMirrorCamera()

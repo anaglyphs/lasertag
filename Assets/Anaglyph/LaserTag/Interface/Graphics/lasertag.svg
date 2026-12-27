@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="606" height="112" viewBox="0 0 606 112" role="img" aria-labelledby="title">
+  <title id="title">Lasertag — Switchback</title>
+  <g id="laser" fill="#F4EDE4" fill-rule="evenodd">
+    <path id="l" transform="translate(0 0)" d="M0 0H20V60H53L85 28H130V80H110V48H94L62 80H0Z M91 60H103V80H71Z"/>
+    <path id="s" transform="translate(137 0)" d="M0 60H23L55 28H80V48H64L32 80H0Z"/>
+    <path id="e" transform="translate(221 0)" d="M0 80V60L32 28H86V58H25L18 65H81V80Z M36 48H69V41H43Z"/>
+    <path id="r" transform="translate(309 0)" d="M0 80V28H19V49L40 28H83V48H49L20 77V80Z"/>
+  </g>
+  <g id="tag" fill="#F94818" fill-rule="evenodd">
+    <path id="t" transform="translate(399 0)" d="M0 0H20V28H48V48H20V60H45L77 28H122V80H102V48H86L54 80H0Z M83 60H95V80H63Z"/>
+    <path id="g" transform="translate(528 0)" d="M0 28H78V88L54 112H-18V92H46L58 80V48H20V60H51V80H0Z"/>
+  </g>
+</svg>

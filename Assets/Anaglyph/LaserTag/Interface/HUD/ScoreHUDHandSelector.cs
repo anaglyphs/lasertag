@@ -1,3 +1,4 @@
+using Anaglyph.LaserTag.Matches;
 using Anaglyph.XR.Input;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -13,7 +14,7 @@ namespace Anaglyph.LaserTag.Interface.HUD
 
 		private void OnEnable()
 		{
-			hud = HUDElement.Require<VisualElement>(this, "hand-hud-root");
+			hud = GetComponent<UIDocument>().rootVisualElement;
 			HUDElement.SetDisplayed(hud, false);
 
 			if (didStart) Setup();
@@ -32,6 +33,7 @@ namespace Anaglyph.LaserTag.Interface.HUD
 			leftHand.IsTrackingChanged += OnHandTrackingStateChanged;
 			rightHand.IsTrackingChanged += OnHandTrackingStateChanged;
 			Dominance.Changed += SetHand;
+			MatchReferee.StateChanged += HandleMatchStateChanged;
 
 			SetHand();
 		}
@@ -44,7 +46,10 @@ namespace Anaglyph.LaserTag.Interface.HUD
 			if(leftHand != null) leftHand.IsTrackingChanged -= OnHandTrackingStateChanged;
 			if(rightHand != null) rightHand.IsTrackingChanged -= OnHandTrackingStateChanged;
 			Dominance.Changed -= SetHand;
+			MatchReferee.StateChanged -= HandleMatchStateChanged;
 		}
+
+		private void HandleMatchStateChanged(MatchState _) => SetHand();
 
 		private void OnHandTrackingStateChanged(bool _) => SetHand();
 
@@ -55,7 +60,7 @@ namespace Anaglyph.LaserTag.Interface.HUD
 			HandInput follow = dominant.IsTracking ? dominant : other.IsTracking ? other : null;
 
 			positioner.SetHand(follow);
-			HUDElement.SetDisplayed(hud, follow != null);
+			HUDElement.SetDisplayed(hud, follow != null && MatchReferee.State != MatchState.NotPlaying);
 		}
 	}
 }

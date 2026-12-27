@@ -1,18 +1,26 @@
 <ui:UXML xmlns:ui="UnityEngine.UIElements" editor-extension-mode="False">
     <ui:Template name="ConnectionHomePage" src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/Connection/ConnectionHomePage.uxml?fileID=9197481963319205126&amp;guid=5ca25141f03e840db9ab19ab7be53105&amp;type=3#ConnectionHomePage"/>
-    <ui:Template name="ConnectionManualConnectPage" src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/Connection/ConnectionManualConnectPage.uxml?fileID=9197481963319205126&amp;guid=f0eef7e3d08f14ccd8b4f4555b16c7a3&amp;type=3#ConnectionManualConnectPage"/>
     <ui:Template name="ConnectionHostSettingsPage" src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/Connection/ConnectionHostSettingsPage.uxml?fileID=9197481963319205126&amp;guid=0518694b43db94a9b9ecbe863a339941&amp;type=3#ConnectionHostSettingsPage"/>
+    <ui:Template name="ConnectionJoinPage" src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/Connection/ConnectionJoinPage.uxml?fileID=9197481963319205126&amp;guid=d4b5ce16d0ca4b85bd6def30ccf6eb34&amp;type=3#ConnectionJoinPage"/>
+    <ui:Template name="ConnectionManualConnectPage" src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/Connection/ConnectionManualConnectPage.uxml?fileID=9197481963319205126&amp;guid=f0eef7e3d08f14ccd8b4f4555b16c7a3&amp;type=3#ConnectionManualConnectPage"/>
     <ui:Template name="ConnectionSessionPage" src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/Connection/ConnectionSessionPage.uxml?fileID=9197481963319205126&amp;guid=3d2af2983b64342218d55db8f57e909d&amp;type=3#ConnectionSessionPage"/>
     <ui:Template name="Match" src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/Game/GameMenu.uxml?fileID=9197481963319205126&amp;guid=aaa6f77dc046b489b89f3a3d40d6ff22&amp;type=3#GameMenu"/>
+    <ui:Template name="SettingsConsolePage" src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/Settings/SettingsConsolePage.uxml?fileID=9197481963319205126&amp;guid=29fff76d7449646bd813bb3c6cc8fc6c&amp;type=3#SettingsConsolePage"/>
+    <ui:Template name="Settings" src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/Settings/SettingsMenu.uxml?fileID=9197481963319205126&amp;guid=16714acf655b0440bbadf1f5aa413052&amp;type=3#SettingsMenu"/>
     <Style src="project://database/Assets/Anaglyph/LaserTag/Interface/LaserTagStyle.uss?fileID=7433441132597879392&amp;guid=9bde092a3b54b4999a5046033ab19531&amp;type=3#LaserTagStyle"/>
+    <Style src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/MainMenu.uss?fileID=7433441132597879392&amp;guid=c1815c0a509a844d382b6283cc18494d&amp;type=3#MainMenu"/>
     <Style src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/Connection/ConnectionMenu.uss?fileID=7433441132597879392&amp;guid=5f5655591ecfa4454a112726c1337aa8&amp;type=3#ConnectionMenu"/>
-    <ui:VisualElement picking-mode="Ignore" class="menu-root multiplayer-panel">
-        <Anaglyph.Menu.NavView name="session-nav" first-page="home-page">
+    <ui:VisualElement picking-mode="Ignore" class="main-menu player-ui menu-root multiplayer-panel">
+        <ui:Label name="transition-word" picking-mode="Ignore" class="transition-word"/>
+        <Anaglyph.Menu.NavView name="session-nav" first-page="home-page" transition-duration-ms="100">
             <Anaglyph.Menu.NavPage name="home-page" show-back-button="false">
                 <ui:Instance template="ConnectionHomePage"/>
             </Anaglyph.Menu.NavPage>
             <Anaglyph.Menu.NavPage name="host-settings-page">
                 <ui:Instance template="ConnectionHostSettingsPage"/>
+            </Anaglyph.Menu.NavPage>
+            <Anaglyph.Menu.NavPage name="join-page">
+                <ui:Instance template="ConnectionJoinPage"/>
             </Anaglyph.Menu.NavPage>
             <Anaglyph.Menu.NavPage name="manual-connect-page">
                 <ui:Instance template="ConnectionManualConnectPage"/>
@@ -20,15 +28,15 @@
             <Anaglyph.Menu.NavPage name="session-page" show-back-button="false">
                 <ui:Instance template="ConnectionSessionPage"/>
             </Anaglyph.Menu.NavPage>
-            <Anaglyph.Menu.AlertPage name="alert"/>
-            <Anaglyph.Menu.NavPage name="match-session-page" class="game-panel">
-                <Anaglyph.Menu.NavHeader name="match-header">
-                    <ui:VisualElement class="session-details" picking-mode="Ignore">
-                        <ui:Label name="session-state"/>
-                        <ui:Label name="session-address"/>
-                    </ui:VisualElement>
-                </Anaglyph.Menu.NavHeader>
+            <Anaglyph.LaserTag.Interface.PlayerAlertPage name="alert"/>
+            <Anaglyph.Menu.NavPage name="match-session-page" show-back-button="false" class="game-panel">
                 <ui:Instance template="Match" name="match-view" class="menu-view"/>
+            </Anaglyph.Menu.NavPage>
+            <Anaglyph.Menu.NavPage name="settings-page">
+                <ui:Instance template="Settings" name="settings-view" class="menu-view"/>
+            </Anaglyph.Menu.NavPage>
+            <Anaglyph.Menu.NavPage name="console-page">
+                <ui:Instance template="SettingsConsolePage"/>
             </Anaglyph.Menu.NavPage>
         </Anaglyph.Menu.NavView>
     </ui:VisualElement>

@@ -1,17 +1,17 @@
 <ui:UXML xmlns:ui="UnityEngine.UIElements" editor-extension-mode="False">
     <Style src="project://database/Assets/Anaglyph/LaserTag/Interface/LaserTagStyle.uss?fileID=7433441132597879392&amp;guid=9bde092a3b54b4999a5046033ab19531&amp;type=3#LaserTagStyle"/>
     <Style src="project://database/Assets/Anaglyph/LaserTag/Interface/HUD/HUD.uss?fileID=7433441132597879392&amp;guid=9cf26de1868a4e6fb1b348c410a58044&amp;type=3#HUD"/>
-    <ui:VisualElement picking-mode="Ignore" name="hud-root" class="hud-root">
+    <ui:VisualElement picking-mode="Ignore" name="hud-root" class="hud-root player-ui">
         <ui:VisualElement picking-mode="Ignore" name="message-hud" class="hud-overlay" style="display: flex;">
             <ui:VisualElement picking-mode="Ignore" class="message-headline-row">
                 <ui:VisualElement picking-mode="Ignore" class="death-bar"/>
-                <Anaglyph.Menu.FlashingLabel picking-mode="Ignore" name="message-headline" flashing="false" text="title" class="message-headline din-expanded bold"/>
+                <Anaglyph.Menu.FlashingLabel picking-mode="Ignore" name="message-headline" flashing="false" text="title" class="message-headline bold"/>
                 <ui:VisualElement picking-mode="Ignore" class="death-bar"/>
             </ui:VisualElement>
             <Anaglyph.Menu.FlashingLabel picking-mode="Ignore" name="message-detail" flashing="false" text="title" class="message-detail"/>
         </ui:VisualElement>
         <ui:VisualElement picking-mode="Ignore" name="results-hud" class="hud-overlay" style="display: none;">
-            <ui:Label picking-mode="Ignore" name="results-title" class="results-title din-expanded bold"/>
+            <ui:Label picking-mode="Ignore" name="results-title" class="results-title bold"/>
             <ui:Label picking-mode="Ignore" name="results-round-label" text="" class="results-round-label" style="display: none;"/>
             <ui:VisualElement picking-mode="Ignore" class="results-scores">
                 <ui:Label picking-mode="Ignore" name="results-red-score" text="0" class="results-score team-red bold" style="-unity-text-align: middle-right;"/>

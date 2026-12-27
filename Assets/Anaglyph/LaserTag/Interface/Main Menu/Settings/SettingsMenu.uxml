@@ -1,40 +1,48 @@
 <ui:UXML xmlns:ui="UnityEngine.UIElements" editor-extension-mode="False">
+    <ui:Template name="SettingsCategories" src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/Settings/SettingsCategories.uxml?fileID=9197481963319205126&amp;guid=37cabac6847a402e9e4eb7e6cbc9acb1&amp;type=3#SettingsCategories"/>
     <ui:Template name="SettingsAboutPage" src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/Settings/SettingsAboutPage.uxml?fileID=9197481963319205126&amp;guid=e80d07a3eefd543929218eb6c041d232&amp;type=3#SettingsAboutPage"/>
     <ui:Template name="SettingsAlignmentSightingPage" src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/Settings/SettingsAlignmentSightingPage.uxml?fileID=9197481963319205126&amp;guid=475e00eca673c42a58890b7a73d6551f&amp;type=3#SettingsAlignmentSightingPage"/>
-    <ui:Template name="SettingsConsolePage" src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/Settings/SettingsConsolePage.uxml?fileID=9197481963319205126&amp;guid=29fff76d7449646bd813bb3c6cc8fc6c&amp;type=3#SettingsConsolePage"/>
     <ui:Template name="SettingsDebuggingPage" src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/Settings/SettingsDebuggingPage.uxml?fileID=9197481963319205126&amp;guid=9bf826ccd1d164ad3b161157ee49f263&amp;type=3#SettingsDebuggingPage"/>
     <ui:Template name="SettingsDemoPage" src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/Settings/SettingsDemoPage.uxml?fileID=9197481963319205126&amp;guid=24a52b38cc4343cfbdef5557b993dabf&amp;type=3#SettingsDemoPage"/>
     <ui:Template name="SettingsGraphicsPage" src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/Settings/SettingsGraphicsPage.uxml?fileID=9197481963319205126&amp;guid=973da39e3ff984cecaae07976fa2d51e&amp;type=3#SettingsGraphicsPage"/>
     <ui:Template name="SettingsHomePage" src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/Settings/SettingsHomePage.uxml?fileID=9197481963319205126&amp;guid=88766cfbe7d504cd799b5f088fbf7100&amp;type=3#SettingsHomePage"/>
     <ui:Template name="SettingsOperatorProvisioningPage" src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/Settings/SettingsOperatorProvisioningPage.uxml?fileID=9197481963319205126&amp;guid=ce039c3eee314d45bc62dc158682802b&amp;type=3#SettingsOperatorProvisioningPage"/>
     <Style src="project://database/Assets/Anaglyph/LaserTag/Interface/LaserTagStyle.uss?fileID=7433441132597879392&amp;guid=9bde092a3b54b4999a5046033ab19531&amp;type=3#LaserTagStyle"/>
+    <Style src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/MainMenu.uss?fileID=7433441132597879392&amp;guid=c1815c0a509a844d382b6283cc18494d&amp;type=3#MainMenu"/>
     <Style src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/Settings/SettingsMenu.uss?fileID=7433441132597879392&amp;guid=53742a5757b3a41aaa72b34510a4d50e&amp;type=3#SettingsMenu"/>
-    <ui:VisualElement picking-mode="Ignore" class="menu-root settings-panel">
-        <Anaglyph.Menu.NavView first-page="home-page">
-            <Anaglyph.Menu.NavPage name="home-page" show-back-button="false">
-                <ui:Instance template="SettingsHomePage"/>
-            </Anaglyph.Menu.NavPage>
-            <Anaglyph.Menu.NavPage name="debugging-page">
-                <ui:Instance template="SettingsDebuggingPage"/>
-            </Anaglyph.Menu.NavPage>
-            <Anaglyph.Menu.NavPage name="about-page">
-                <ui:Instance template="SettingsAboutPage"/>
-            </Anaglyph.Menu.NavPage>
-            <Anaglyph.Menu.NavPage name="alignment-sighting-page">
-                <ui:Instance template="SettingsAlignmentSightingPage"/>
-            </Anaglyph.Menu.NavPage>
-            <Anaglyph.Menu.NavPage name="console-page">
-                <ui:Instance template="SettingsConsolePage"/>
-            </Anaglyph.Menu.NavPage>
-            <Anaglyph.Menu.NavPage name="demo-page">
-                <ui:Instance template="SettingsDemoPage"/>
-            </Anaglyph.Menu.NavPage>
-            <Anaglyph.Menu.NavPage name="graphics-page">
-                <ui:Instance template="SettingsGraphicsPage"/>
-            </Anaglyph.Menu.NavPage>
-            <Anaglyph.Menu.NavPage name="operator-provisioning-page">
-                <ui:Instance template="SettingsOperatorProvisioningPage"/>
-            </Anaglyph.Menu.NavPage>
-        </Anaglyph.Menu.NavView>
+    <ui:VisualElement picking-mode="Ignore" class="main-menu player-ui back-page menu-root settings-panel">
+        <ui:Button name="settings-back-button" class="page-back no-press-flash">
+            <ui:Label class="menu-word" picking-mode="Ignore">
+                <Bindings>
+                    <UnityEngine.Localization.LocalizedString property="text" table="SettingsMenu" entry="SettingsHomePage.navheader-2.title"/>
+                </Bindings>
+            </ui:Label>
+        </ui:Button>
+        <ui:VisualElement class="settings-split" picking-mode="Ignore">
+            <Anaglyph.Menu.NavView name="settings-nav" first-page="home-page">
+                <Anaglyph.Menu.NavPage name="home-page" class="settings-section" show-back-button="false">
+                    <ui:Instance template="SettingsHomePage"/>
+                </Anaglyph.Menu.NavPage>
+                <Anaglyph.Menu.NavPage name="debugging-page" class="settings-section">
+                    <ui:Instance template="SettingsDebuggingPage"/>
+                </Anaglyph.Menu.NavPage>
+                <Anaglyph.Menu.NavPage name="about-page" class="settings-section">
+                    <ui:Instance template="SettingsAboutPage"/>
+                </Anaglyph.Menu.NavPage>
+                <Anaglyph.Menu.NavPage name="alignment-sighting-page">
+                    <ui:Instance template="SettingsAlignmentSightingPage"/>
+                </Anaglyph.Menu.NavPage>
+                <Anaglyph.Menu.NavPage name="demo-page">
+                    <ui:Instance template="SettingsDemoPage"/>
+                </Anaglyph.Menu.NavPage>
+                <Anaglyph.Menu.NavPage name="graphics-page" class="settings-section">
+                    <ui:Instance template="SettingsGraphicsPage"/>
+                </Anaglyph.Menu.NavPage>
+                <Anaglyph.Menu.NavPage name="operator-provisioning-page" class="settings-section">
+                    <ui:Instance template="SettingsOperatorProvisioningPage"/>
+                </Anaglyph.Menu.NavPage>
+            </Anaglyph.Menu.NavView>
+            <ui:Instance template="SettingsCategories" name="settings-sidebar" class="settings-sidebar xr-only"/>
+        </ui:VisualElement>
     </ui:VisualElement>
 </ui:UXML>

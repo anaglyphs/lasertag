@@ -60,7 +60,7 @@ MonoBehaviour:
     m_Metadata:
       m_Items: []
   - m_Id: 212852829
-    m_Key: GameMatchSettingsPage.extra-bots-field.label
+    m_Key: GameMatchSettingsPage.bots-field.label
     m_Metadata:
       m_Items: []
   - m_Id: 212852831
@@ -149,6 +149,70 @@ MonoBehaviour:
       m_Items: []
   - m_Id: 35379364345405440
     m_Key: match-objects.walls
+    m_Metadata:
+      m_Items: []
+  - m_Id: 38069374446198784
+    m_Key: player.points
+    m_Metadata:
+      m_Items: []
+  - m_Id: 38069374462976000
+    m_Key: player.end
+    m_Metadata:
+      m_Items: []
+  - m_Id: 38069374462976001
+    m_Key: player.time
+    m_Metadata:
+      m_Items: []
+  - m_Id: 38069374462976002
+    m_Key: player.score
+    m_Metadata:
+      m_Items: []
+  - m_Id: 38069374462976003
+    m_Key: player.rounds
+    m_Metadata:
+      m_Items: []
+  - m_Id: 38069374462976004
+    m_Key: player.respawn
+    m_Metadata:
+      m_Items: []
+  - m_Id: 38069374462976005
+    m_Key: player.damage
+    m_Metadata:
+      m_Items: []
+  - m_Id: 38069374462976006
+    m_Key: player.bots
+    m_Metadata:
+      m_Items: []
+  - m_Id: 38069374462976014
+    m_Key: player.bots-note
+    m_Metadata:
+      m_Items: []
+  - m_Id: 38069374462976007
+    m_Key: player.flags
+    m_Metadata:
+      m_Items: []
+  - m_Id: 38069374462976008
+    m_Key: player.next
+    m_Metadata:
+      m_Items: []
+  - m_Id: 38069374462976009
+    m_Key: player.base
+    m_Metadata:
+      m_Items: []
+  - m_Id: 38069374462976010
+    m_Key: player.start
+    m_Metadata:
+      m_Items: []
+  - m_Id: 38069374462976011
+    m_Key: player.end-match-prompt
+    m_Metadata:
+      m_Items: []
+  - m_Id: 38069374462976012
+    m_Key: player.resume
+    m_Metadata:
+      m_Items: []
+  - m_Id: 38069374462976013
+    m_Key: player.end-match
     m_Metadata:
       m_Items: []
   m_Metadata:

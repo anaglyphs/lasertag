@@ -1,0 +1,10 @@
+<svg width="320" height="460" viewBox="0 0 320 460" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+        <radialGradient id="shade">
+            <stop offset="0" stop-color="#08091e" stop-opacity=".78"/>
+            <stop offset=".5" stop-color="#08091e" stop-opacity=".5"/>
+            <stop offset="1" stop-color="#08091e" stop-opacity="0"/>
+        </radialGradient>
+    </defs>
+    <rect width="320" height="460" fill="url(#shade)"/>
+</svg>

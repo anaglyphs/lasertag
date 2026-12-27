@@ -1,0 +1,32 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements" editor-extension-mode="False">
+    <Style src="project://database/Assets/Anaglyph/LaserTag/Interface/LaserTagStyle.uss?fileID=7433441132597879392&amp;guid=9bde092a3b54b4999a5046033ab19531&amp;type=3#LaserTagStyle"/>
+    <Style src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/MainMenu.uss?fileID=7433441132597879392&amp;guid=c1815c0a509a844d382b6283cc18494d&amp;type=3#MainMenu"/>
+    <Style src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/Settings/SettingsMenu.uss?fileID=7433441132597879392&amp;guid=53742a5757b3a41aaa72b34510a4d50e&amp;type=3#SettingsMenu"/>
+    <ui:VisualElement class="main-menu player-ui settings-categories">
+        <ui:Button name="dominance-button" class="nav-button xr-only">
+            <Bindings>
+                <UnityEngine.Localization.LocalizedString property="text" table="SettingsMenu" entry="SettingsHomePage.dominance-button.text"/>
+            </Bindings>
+        </ui:Button>
+        <ui:Button class="nav-button" name="graphics-button">
+            <Bindings>
+                <UnityEngine.Localization.LocalizedString property="text" table="SettingsMenu" entry="SettingsHomePage.graphics-button.text"/>
+            </Bindings>
+        </ui:Button>
+        <ui:Button class="nav-button" name="debugging-button">
+            <Bindings>
+                <UnityEngine.Localization.LocalizedString property="text" table="SettingsMenu" entry="SettingsHomePage.debugging-button.text"/>
+            </Bindings>
+        </ui:Button>
+        <ui:Button class="nav-button" name="about-button">
+            <Bindings>
+                <UnityEngine.Localization.LocalizedString property="text" table="SettingsMenu" entry="SettingsHomePage.about-button.text"/>
+            </Bindings>
+        </ui:Button>
+        <ui:Button class="nav-button" name="operator-provisioning-button" style="display: none;">
+            <Bindings>
+                <UnityEngine.Localization.LocalizedString property="text" table="SettingsMenu" entry="SettingsHomePage.operator-provisioning-button.text"/>
+            </Bindings>
+        </ui:Button>
+    </ui:VisualElement>
+</ui:UXML>

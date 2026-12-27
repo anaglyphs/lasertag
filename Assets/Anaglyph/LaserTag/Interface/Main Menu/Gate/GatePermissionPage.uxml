@@ -1,40 +1,44 @@
 <ui:UXML xmlns:ui="UnityEngine.UIElements" editor-extension-mode="False">
-    <Anaglyph.Menu.NavHeader>
-        <Bindings>
-            <UnityEngine.Localization.LocalizedString property="Title" table="GateMenu" entry="GatePermissionPage.navheader-2.title" />
-        </Bindings>
-    </Anaglyph.Menu.NavHeader>
-    <ui:VisualElement class="panel-content">
-        <ui:Label class="body-copy">
+    <Style src="project://database/Assets/Anaglyph/LaserTag/Interface/LaserTagStyle.uss?fileID=7433441132597879392&amp;guid=9bde092a3b54b4999a5046033ab19531&amp;type=3#LaserTagStyle"/>
+    <Style src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/MainMenu.uss?fileID=7433441132597879392&amp;guid=c1815c0a509a844d382b6283cc18494d&amp;type=3#MainMenu"/>
+    <ui:VisualElement class="menu-root gate-panel gate-page player-ui">
+        <Anaglyph.Menu.NavHeader>
             <Bindings>
-                <UnityEngine.Localization.LocalizedString property="text" table="GateMenu" entry="GatePermissionPage.label-3.text" />
+                <UnityEngine.Localization.LocalizedString property="Title" table="GateMenu" entry="GatePermissionPage.navheader-2.title" />
             </Bindings>
-        </ui:Label>
-        <ui:Toggle name="scene-permission-toggle" class="permission-toggle">
-            <Bindings>
-                <UnityEngine.Localization.LocalizedString property="text" table="GateMenu" entry="GatePermissionPage.scene-permission-toggle.text" />
-            </Bindings>
-        </ui:Toggle>
-        <ui:Toggle name="camera-permission-toggle" class="permission-toggle">
-            <Bindings>
-                <UnityEngine.Localization.LocalizedString property="text" table="GateMenu" entry="GatePermissionPage.camera-permission-toggle.text" />
-            </Bindings>
-        </ui:Toggle>
-        <ui:Toggle name="location-permission-toggle" class="permission-toggle">
-            <Bindings>
-                <UnityEngine.Localization.LocalizedString property="text" table="GateMenu" entry="GatePermissionPage.location-permission-toggle.text" />
-            </Bindings>
-        </ui:Toggle>
-        <ui:Toggle name="nearby-devices-permission-toggle" class="permission-toggle">
-            <Bindings>
-                <UnityEngine.Localization.LocalizedString property="text" table="GateMenu" entry="GatePermissionPage.nearby-devices-permission-toggle.text" />
-            </Bindings>
-        </ui:Toggle>
-        <ui:Label name="permission-status" class="warning body-copy" style="display: none;" />
-        <ui:Button name="continue-permissions-button" style="display: none;">
-            <Bindings>
-                <UnityEngine.Localization.LocalizedString property="text" table="GateMenu" entry="GatePermissionPage.continue-permissions-button.text" />
-            </Bindings>
-        </ui:Button>
+        </Anaglyph.Menu.NavHeader>
+        <ui:ScrollView class="panel-content menu-scroll" horizontal-scroller-visibility="Hidden">
+            <ui:Label class="body-copy">
+                <Bindings>
+                    <UnityEngine.Localization.LocalizedString property="text" table="GateMenu" entry="GatePermissionPage.label-3.text" />
+                </Bindings>
+            </ui:Label>
+            <ui:Toggle name="scene-permission-toggle" class="permission-toggle">
+                <Bindings>
+                    <UnityEngine.Localization.LocalizedString property="text" table="GateMenu" entry="GatePermissionPage.scene-permission-toggle.text" />
+                </Bindings>
+            </ui:Toggle>
+            <ui:Toggle name="camera-permission-toggle" class="permission-toggle">
+                <Bindings>
+                    <UnityEngine.Localization.LocalizedString property="text" table="GateMenu" entry="GatePermissionPage.camera-permission-toggle.text" />
+                </Bindings>
+            </ui:Toggle>
+            <ui:Toggle name="location-permission-toggle" class="permission-toggle">
+                <Bindings>
+                    <UnityEngine.Localization.LocalizedString property="text" table="GateMenu" entry="GatePermissionPage.location-permission-toggle.text" />
+                </Bindings>
+            </ui:Toggle>
+            <ui:Toggle name="nearby-devices-permission-toggle" class="permission-toggle">
+                <Bindings>
+                    <UnityEngine.Localization.LocalizedString property="text" table="GateMenu" entry="GatePermissionPage.nearby-devices-permission-toggle.text" />
+                </Bindings>
+            </ui:Toggle>
+            <ui:Label name="permission-status" class="warning body-copy" style="display: none;" />
+            <ui:Button name="continue-permissions-button" style="display: none;">
+                <Bindings>
+                    <UnityEngine.Localization.LocalizedString property="text" table="GateMenu" entry="GatePermissionPage.continue-permissions-button.text" />
+                </Bindings>
+            </ui:Button>
+        </ui:ScrollView>
     </ui:VisualElement>
 </ui:UXML>

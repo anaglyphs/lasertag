@@ -7,13 +7,10 @@ using static Anaglyph.Menu.UIQuery;
 
 namespace Anaglyph.LaserTag.Interface
 {
-	// UIDocument builds its visual tree at the default execution order, while the
-	// three normal menu controllers initialize at 100.
+	/// <summary>Checks access and binds the gate pages in the player menu.</summary>
 	[DefaultExecutionOrder(50)]
 	public sealed class GateMenu : MonoBehaviour
 	{
-		[SerializeField] private UIDocument permissionDocument;
-
 		public enum AccessState { Permissions, Password, Granted }
 
 		public AccessState Access { get; private set; }
@@ -27,7 +24,7 @@ namespace Anaglyph.LaserTag.Interface
 		private bool limitedSupportAcknowledged;
 		private string statusKey;
 		private SessionDiscoveryController sessionDiscoveryController;
-		private UIToolkitPanelXRSetup gatePanel;
+		private UIToolkitPanelXRSetup menuPanel;
 
 		private NavView navView;
 		private readonly AlertPresenter alerts = new();
@@ -46,21 +43,17 @@ namespace Anaglyph.LaserTag.Interface
 
 		private void Awake()
 		{
-			if (permissionDocument == null)
-				throw new InvalidOperationException(
-					"GateMenu requires a permission UIDocument.");
-
 			sessionDiscoveryController =
 				GetComponentInParent<SessionDiscoveryController>();
 			if (sessionDiscoveryController == null)
 				throw new InvalidOperationException(
 					"GateMenu requires SessionConnectionController in its parent hierarchy.");
-			gatePanel = GetComponent<UIToolkitPanelXRSetup>();
-			if (gatePanel == null)
+			menuPanel = GetComponent<UIToolkitPanelXRSetup>();
+			if (menuPanel == null)
 				throw new InvalidOperationException(
 					"GateMenu requires UIToolkitPanelXRSetup on the same GameObject.");
 
-			gatePanel.VisibleChanged += OnPanelVisibilityChanged;
+			menuPanel.VisibleChanged += OnPanelVisibilityChanged;
 		}
 
 		private void OnEnable()
@@ -78,7 +71,7 @@ namespace Anaglyph.LaserTag.Interface
 
 		private void OnDestroy()
 		{
-			if (gatePanel != null) gatePanel.VisibleChanged -= OnPanelVisibilityChanged;
+			if (menuPanel != null) menuPanel.VisibleChanged -= OnPanelVisibilityChanged;
 			sessionDiscoveryController?.SetRequiredPermissionsGranted(false);
 		}
 
@@ -171,9 +164,9 @@ namespace Anaglyph.LaserTag.Interface
 			{
 				navView.SetModalPresented(passwordPage, Access == AccessState.Password, 1000);
 				if (changed) ClearPassword();
-				UpdatePasswordFocus();
 			}
 			if (changed || notify) AccessChanged.Invoke();
+			UpdatePasswordFocus();
 		}
 
 		private void OnPanelVisibilityChanged(bool visible)
@@ -192,7 +185,7 @@ namespace Anaglyph.LaserTag.Interface
 		private void UpdatePasswordFocus()
 		{
 			if (passwordField == null) return;
-			if (gatePanel.IsVisible && Access == AccessState.Password) passwordField.Focus();
+			if (menuPanel.IsVisible && Access == AccessState.Password) passwordField.Focus();
 			else passwordField.Blur();
 		}
 
@@ -214,12 +207,13 @@ namespace Anaglyph.LaserTag.Interface
 			if (navView != null)
 				return;
 
-			VisualElement root = permissionDocument.rootVisualElement;
+			VisualElement root = GetComponent<UIDocument>().rootVisualElement;
 			if (root == null)
 				throw new InvalidOperationException(
 					"GateMenu requires an enabled UIDocument with a visual tree.");
 
 			// must happen before anything subscribes to Button.clicked
+			root = Require<VisualElement>(root, "gate-view");
 			root.MakeButtonsActOnPress();
 
 			navView = NavView.RequireIn(root);
@@ -282,7 +276,7 @@ namespace Anaglyph.LaserTag.Interface
 
 		private void SubmitPassword()
 		{
-			if (Access != AccessState.Password || !gatePanel.IsVisible)
+			if (Access != AccessState.Password || !menuPanel.IsVisible)
 				return;
 
 			if (HeadsetConfiguration.Instance == null ||
