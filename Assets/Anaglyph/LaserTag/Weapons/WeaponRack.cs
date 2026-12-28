@@ -10,6 +10,7 @@ namespace Anaglyph.LaserTag.Weapons
 	public class WeaponRack : MonoBehaviour
 	{
 		[SerializeField] private WeaponDatabase database;
+		[SerializeField] private WeaponPickup slotPrefab;
 		[SerializeField] private Material hoverMaterial;
 
 		[SerializeField, Min(0.1f)] private float wallRadius = 1.8f;
@@ -101,8 +102,9 @@ namespace Anaglyph.LaserTag.Weapons
 			if (viewPrefab == null)
 				return;
 
-			GameObject slot = new($"Weapon Slot: {weaponPrefab.name}");
-			slot.transform.SetParent(transform, false);
+			WeaponPickup pickup = Instantiate(slotPrefab, transform);
+			GameObject slot = pickup.gameObject;
+			slot.name = $"Weapon Slot: {weaponPrefab.name}";
 			slot.transform.SetLocalPositionAndRotation(localPosition, localRotation);
 
 			GameObject view = Instantiate(viewPrefab, slot.transform, false);
@@ -111,17 +113,15 @@ namespace Anaglyph.LaserTag.Weapons
 			Bounds viewBounds = MeshBoundsIn(slot.transform, view);
 			view.transform.localPosition = -viewBounds.center;
 
-			BoxCollider touchArea = slot.AddComponent<BoxCollider>();
-			touchArea.isTrigger = true;
+			BoxCollider touchArea = slot.GetComponent<BoxCollider>();
 			touchArea.size = viewBounds.size + Vector3.one * (touchPadding * 2);
 
 			Renderer[] renderers = view.GetComponentsInChildren<Renderer>(true);
 			Material[][] normalMaterials = System.Array.ConvertAll(renderers, r => r.sharedMaterials);
 
-			WeaponPickup pickup = slot.AddComponent<WeaponPickup>();
 			pickup.weaponPrefab = weaponPrefab;
-			pickup.selectOnPress = true;
 			pickup.shownWeapon = view.transform;
+			slot.SetActive(true);
 
 			ShownWeapon shown = new() { slot = slot, view = view.transform, fullScale = view.transform.localScale };
 			shownWeapons.Add(shown);

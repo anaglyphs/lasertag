@@ -16,32 +16,27 @@ namespace Anaglyph.LaserTag.Player
 		private const ulong NoKiller = ulong.MaxValue;
 		private static readonly int ColorId = Shader.PropertyToID("_Color");
 
-		[SerializeField] private Material fadeMaterial;
+		[SerializeField] private MeshRenderer fadeRenderer;
 		[Tooltip("How near the eyes may come to a wall's surface before the view is black")]
 		[SerializeField] private float headRadius = .1f;
 		[Tooltip("How far beyond the head's radius the view starts darkening")]
 		[SerializeField] private float warningDistance = .15f;
 
 		private MainPlayer player;
-		private Material fade;
-		private Mesh fadeQuad;
-		private GameObject fadeObject;
+		private MaterialPropertyBlock fade;
 		private readonly WallPassage passage = new();
 
-		private void Awake() => player = GetComponent<MainPlayer>();
+		private void Awake()
+		{
+			player = GetComponent<MainPlayer>();
+			fade = new MaterialPropertyBlock();
+		}
 
 		private void OnDisable()
 		{
 			player.IsHeadInWall = false;
 			passage.Forget();
-			if (fadeObject != null) fadeObject.SetActive(false);
-		}
-
-		private void OnDestroy()
-		{
-			if (fadeObject != null) Destroy(fadeObject);
-			Destroy(fade);
-			Destroy(fadeQuad);
+			if (fadeRenderer != null) fadeRenderer.gameObject.SetActive(false);
 		}
 
 		private void LateUpdate()
@@ -51,52 +46,26 @@ namespace Anaglyph.LaserTag.Player
 			{
 				player.IsHeadInWall = false;
 				passage.Forget();
-				ShowFade(head, 0);
+				ShowFade(0);
 				return;
 			}
 
 			WallPassage.Place place = passage.Track(head.position);
 			player.IsHeadInWall = passage.Clearance <= headRadius;
-			ShowFade(head, 1 - Mathf.Clamp01((passage.Clearance - headRadius) / warningDistance));
+			ShowFade(1 - Mathf.Clamp01((passage.Clearance - headRadius) / warningDistance));
 
 			if (place != WallPassage.Place.Through) return;
 			passage.Settle(head.position);
 			if (player.IsInPlay && MatchReferee.WeaponsAreLive) player.Kill(NoKiller);
 		}
 
-		private void ShowFade(Transform head, float amount)
+		private void ShowFade(float amount)
 		{
-			bool show = amount > 0 && head != null && fadeMaterial != null;
-			if (!show)
-			{
-				if (fadeObject != null) fadeObject.SetActive(false);
-				return;
-			}
-
-			if (fadeObject == null) MakeFade();
-			if (fadeObject.transform.parent != head) fadeObject.transform.SetParent(head, false);
-			fadeObject.SetActive(true);
+			bool visible = amount > 0;
+			if (fadeRenderer.gameObject.activeSelf != visible) fadeRenderer.gameObject.SetActive(visible);
+			if (!visible) return;
 			fade.SetColor(ColorId, new Color(0, 0, 0, amount));
-		}
-
-		// the shader places the quad over the whole screen; it only needs to stay in front of the head to be drawn
-		private void MakeFade()
-		{
-			fade = new Material(fadeMaterial);
-			fadeQuad = new Mesh
-			{
-				name = "Head Fade",
-				vertices = new[] { new Vector3(-.5f, -.5f), new Vector3(-.5f, .5f), new Vector3(.5f, .5f), new Vector3(.5f, -.5f) },
-				triangles = new[] { 0, 1, 2, 0, 2, 3 },
-				bounds = new Bounds(Vector3.zero, Vector3.one * 2),
-			};
-
-			fadeObject = new GameObject("Head Fade");
-			fadeObject.transform.localPosition = Vector3.forward;
-			fadeObject.AddComponent<MeshFilter>().sharedMesh = fadeQuad;
-			MeshRenderer meshRenderer = fadeObject.AddComponent<MeshRenderer>();
-			meshRenderer.sharedMaterial = fade;
-			meshRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+			fadeRenderer.SetPropertyBlock(fade);
 		}
 	}
 }

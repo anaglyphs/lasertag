@@ -87,3 +87,4 @@ MonoBehaviour:
   m_EditorClassIdentifier: Anaglyph.XR.HeadLockedLayers::Anaglyph.XR.HeadLockedLayers.HeadLockedUIDocument
   panelPixelsPerUnit: 100
   textureScale: 1.5
+  layerPrefab: {fileID: 3455965814405927158, guid: 05ebebffec288463588737dbc556deb9, type: 3}

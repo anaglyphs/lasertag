@@ -229,11 +229,14 @@ namespace Anaglyph.LaserTag.Tests
 			PlayerAvatar player = Player(1);
 			var presentation = Presentation(player);
 			Refresh(presentation, true);
-			var weapon = player.gameObject.AddComponent<AvatarWeaponVisual>();
+			AvatarWeaponVisual weapon = player.gameObject.AddComponent<AvatarWeaponVisual>();
+			GameObject wrapper = new("Weapon Presentation");
+			wrapper.transform.SetParent(player.transform, false);
+			wrapper.SetActive(false);
+			Set(weapon, "presentationRoot", wrapper);
 			Invoke(weapon, "Awake");
 			Spawned(weapon, true);
 			NetworkValue(weapon, "shownSync", true);
-			var wrapper = (GameObject)Get(weapon, "presentationRoot");
 			var instance = new GameObject("Tracked weapon");
 			instance.transform.SetParent(wrapper.transform);
 			Set(weapon, "instance", instance);

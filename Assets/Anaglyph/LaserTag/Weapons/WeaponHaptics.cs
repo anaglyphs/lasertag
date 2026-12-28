@@ -10,6 +10,7 @@ using UnityEngine.XR;
 
 namespace Anaglyph.LaserTag.Weapons
 {
+	/// <summary>Plays weapon feedback on the active phone, controller or mounted peripheral.</summary>
 	public class WeaponHaptics : MonoBehaviour
 	{
 		// matches the device StrikerInputDevice reads input from
@@ -22,8 +23,11 @@ namespace Anaglyph.LaserTag.Weapons
 		// one per haptic asset: weapons are instantiated again on every switch
 		private static readonly Dictionary<HapticClip, PhoneHapticClip> phoneClips = new();
 
-		private HapticSource controllerHapticSource;
+		private HapticClipPlayer controllerPlayer;
 		private PhoneHapticClip phoneClip;
+
+		[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+		private static void ResetStatics() => phoneClips.Clear();
 
 		private void Awake()
 		{
@@ -36,9 +40,10 @@ namespace Anaglyph.LaserTag.Weapons
 
 			if (Application.isEditor || !XRSettings.isDeviceActive) return;
 
-			controllerHapticSource = gameObject.AddComponent<HapticSource>();
-			controllerHapticSource.clip = controllerClip;
+			controllerPlayer = new HapticClipPlayer(controllerClip);
 		}
+
+		private void OnDestroy() => controllerPlayer?.Dispose();
 
 		public void Play()
 		{
@@ -58,13 +63,7 @@ namespace Anaglyph.LaserTag.Weapons
 				return;
 			}
 
-			if (controllerHapticSource == null) return;
-
-			controllerHapticSource.controller = handedness == Handedness.Left
-				? Controller.Left
-				: Controller.Right;
-
-			controllerHapticSource.Play();
+			controllerPlayer?.Play(handedness == Handedness.Left ? Controller.Left : Controller.Right);
 		}
 	}
 }

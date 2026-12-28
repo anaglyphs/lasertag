@@ -102,10 +102,11 @@ MonoBehaviour:
   m_EditorClassIdentifier: Anaglyph.XR.UILayers::Anaglyph.XR.UILayers.UnderlaidUIDocument
   renderDirectly: 1
   mirroredUnityLayerName: Composited UI
-  holeShader: {fileID: 0}
+  layerPrefab: {fileID: 2616470559662814574, guid: 3807aa945984a4e36b997a01c3c232c7, type: 3}
+  holePrefab: {fileID: 3501085539441721331, guid: cf2f02bfa41824f0ea13973921a6a150, type: 3}
+  mirrorCameraPrefab: {fileID: 8000717900497437211, guid: c86764d3448294deca90ad1ad1be2818, type: 3}
   drawOverScene: 1
   drawPriority: -2
-  mirrorCameraRendererIndex: 1
   mirrorHalfDepthInMeters: 0.002
   panelPixelsPerUnit: 100
   textureScale: 2

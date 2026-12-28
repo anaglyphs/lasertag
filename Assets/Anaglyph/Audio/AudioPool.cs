@@ -4,9 +4,12 @@ using UnityEngine;
 
 namespace Anaglyph.Audio
 {
-	[DefaultExecutionOrder(-50)]
-	public static class AudioPool
+	/// <summary>Reuses spatial audio sources for direct sounds and their reflections.</summary>
+	public sealed class AudioPool : MonoBehaviour
 	{
+		public static AudioPool Instance { get; private set; }
+
+		[SerializeField] private AudioSource voicePrefab;
 		private const int InitSourceCount = 10;
 		private const float ClearCutoffHz = 22000f;
 		private const float MuffledCutoffHz = 800f;
@@ -16,9 +19,9 @@ namespace Anaglyph.Audio
 		private const int ReflectionPriority = 200;
 		private const int MaxReflectionVoices = 8;
 
-		private static readonly List<AudioSource> allSources = new();
-		private static readonly List<AudioLowPassFilter> allFilters = new();
-		private static readonly List<SoundReflection> reflections = new();
+		private readonly List<AudioSource> allSources = new();
+		private readonly List<AudioLowPassFilter> allFilters = new();
+		private readonly List<SoundReflection> reflections = new();
 
 		/// <summary>Moves and muffles pooled sounds that something stands in the way of. Null = none.</summary>
 		public static ISoundRouting Routing { get; set; }
@@ -26,31 +29,40 @@ namespace Anaglyph.Audio
 		/// <summary>Adds echoes of pooled sounds. Null = none.</summary>
 		public static ISoundReflections Reflections { get; set; }
 
-		[RuntimeInitializeOnLoadMethod]
-		private static void Init()
+		[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+		private static void ResetStatics()
 		{
-			allSources.Clear();
-			allFilters.Clear();
+			Instance = null;
+			Routing = null;
+			Reflections = null;
+		}
+
+		private void Awake()
+		{
+			Instance = this;
 			for (int i = 0; i < InitSourceCount; i++) InstantiateNewSource();
 		}
 
-		private static void InstantiateNewSource()
+		private void OnDestroy()
 		{
-			GameObject sourceObj = new($"Audiosource {allSources.Count}");
-			AudioSource source = sourceObj.AddComponent<AudioSource>();
-			source.playOnAwake = false;
-			source.spatialBlend = 1.0f;
-			source.dopplerLevel = 0.0f;
-			source.gameObject.SetActive(false);
+			if (Instance == this) Instance = null;
+		}
+
+		private void InstantiateNewSource()
+		{
+			AudioSource source = Instantiate(voicePrefab, transform);
 			allSources.Add(source);
-			allFilters.Add(sourceObj.AddComponent<AudioLowPassFilter>());
+			allFilters.Add(source.GetComponent<AudioLowPassFilter>());
 		}
 
 		/// <param name="fullVolumeDistance">Distance the sound keeps full volume to; beyond it, volume halves per doubling of distance.</param>
 		public static void Play(AudioClip clip, Vector3 pos, float vol = 1, float fullVolumeDistance = 1)
 		{
-			if (clip == null) return;
+			if (clip != null) Instance.PlaySound(clip, pos, vol, fullVolumeDistance);
+		}
 
+		private void PlaySound(AudioClip clip, Vector3 pos, float vol, float fullVolumeDistance)
+		{
 			Vector3 heardFrom = pos;
 			float muffle = 0;
 			if (Routing != null && Routing.TryRoute(pos, out Vector3 apparentSource, out float routedMuffle))
@@ -73,7 +85,7 @@ namespace Anaglyph.Audio
 			}
 		}
 
-		private static async void PlayVoice(AudioClip clip, Vector3 pos, float vol, float fullVolumeDistance, float muffle,
+		private async void PlayVoice(AudioClip clip, Vector3 pos, float vol, float fullVolumeDistance, float muffle,
 			float delaySeconds,
 			bool isReflection)
 		{
@@ -101,7 +113,7 @@ namespace Anaglyph.Audio
 				player.minDistance = fullVolumeDistance;
 				player.PlayDelayed(delaySeconds);
 
-				await Awaitable.WaitForSecondsAsync(delaySeconds + clip.length);
+				await Awaitable.WaitForSecondsAsync(delaySeconds + clip.length, destroyCancellationToken);
 			}
 			catch (OperationCanceledException)
 			{
@@ -112,7 +124,7 @@ namespace Anaglyph.Audio
 			}
 		}
 
-		private static int ReflectionVoicesInUse()
+		private int ReflectionVoicesInUse()
 		{
 			int inUse = 0;
 			foreach (AudioSource source in allSources)

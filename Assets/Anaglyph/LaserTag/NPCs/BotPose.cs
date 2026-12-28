@@ -65,8 +65,6 @@ namespace Anaglyph.LaserTag.NPCs
 		private void Awake()
 		{
 			animator = GetComponent<Animator>();
-			animator.applyRootMotion = false;
-			animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
 			Transform head = animator.GetBoneTransform(HumanBodyBones.Head);
 			leftEye = animator.GetBoneTransform(HumanBodyBones.LeftEye) ?? head.Find("Bip01 LEye");
 			rightEye = animator.GetBoneTransform(HumanBodyBones.RightEye) ?? head.Find("Bip01 REye");

@@ -49,6 +49,7 @@ namespace Anaglyph.Recording
 		private IVideoEncoder encoder;
 		private RenderTexture source;
 		private AudioListenerTap tap;
+		private bool ownsTap;
 		private MicrophoneTap microphone;
 		private double microphoneStartSeconds;
 		private long microphoneFramesWritten;
@@ -93,7 +94,8 @@ namespace Anaglyph.Recording
 
 			if (listener != null)
 			{
-				if (!listener.TryGetComponent(out tap)) tap = listener.gameObject.AddComponent<AudioListenerTap>();
+				ownsTap = !listener.TryGetComponent(out tap);
+				if (ownsTap) tap = listener.gameObject.AddComponent<AudioListenerTap>();
 				if (!audioScratch.IsCreated)
 					audioScratch = new NativeArray<float>(audioSampleRate * audioChannels * AudioScratchSeconds, Allocator.Persistent);
 				tap.Prepare(audioSampleRate, audioChannels);
@@ -117,8 +119,13 @@ namespace Anaglyph.Recording
 			WriteHeardAudio();
 			WriteMicrophone();
 			StopMicrophone();
-			if (tap != null) Destroy(tap);
+			if (tap != null)
+			{
+				tap.StopCollecting();
+				if (ownsTap) Destroy(tap);
+			}
 			tap = null;
+			ownsTap = false;
 			source = null;
 
 			encoder.Finish();

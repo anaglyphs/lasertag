@@ -12,6 +12,7 @@ namespace Anaglyph.LaserTag
 	/// sky from far buildings. Early echoes come from <see cref="EnvSoundReflections"/>, so
 	/// the reverb's own early reflections are off
 	/// </summary>
+	[RequireComponent(typeof(AudioReverbZone))]
 	public class EnvReverb : MonoBehaviour
 	{
 		private const float SpeedOfSound = 343f;
@@ -37,8 +38,7 @@ namespace Anaglyph.LaserTag
 		[SerializeField] private float openSkyHighsMillibels = -3000f;
 		[SerializeField, Range(0.1f, 2f)] private float openSkyHighsDecayRatio = 0.3f;
 
-		private const float RoofedDensity = 100f, RoofedDiffusion = 100f, RoofedHighsMillibels = -500f;
-		private float roofedHighsDecayRatio;
+		private float roofedDensity, roofedDiffusion, roofedHighsMillibels, roofedHighsDecayRatio;
 
 		private AudioReverbZone zone;
 		private AudioListener listener;
@@ -54,8 +54,7 @@ namespace Anaglyph.LaserTag
 		private float targetDecaySeconds;
 		private float targetLevelMillibels = -10000f;
 		private float targetLateDelaySeconds;
-		private float targetDensity = RoofedDensity, targetDiffusion = RoofedDiffusion;
-		private float targetHighsMillibels = RoofedHighsMillibels, targetHighsDecayRatio;
+		private float targetDensity, targetDiffusion, targetHighsMillibels, targetHighsDecayRatio;
 
 		/// <summary>How much of the view overhead is open sky, 0 under a roof to 1 under none.</summary>
 		public float OpenSkyOverhead { get; private set; }
@@ -72,16 +71,10 @@ namespace Anaglyph.LaserTag
 			probeDistance = new float[probeCount];
 			probeKnownEmptyMeters = new float[probeCount];
 
-			zone = gameObject.AddComponent<AudioReverbZone>();
-			zone.reverbPreset = AudioReverbPreset.User;
-			zone.minDistance = 10000f;
-			zone.maxDistance = 10001f;
-			zone.reflections = -10000;
-			zone.reverb = 0;
-			zone.diffusion = RoofedDiffusion;
-			zone.density = RoofedDensity;
-			zone.roomHF = Mathf.RoundToInt(RoofedHighsMillibels);
-			zone.room = -10000;
+			zone = GetComponent<AudioReverbZone>();
+			roofedDensity = targetDensity = zone.density;
+			roofedDiffusion = targetDiffusion = zone.diffusion;
+			roofedHighsMillibels = targetHighsMillibels = zone.roomHF;
 			roofedHighsDecayRatio = targetHighsDecayRatio = zone.decayHFRatio;
 		}
 
@@ -185,9 +178,9 @@ namespace Anaglyph.LaserTag
 
 			// judged only from overhead directions scanned or seen: until one is, it sounds roofed
 			OpenSkyOverhead = knownOverheadCount > 0 ? openOverheadSum / knownOverheadCount : 0;
-			targetDensity = Mathf.Lerp(RoofedDensity, openSkyDensity, OpenSkyOverhead);
-			targetDiffusion = Mathf.Lerp(RoofedDiffusion, openSkyDiffusion, OpenSkyOverhead);
-			targetHighsMillibels = Mathf.Lerp(RoofedHighsMillibels, openSkyHighsMillibels, OpenSkyOverhead);
+			targetDensity = Mathf.Lerp(roofedDensity, openSkyDensity, OpenSkyOverhead);
+			targetDiffusion = Mathf.Lerp(roofedDiffusion, openSkyDiffusion, OpenSkyOverhead);
+			targetHighsMillibels = Mathf.Lerp(roofedHighsMillibels, openSkyHighsMillibels, OpenSkyOverhead);
 			targetHighsDecayRatio = Mathf.Lerp(roofedHighsDecayRatio, openSkyHighsDecayRatio, OpenSkyOverhead);
 
 			if (enclosingWeight < 0.5f || hitWeight <= 0)

@@ -4,8 +4,6 @@ using Unity.XR.CompositionLayers.Extensions;
 using Unity.XR.CompositionLayers.Layers;
 using Unity.XR.CompositionLayers.Services;
 using UnityEngine;
-using UnityEngine.Rendering;
-using UnityEngine.Rendering.Universal;
 using UnityEngine.UIElements;
 using UnityEngine.XR.OpenXR.CompositionLayers;
 
@@ -26,16 +24,15 @@ namespace Anaglyph.XR.UILayers
 		[SerializeField, Tooltip("Unity layer that the main camera does not render.")]
 		private string mirroredUnityLayerName = "Composited UI";
 
-		[SerializeField] private Shader holeShader;
+		[SerializeField] private CompositionLayer layerPrefab;
+		[SerializeField] private MeshRenderer holePrefab;
+		[SerializeField] private Camera mirrorCameraPrefab;
 
 		[SerializeField, Tooltip("Show the panel over all scene content, instead of behind nearer content.")]
 		private bool drawOverScene = true;
 
 		[SerializeField, Tooltip("Where documents on the same side of the scene overlap, the one with the higher priority shows in front.")]
 		private int drawPriority;
-
-		[SerializeField, Tooltip("URP renderer index for the mirror camera: one without features, rendering the mirrored Unity layer.")]
-		private int mirrorCameraRendererIndex = 1;
 
 		[SerializeField, Range(0.001f, MirrorCameraDistance * 0.5f)]
 		[Tooltip("Depth captured on each side of the document. Keep this below the distance to nearby panels.")]
@@ -56,7 +53,6 @@ namespace Anaglyph.XR.UILayers
 		private Camera mirrorCamera;
 		private DirectLayerPanel panel;
 		private RenderTexture layerTexture;
-		private Material holeMaterial;
 
 		private const int HighestScratchOrder = -1000;
 		private static readonly List<UnderlaidUIDocument> documentsShowingLayers = new();
@@ -120,7 +116,6 @@ namespace Anaglyph.XR.UILayers
 		{
 			panel?.Destroy();
 			if (layerRoot != null) Destroy(layerRoot);
-			Destroy(holeMaterial);
 
 			if (layerTexture != null)
 				layerTexture.Release();
@@ -201,24 +196,12 @@ namespace Anaglyph.XR.UILayers
 			};
 			layerTexture.Create();
 
-			// built inactive so the layer registers only once fully configured
-			layerRoot = new GameObject(layerTexture.name);
-			layerRoot.SetActive(false);
-			layerRoot.transform.SetParent(transform, false);
+			// The prefab stays inactive until the layer has its size and texture.
+			compositionLayer = Instantiate(layerPrefab, transform, false);
+			layerRoot = compositionLayer.gameObject;
 			layerRoot.transform.localPosition = PanelCenterFromPivot;
-
-			var layerData = new QuadLayerData
-			{
-				Size = panelSize,
-				ApplyTransformScale = true,
-				BlendType = BlendType.Premultiply,
-			};
-			compositionLayer = layerRoot.AddComponent<CompositionLayer>();
-			compositionLayer.ChangeLayerDataType(layerData);
-
-			var textures = layerRoot.AddComponent<TexturesExtension>();
-			textures.sourceTexture = TexturesExtension.SourceTextureEnum.LocalTexture;
-			textures.LeftTexture = layerTexture;
+			((QuadLayerData)compositionLayer.LayerData).Size = panelSize;
+			compositionLayer.GetComponent<TexturesExtension>().LeftTexture = layerTexture;
 
 			if (!drawOverScene) CreateHole(panelSize);
 			if (renderDirectly)
@@ -258,45 +241,18 @@ namespace Anaglyph.XR.UILayers
 
 		private void CreateHole(Vector2 panelSize)
 		{
-			holeMaterial = new Material(holeShader) { name = $"{name} Hole" };
-
-			var hole = new GameObject("Hole");
-			hole.layer = displayedUnityLayer;
-			hole.transform.SetParent(layerRoot.transform, false);
+			MeshRenderer hole = Instantiate(holePrefab, layerRoot.transform, false);
+			hole.gameObject.layer = displayedUnityLayer;
 			hole.transform.localScale = new Vector3(panelSize.x, panelSize.y, 1);
-
-			hole.AddComponent<MeshFilter>().sharedMesh = Resources.GetBuiltinResource<Mesh>("Quad.fbx");
-			var holeRenderer = hole.AddComponent<MeshRenderer>();
-			holeRenderer.sharedMaterial = holeMaterial;
-			holeRenderer.shadowCastingMode = ShadowCastingMode.Off;
-			holeRenderer.receiveShadows = false;
 		}
 
 		private void CreateMirrorCamera()
 		{
-			var cameraObject = new GameObject("Mirror Camera");
-			cameraObject.transform.SetParent(layerRoot.transform, false);
-
-			mirrorCamera = cameraObject.AddComponent<Camera>();
-			mirrorCamera.orthographic = true;
+			mirrorCamera = Instantiate(mirrorCameraPrefab, layerRoot.transform, false);
 			mirrorCamera.cullingMask = 1 << mirroredUnityLayer;
-			mirrorCamera.clearFlags = CameraClearFlags.SolidColor;
-			mirrorCamera.backgroundColor = Color.clear;
 			mirrorCamera.targetTexture = layerTexture;
-			mirrorCamera.allowHDR = false;
-			mirrorCamera.allowMSAA = false;
-			mirrorCamera.useOcclusionCulling = false;
 			mirrorCamera.nearClipPlane = MirrorCameraDistance - mirrorHalfDepthInMeters;
 			mirrorCamera.farClipPlane = MirrorCameraDistance + mirrorHalfDepthInMeters;
-
-			var urpCamera = mirrorCamera.GetUniversalAdditionalCameraData();
-			urpCamera.SetRenderer(mirrorCameraRendererIndex);
-			urpCamera.allowXRRendering = false;
-			urpCamera.renderPostProcessing = false;
-			urpCamera.antialiasing = AntialiasingMode.None;
-			urpCamera.requiresDepthTexture = false;
-			urpCamera.requiresColorTexture = false;
-			urpCamera.renderShadows = false;
 		}
 
 		// camera view ignores transform scale, so its pose and size are set in world units

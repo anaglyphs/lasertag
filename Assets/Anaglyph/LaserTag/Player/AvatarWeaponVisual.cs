@@ -15,6 +15,8 @@ namespace Anaglyph.LaserTag.Player
 	{
 		[SerializeField] private Handedness handedness;
 		[SerializeField] private WeaponDatabase database;
+		// Presence can hide the parent even when tracking reactivates the weapon.
+		[SerializeField] private GameObject presentationRoot;
 		[SerializeField, Min(0.01f)] private float flyToHandSeconds = 0.25f;
 
 		private NetworkVariable<int> weaponIdSync = new(WeaponDatabase.NoWeapon);
@@ -24,7 +26,6 @@ namespace Anaglyph.LaserTag.Player
 		private NetworkVariable<bool> firingSync = new();
 
 		private GameObject instance;
-		private GameObject presentationRoot;
 		private PlayerAvatar avatar;
 		private AvatarPresentation presentation;
 		private WeaponVisual visual;
@@ -55,11 +56,6 @@ namespace Anaglyph.LaserTag.Player
 		{
 			avatar = GetComponentInParent<PlayerAvatar>(true);
 			presentation = GetComponentInParent<AvatarPresentation>(true);
-			// Tracking controls the weapon instance itself. A separate parent lets presence
-			// hide it without a tracking callback accidentally making it active again.
-			presentationRoot = new GameObject("Weapon Presentation");
-			presentationRoot.transform.SetParent(transform, false);
-			presentationRoot.SetActive(false);
 		}
 
 		public override void OnNetworkSpawn()

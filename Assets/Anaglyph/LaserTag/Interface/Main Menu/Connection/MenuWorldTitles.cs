@@ -10,6 +10,7 @@ namespace Anaglyph.LaserTag.Interface
 	{
 		private const string SourceClass = "world-title-source";
 		private readonly UIDocument menu;
+		private readonly UIDocument titlePrefab;
 		private readonly Vector2 panelSize;
 		private readonly Dictionary<Label, Heading> headings = new();
 		private float depth;
@@ -65,9 +66,10 @@ namespace Anaglyph.LaserTag.Interface
 			}
 		}
 
-		public MenuWorldTitles(UIDocument menu, Vector2 panelSize)
+		public MenuWorldTitles(UIDocument menu, Vector2 panelSize, UIDocument titlePrefab)
 		{
 			this.menu = menu;
+			this.titlePrefab = titlePrefab;
 			this.panelSize = panelSize;
 			menu.rootVisualElement.Query<Label>(className: "menu-word").ForEach(label => headings.Add(label, new Heading(label)));
 		}
@@ -160,15 +162,9 @@ namespace Anaglyph.LaserTag.Interface
 		private void CreateDocument(Heading heading)
 		{
 			// A sibling is independent of the main document's XR capture and input surface.
-			GameObject panel = new("Menu title", typeof(RectTransform));
-			panel.SetActive(false);
-			panel.transform.SetParent(menu.transform.parent, false);
-			panel.layer = LayerMask.NameToLayer("UI");
-			UIDocument document = panel.AddComponent<UIDocument>();
+			UIDocument document = UnityEngine.Object.Instantiate(titlePrefab, menu.transform.parent, false);
 			document.panelSettings = menu.panelSettings;
-			document.worldSpaceSizeMode = WorldSpaceSizeMode.Dynamic;
-			document.pivot = Pivot.Center;
-			panel.SetActive(true);
+			document.gameObject.SetActive(true);
 			document.rootVisualElement.style.unityMaterial = menu.rootVisualElement.style.unityMaterial;
 			document.rootVisualElement.pickingMode = PickingMode.Ignore;
 			Label text = new() { pickingMode = PickingMode.Ignore };

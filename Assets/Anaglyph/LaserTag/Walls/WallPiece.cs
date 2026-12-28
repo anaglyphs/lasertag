@@ -5,11 +5,12 @@ using UnityEngine.AI;
 namespace Anaglyph.LaserTag.Walls
 {
 	/// <summary>Which part of the map's walls a collider stands for: a node, or the wall between two.</summary>
+	[RequireComponent(typeof(MeshFilter), typeof(MeshRenderer))]
 	public class WallPiece : MonoBehaviour
 	{
 		public const string SolidLayerName = "MapWall";
 
-		private NavMeshObstacle obstacle;
+		[SerializeField] private NavMeshObstacle obstacle;
 
 		public int Node { get; internal set; }
 		public int From { get; internal set; }
@@ -20,18 +21,6 @@ namespace Anaglyph.LaserTag.Walls
 		public void FitObstacle(Vector3 from, Vector3 to, float height)
 		{
 			// The collider mesh is in world space. Only the navigation box rotates with the segment.
-			if (!obstacle)
-			{
-				GameObject box = new("Wall Obstacle");
-				box.transform.SetParent(transform, false);
-				obstacle = box.AddComponent<NavMeshObstacle>();
-				obstacle.shape = NavMeshObstacleShape.Box;
-				obstacle.center = Vector3.zero;
-				obstacle.carving = true;
-				obstacle.carveOnlyStationary = false;
-				obstacle.carvingMoveThreshold = 0.01f;
-			}
-
 			Vector3 along = Vector3.ProjectOnPlane(to - from, Vector3.up);
 			obstacle.enabled = along.sqrMagnitude > 1e-8f;
 			if (!obstacle.enabled) return;

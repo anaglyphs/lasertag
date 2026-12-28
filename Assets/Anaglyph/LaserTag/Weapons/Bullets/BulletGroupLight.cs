@@ -5,6 +5,7 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 {
 	// One light shared by a shot's live bullets. Each client forms the group locally
 	// from the bullets' synced shot data, so the group has no network state of its own.
+	[RequireComponent(typeof(Light))]
 	[DefaultExecutionOrder(100)] // reads member positions after BulletVisuals moves them
 	public class BulletGroupLight : MonoBehaviour
 	{
@@ -26,12 +27,12 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 		private float intensityPerMember;
 		private float fullGroupRange;
 
-		public static BulletGroupLight Join(ulong owner, ushort id, int groupSize, Light memberLight)
+		public static BulletGroupLight Join(BulletGroupLight prefab, ulong owner, ushort id, int groupSize, Light memberLight)
 		{
 			(ulong owner, ushort id) key = (owner, id);
 			if (!activeGroups.TryGetValue(key, out BulletGroupLight group))
 			{
-				group = idleGroups.Count > 0 ? idleGroups.Pop() : Create(memberLight);
+				group = idleGroups.Count > 0 ? idleGroups.Pop() : Instantiate(prefab);
 				group.Begin(key, groupSize, memberLight);
 				activeGroups.Add(key, group);
 			}
@@ -40,15 +41,10 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 			return group;
 		}
 
-		private static BulletGroupLight Create(Light memberLight)
+		private void Awake()
 		{
-			GameObject lightObject = Instantiate(memberLight.gameObject);
-			lightObject.name = "Bullet Group Light";
-			DontDestroyOnLoad(lightObject);
-
-			BulletGroupLight group = lightObject.AddComponent<BulletGroupLight>();
-			group.groupLight = lightObject.GetComponent<Light>();
-			return group;
+			groupLight = GetComponent<Light>();
+			DontDestroyOnLoad(gameObject);
 		}
 
 		private void Begin((ulong owner, ushort id) groupKey, int size, Light memberLight)

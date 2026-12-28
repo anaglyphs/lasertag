@@ -18,6 +18,7 @@ namespace Anaglyph.LaserTag.Interface
 		private static NetworkManager Manager => NetworkManager.Singleton;
 
 		[SerializeField] private IntObject hostModeSetting;
+		[SerializeField] private OperatorQRScanner scannerPrefab;
 
 		private NavView navView;
 		private NavPage homePage;
@@ -232,7 +233,7 @@ namespace Anaglyph.LaserTag.Interface
 			if (mainMenu == null)
 				mainMenu = FindAnyObjectByType<MainMenuController>();
 
-			OperatorQRScanner.StartScanning();
+			OperatorQRScanner.StartScanning(scannerPrefab);
 			mainMenu?.SetVisible(false);
 		}
 

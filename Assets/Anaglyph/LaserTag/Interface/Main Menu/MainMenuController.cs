@@ -32,6 +32,7 @@ namespace Anaglyph.LaserTag.Interface
 		[SerializeField] private Material worldMenuMaterial;
 		[SerializeField, Min(0), Tooltip("XR title depth behind the controls. Zero keeps the title on the controls.")]
 		private float titleDepthInMeters = 0.2f;
+		[SerializeField] private UIDocument worldTitlePrefab;
 		internal MenuWorldTitles WorldTitles { get; private set; }
 		[SerializeField] private float transitionLength = 0.2f;
 		[SerializeField] private AnimationCurve transitionCurve = AnimationCurve.EaseInOut(0, 0, 1, 1);
@@ -193,7 +194,7 @@ namespace Anaglyph.LaserTag.Interface
 			UIDocument document = gamePanel.GetComponent<UIDocument>();
 			VisualElement root = document.rootVisualElement;
 			if (!OnScreen) root.style.unityMaterial = MaterialDefinition.FromMaterial(worldMenuMaterial);
-			WorldTitles = new MenuWorldTitles(document, gamePanel.PanelSizeInLocalUnits);
+			WorldTitles = new MenuWorldTitles(document, gamePanel.PanelSizeInLocalUnits, worldTitlePrefab);
 			gateView = Require<VisualElement>(root, "gate-view");
 			connectionView = Require<VisualElement>(root, "connection-view");
 			settingsView = Require<VisualElement>(root, "settings-view");
@@ -422,13 +423,9 @@ namespace Anaglyph.LaserTag.Interface
 
 			Toggle forceCamera2 = Require<Toggle>(settingsView, "force-camera2-toggle");
 			toggle.SetEnabled(!forceCamera2.value);
-			toggle.SetValueWithoutNotify(PlayerMasks.Instance && PlayerMasks.Instance.enabled);
-			bindings.Value(toggle, change =>
-			{
-				PlayerMasks masks = PlayerMasks.Instance;
-				if (!masks && change.newValue) masks = LocalRig.Instance.gameObject.AddComponent<PlayerMasks>();
-				if (masks) masks.enabled = change.newValue;
-			});
+			PlayerMasks masks = LocalRig.Instance.GetComponentInChildren<PlayerMasks>(true);
+			toggle.SetValueWithoutNotify(masks.gameObject.activeSelf);
+			bindings.Value(toggle, change => masks.gameObject.SetActive(change.newValue));
 			bindings.Value(forceCamera2, change =>
 			{
 				if (change.newValue) toggle.value = false;

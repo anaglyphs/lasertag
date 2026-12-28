@@ -464,6 +464,7 @@ GameObject:
   - component: {fileID: 6264381937039358727}
   - component: {fileID: 6264381937039358726}
   - component: {fileID: 6264381937039358725}
+  - component: {fileID: 6264381937039358728}
   m_Layer: 0
   m_Name: General Globals
   m_TagString: Untagged
@@ -791,6 +792,19 @@ MonoBehaviour:
     cpu: 25
     gpu: 25
   foveationLevel: 0.1
+--- !u!114 &6264381937039358728
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1927584122978771801}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 844ddd80efe404e4d944a438308653e5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Anaglyph.Audio::Anaglyph.Audio.AudioPool
+  voicePrefab: {fileID: 855280911365624158, guid: d02fed13679ea4187b574ee8ae5b9741, type: 3}
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0

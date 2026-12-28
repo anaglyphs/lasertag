@@ -18,6 +18,7 @@ namespace Anaglyph.LaserTag
 	/// 1080p at 60 frames a second on the camera image the session already runs, or, where the AR
 	/// runtime offers a sharper image, that image (up to 4K) at 30.
 	/// </summary>
+	[RequireComponent(typeof(VideoRecorder))]
 	public sealed class CameraMode : MonoBehaviour
 	{
 		public enum VideoQuality { FullHD60, UltraHD30 }
@@ -27,8 +28,8 @@ namespace Anaglyph.LaserTag
 		private const int FullHDLongSide = 1920, UltraHDLongSide = 3840;
 		private const float WideAspect = 16f / 9f;
 		private const int EditorLongSide = 1920;
-		// the renderer without features: all the screen camera does is clear
-		private const int FeaturelessRendererIndex = 1;
+
+		[SerializeField] private Camera screenClearCamera;
 
 		public static CameraMode Instance { get; private set; }
 
@@ -50,7 +51,7 @@ namespace Anaglyph.LaserTag
 		public RenderTexture View { get; private set; }
 		public VideoRecorder Recorder { get; private set; }
 
-		private Camera gameCamera, screenClearCamera;
+		private Camera gameCamera;
 		private ARCameraManager cameraManager;
 		private HandheldCameraBackground cameraBackground;
 		private XRCameraConfiguration? configurationBefore;
@@ -62,7 +63,7 @@ namespace Anaglyph.LaserTag
 		private void Awake()
 		{
 			Instance = this;
-			Recorder = gameObject.AddComponent<VideoRecorder>();
+			Recorder = GetComponent<VideoRecorder>();
 			Quality = (VideoQuality)PlayerPrefs.GetInt(QualityPref, (int)VideoQuality.FullHD60);
 			RecordMicrophone = PlayerPrefs.GetInt(MicrophonePref, 1) == 1;
 		}
@@ -148,15 +149,8 @@ namespace Anaglyph.LaserTag
 				UseCameraImageForQuality();
 			}
 
-			GameObject screenClear = new("Camera Mode Screen Clear");
-			screenClear.transform.SetParent(transform, false);
-			screenClearCamera = screenClear.AddComponent<Camera>();
-			screenClearCamera.clearFlags = CameraClearFlags.SolidColor;
-			screenClearCamera.backgroundColor = Color.black;
-			screenClearCamera.cullingMask = 0;
 			screenClearCamera.depth = gameCamera.depth + 1;
-			screenClear.AddComponent<UniversalAdditionalCameraData>().SetRenderer(FeaturelessRendererIndex);
-
+			screenClearCamera.gameObject.SetActive(true);
 			FitViewToVideo();
 		}
 
@@ -180,7 +174,7 @@ namespace Anaglyph.LaserTag
 
 			if (View != null) Destroy(View);
 			View = null;
-			if (screenClearCamera != null) Destroy(screenClearCamera.gameObject);
+			if (screenClearCamera != null) screenClearCamera.gameObject.SetActive(false);
 
 			if (GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset urp)
 				urp.renderScale = renderScaleBefore;

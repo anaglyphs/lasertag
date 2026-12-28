@@ -21,6 +21,7 @@ namespace Anaglyph.LaserTag.NPCs
 		[FormerlySerializedAs("hitbox")]
 		[SerializeField] private Transform stance;
 		[SerializeField] private Transform helmet;
+		[SerializeField] private BotPose pose;
 		[SerializeField] private WeaponVisual weaponPrefab;
 		[SerializeField] private GameObject bulletPrefab;
 		private const float StartingHealth = 150;
@@ -73,7 +74,6 @@ namespace Anaglyph.LaserTag.NPCs
 		private int attempt;
 		private BulletPool bullets;
 		private BotBlaster primary, leftBlaster, lastBlaster;
-		private BotPose pose;
 		private Renderer[] renderers;
 		private bool? renderersShown;
 		private BotCover cover;
@@ -114,12 +114,6 @@ namespace Anaglyph.LaserTag.NPCs
 			agent = GetComponent<NavMeshAgent>();
 			moveSpeed = patrolSpeed = agent.speed;
 			agent.updateRotation = false;
-			GameObject body = Instantiate(Resources.Load<GameObject>("Bot/CubeBot"), stance);
-			body.GetComponentInChildren<SkinnedMeshRenderer>().gameObject.AddComponent<TeamColorer>();
-			// The prefab places the helmet in the rig's bind pose.
-			helmet.SetParent(body.GetComponent<Animator>().GetBoneTransform(HumanBodyBones.Head), true);
-			pose = body.AddComponent<BotPose>();
-			pose.enabled = false;
 		}
 
 		public void Spawn(byte team, Vector3 enemyBase, BotSquad squad)

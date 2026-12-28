@@ -18,6 +18,7 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 		private float glowRadius = 0.05f;
 		[SerializeField, Tooltip("This bullet's own light, or the per-bullet template for its group's shared light.")]
 		private Light pointLight = null;
+		[SerializeField] private BulletGroupLight groupLightPrefab;
 		[SerializeField] private ParticleSystem impactEffect = null;
 		public ParticleSystem ImpactEffect => impactEffect;
 
@@ -73,7 +74,7 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 			Bullet.ShotData shot = bullet.Shot;
 			pointLight.enabled = !shot.IsGrouped;
 			if (shot.IsGrouped)
-				groupLight = BulletGroupLight.Join(bullet.OwnerClientId, shot.groupId, shot.groupSize, pointLight);
+				groupLight = BulletGroupLight.Join(groupLightPrefab, bullet.OwnerClientId, shot.groupId, shot.groupSize, pointLight);
 
 			propertyBlock.SetColor(ColorID, color);
 			laserBody.SetPropertyBlock(propertyBlock);

@@ -15,15 +15,15 @@ namespace Anaglyph.LaserTag.Walls
 	{
 		public static WallsView Instance { get; private set; }
 
-		[SerializeField] private Material wallMaterial;
-		[SerializeField] private Material nodeMaterial;
+		[SerializeField] private WallPiece segmentPrefab;
+		[SerializeField] private WallPiece nodePrefab;
+		[SerializeField] private MeshFilter previewWall;
+		[SerializeField] private MeshFilter previewNode;
 		[SerializeField] private Color nodeColor = Color.grey;
 		[SerializeField] private Color hoveredNodeColor = Color.white;
 		[SerializeField] private Color validPlacementColor = Color.green;
 		[SerializeField] private Color invalidPlacementColor = Color.red;
 		[SerializeField] private float nodeDiameter = .2f;
-		[Tooltip("Radius of a node's trigger: how near the ray must pass to point at it")]
-		[SerializeField] private float nodeTouchRadius = .15f;
 
 		// keeps a node's top from flickering against the top of its walls
 		private const float NodeRise = .02f;
@@ -41,8 +41,7 @@ namespace Anaglyph.LaserTag.Walls
 		private bool dirty = true;
 		private bool wallsHidden;
 
-		private MeshFilter previewWall;
-		private MeshFilter previewNode;
+		private readonly List<Mesh> meshes = new();
 		private MeshRenderer previewNodeRenderer;
 
 		private Material idleNode, hoveredNode, validPlacement, invalidPlacement;
@@ -59,8 +58,8 @@ namespace Anaglyph.LaserTag.Walls
 			hoveredNode = NodeMaterial(hoveredNodeColor);
 			validPlacement = NodeMaterial(validPlacementColor);
 			invalidPlacement = NodeMaterial(invalidPlacementColor);
-			previewWall = MakeRenderer("Wall Preview", wallMaterial).GetComponent<MeshFilter>();
-			previewNode = MakeRenderer("Wall Node Preview", validPlacement).GetComponent<MeshFilter>();
+			InitializeMesh(previewWall);
+			InitializeMesh(previewNode);
 			previewNodeRenderer = previewNode.GetComponent<MeshRenderer>();
 			HidePreview();
 		}
@@ -80,7 +79,7 @@ namespace Anaglyph.LaserTag.Walls
 			MapEditor.MapEditor.ActiveChanged -= OnEditorActiveChanged;
 			if (SpaceManager.Instance != null) SpaceManager.Instance.Walls.Changed -= MarkDirty;
 			if (Instance == this) Instance = null;
-			foreach (MeshFilter filter in GetComponentsInChildren<MeshFilter>(true)) Destroy(filter.sharedMesh);
+			foreach (Mesh mesh in meshes) Destroy(mesh);
 			Destroy(idleNode);
 			Destroy(hoveredNode);
 			Destroy(validPlacement);
@@ -89,7 +88,7 @@ namespace Anaglyph.LaserTag.Walls
 
 		private Material NodeMaterial(Color color)
 		{
-			Material made = new(nodeMaterial);
+			Material made = new(nodePrefab.GetComponent<MeshRenderer>().sharedMaterial);
 			color.a *= made.GetColor(BaseColorId).a;
 			made.SetColor(BaseColorId, color);
 			return made;
@@ -198,7 +197,7 @@ namespace Anaglyph.LaserTag.Walls
 			for (int i = 0; i < segments.Count; i++)
 			{
 				(WallSegment segment, WallNode from, WallNode to) = segments[i];
-				WallPiece piece = Piece(segmentPieces, i, isNode: false);
+				WallPiece piece = Piece(segmentPieces, i, segmentPrefab);
 				piece.Node = 0;
 				piece.From = segment.from;
 				piece.To = segment.to;
@@ -217,7 +216,7 @@ namespace Anaglyph.LaserTag.Walls
 				foreach (WallNode node in nodes.Values)
 				{
 					float height = nodeHeights.TryGetValue(node.id, out float tallest) ? tallest : MapWalls.DefaultHeight;
-					WallPiece piece = Piece(nodePieces, nodeCount++, isNode: true);
+					WallPiece piece = Piece(nodePieces, nodeCount++, nodePrefab);
 					piece.Node = node.id;
 					ColorNode(piece);
 					piece.From = piece.To = 0;
@@ -225,7 +224,7 @@ namespace Anaglyph.LaserTag.Walls
 					CapsuleCollider touch = piece.GetComponent<CapsuleCollider>();
 					touch.center = node.position + Vector3.up * (height / 2);
 					// the rounded ends go past the walls' height, or the node's top edge could not be pointed at
-					touch.height = height + nodeTouchRadius * 2;
+					touch.height = height + touch.radius * 2;
 				}
 			}
 			Trim(nodePieces, nodeCount);
@@ -276,7 +275,7 @@ namespace Anaglyph.LaserTag.Walls
 			};
 		}
 
-		private WallPiece Piece(List<WallPiece> pool, int index, bool isNode)
+		private WallPiece Piece(List<WallPiece> pool, int index, WallPiece prefab)
 		{
 			if (index < pool.Count)
 			{
@@ -284,21 +283,8 @@ namespace Anaglyph.LaserTag.Walls
 				return pool[index];
 			}
 
-			GameObject made = isNode ? MakeRenderer("Wall Node", idleNode) : MakeRenderer("Wall", wallMaterial);
-			if (isNode)
-			{
-				CapsuleCollider touch = made.AddComponent<CapsuleCollider>();
-				touch.isTrigger = true;
-				touch.direction = 1;
-				touch.radius = nodeTouchRadius;
-			}
-			else
-			{
-				made.layer = LayerMask.NameToLayer(WallPiece.SolidLayerName);
-				made.AddComponent<MeshCollider>();
-			}
-
-			WallPiece piece = made.AddComponent<WallPiece>();
+			WallPiece piece = Instantiate(prefab, transform);
+			InitializeMesh(piece.GetComponent<MeshFilter>());
 			pool.Add(piece);
 			return piece;
 		}
@@ -308,16 +294,13 @@ namespace Anaglyph.LaserTag.Walls
 			for (int i = used; i < pool.Count; i++) pool[i].gameObject.SetActive(false);
 		}
 
-		// meshes are built in world space
-		private GameObject MakeRenderer(string objectName, Material material)
+		// Wall vertices and collider centers use world coordinates.
+		private void InitializeMesh(MeshFilter filter)
 		{
-			GameObject made = new(objectName);
-			made.layer = gameObject.layer;
-			made.transform.SetParent(transform, false);
-			made.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
-			made.AddComponent<MeshFilter>().sharedMesh = new Mesh { name = objectName };
-			made.AddComponent<MeshRenderer>().sharedMaterial = material;
-			return made;
+			filter.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+			Mesh mesh = new() { name = filter.name };
+			meshes.Add(mesh);
+			filter.sharedMesh = mesh;
 		}
 	}
 }

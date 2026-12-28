@@ -44,7 +44,7 @@ namespace Anaglyph.LaserTag.Interface
 		/// alone, always open, with no menu button, sight or camera mode. The HUD, the blaster and the map
 		/// editor's tools stay in the headset. Set before Start.
 		/// </summary>
-		public bool BesideHeadset { get; set; }
+		public bool BesideHeadset { get; private set; }
 
 		/// <summary>The panel every screen document shares; a test may point it at a texture.</summary>
 		public PanelSettings ScreenPanel => screenPanel;
@@ -56,11 +56,12 @@ namespace Anaglyph.LaserTag.Interface
 		/// <summary>A test's screen density for a texture target, pixels per unit, as Screen.dpi / 160 gives on a device.</summary>
 		public float? PixelsPerUnitForTests { get; set; }
 
-		private UIDocument overlay;
+		[SerializeField] private UIDocument overlay;
+		[SerializeField] private Camera companionBackground;
+		[SerializeField] private CameraMode cameraMode;
 		private VisualElement screenActions, reticle;
 		private Button cameraButton;
 		private Button deleteAimedObjectButton;
-		private CameraMode cameraMode;
 		private CameraModeScreen cameraScreen;
 		private HandheldWeaponPicker weaponPicker;
 		private readonly System.Collections.Generic.List<VisualElement> scoreRoots = new();
@@ -73,6 +74,14 @@ namespace Anaglyph.LaserTag.Interface
 		private Vector2 appliedPanelSize;
 		private RenderTexture appliedTarget;
 		private ScreenOrientation appliedOrientation;
+
+		public void Activate(bool besideHeadset)
+		{
+			BesideHeadset = besideHeadset;
+			cameraMode.gameObject.SetActive(!besideHeadset);
+			companionBackground.gameObject.SetActive(besideHeadset && !Application.isEditor);
+			enabled = true;
+		}
 
 		private void Start()
 		{
@@ -106,7 +115,6 @@ namespace Anaglyph.LaserTag.Interface
 				MoveToScreen(hudDocument);
 			}
 
-			cameraMode = GetComponent<CameraMode>();
 			BuildOverlay();
 			menu.ShowOnScreen(BesideHeadset);
 			menuDocument.rootVisualElement.EnableInClassList("companion-screen", BesideHeadset);
@@ -203,7 +211,7 @@ namespace Anaglyph.LaserTag.Interface
 			if (swipedBack) Back();
 		}
 
-		private bool IsFilming => cameraMode != null && cameraMode.IsActive;
+		private bool IsFilming => !BesideHeadset && cameraMode.IsActive;
 
 		private static bool IsEditingObjects => MapEditor.MapEditor.IsActive;
 
@@ -239,6 +247,7 @@ namespace Anaglyph.LaserTag.Interface
 
 		private void OnDestroy()
 		{
+			if (!didStart) return;
 			Anaglyph.XR.Input.HandInput.FollowCamera(null);
 			Anaglyph.XR.Input.HandInput.ScreenIsBesideHeadset = false;
 			Anaglyph.Menu.ActOnPress.ActsOnRelease = false;
@@ -291,11 +300,8 @@ namespace Anaglyph.LaserTag.Interface
 
 		private void BuildOverlay()
 		{
-			GameObject holder = new("Handheld Screen Overlay");
-			holder.transform.SetParent(transform, false);
-			overlay = holder.AddComponent<UIDocument>();
 			overlay.panelSettings = screenPanel;
-			overlay.sortingOrder = 1000;
+			overlay.gameObject.SetActive(true);
 
 			VisualElement root = overlay.rootVisualElement;
 			root.pickingMode = PickingMode.Ignore;
@@ -316,7 +322,7 @@ namespace Anaglyph.LaserTag.Interface
 			screenActions = new VisualElement { name = "handheld-actions", pickingMode = PickingMode.Ignore };
 			root.Add(screenActions);
 
-			if (cameraMode != null && !BesideHeadset)
+			if (!BesideHeadset)
 			{
 				cameraButton = new Button(EnterCameraMode) { name = "handheld-camera" };
 				screenActions.Add(cameraButton);

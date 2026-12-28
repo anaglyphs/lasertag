@@ -4,10 +4,10 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using Anaglyph.Netcode;
+using Anaglyph.XR;
 using Anaglyph.XR.PassthroughCamera;
 using Anaglyph.XR.QRCodes;
 using Unity.Collections;
-using Unity.XR.CoreUtils;
 using UnityEngine;
 using UnityEngine.XR.ARFoundation;
 using UnityEngine.XR.ARSubsystems;
@@ -37,8 +37,8 @@ namespace Anaglyph.LaserTag.Operator
 
 		// AR Foundation backend
 		private ARMarkerManager markerManager;
-		private bool createdMarkerManager;
 		private bool markerManagerWasEnabled;
+		private CancellationTokenRegistration markerLifetime;
 
 		// Camera frame backend
 		private ARCameraManager cameraManager;
@@ -52,9 +52,21 @@ namespace Anaglyph.LaserTag.Operator
 		private byte[] managedGrayBuffer;
 #endif
 
-		public static void StartScanning()
+		[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+		private static void ResetStatics()
 		{
-			EnsureInstance().BeginScan();
+			instance = null;
+			ScanningChanged = delegate { };
+		}
+
+		public static void StartScanning(OperatorQRScanner prefab)
+		{
+			if (instance == null)
+			{
+				instance = Instantiate(prefab);
+				DontDestroyOnLoad(instance.gameObject);
+			}
+			instance.BeginScan();
 		}
 
 		public static void StopScanning()
@@ -63,20 +75,15 @@ namespace Anaglyph.LaserTag.Operator
 				instance.EndScan();
 		}
 
-		private static OperatorQRScanner EnsureInstance()
+		private void Start()
 		{
-			if (instance != null)
-				return instance;
-
-			GameObject go = new(nameof(OperatorQRScanner));
-			DontDestroyOnLoad(go);
-			instance = go.AddComponent<OperatorQRScanner>();
-			return instance;
+			NetcodeManagement.StateChanged += OnNetcodeStateChanged;
+			OnNetcodeStateChanged(NetcodeManagement.State);
 		}
 
 		private void OnEnable()
 		{
-			NetcodeManagement.StateChanged += OnNetcodeStateChanged;
+			if (didStart) NetcodeManagement.StateChanged += OnNetcodeStateChanged;
 		}
 
 		private void OnDisable()
@@ -136,8 +143,6 @@ namespace Anaglyph.LaserTag.Operator
 				if (TryStartARMarkerBackend())
 				{
 					Debug.Log($"[{nameof(OperatorQRScanner)}] Using AR Foundation ARMarkerManager.");
-					while (!token.IsCancellationRequested)
-						await Awaitable.WaitForSecondsAsync(ScanIntervalSeconds, token);
 					return;
 				}
 
@@ -145,11 +150,7 @@ namespace Anaglyph.LaserTag.Operator
 				Debug.Log($"[{nameof(OperatorQRScanner)}] Using camera-frame QR scanning backend.");
 				await RunCameraFrameLoopAsync(token);
 			}
-			catch (OperationCanceledException)
-			{
-				// Normal cancellation via EndScan().
-			}
-			catch (Exception exception)
+			catch (Exception exception) when (exception is not OperationCanceledException)
 			{
 				Debug.LogException(exception);
 				EndScan();
@@ -165,23 +166,9 @@ namespace Anaglyph.LaserTag.Operator
 			if (descriptors.Count == 0)
 				return false;
 
-			XROrigin origin = FindAnyObjectByType<XROrigin>();
-			if (origin == null)
-				return false;
-
-			markerManager = origin.GetComponent<ARMarkerManager>();
-			createdMarkerManager = false;
-			markerManagerWasEnabled = markerManager != null && markerManager.enabled;
-
-			if (markerManager == null)
-			{
-				markerManager = origin.gameObject.AddComponent<ARMarkerManager>();
-				createdMarkerManager = true;
-			}
-			else if (!markerManager.enabled)
-			{
-				markerManager.enabled = true;
-			}
+			markerManager = MainXRRig.Instance.GetComponent<ARMarkerManager>();
+			markerManagerWasEnabled = markerManager.enabled;
+			markerManager.enabled = true;
 
 			XRMarkerSubsystem subsystem = markerManager.subsystem;
 			if (subsystem == null || !SupportsQRCode(subsystem))
@@ -190,6 +177,7 @@ namespace Anaglyph.LaserTag.Operator
 				return false;
 			}
 
+			markerLifetime = markerManager.destroyCancellationToken.Register(EndScan);
 			markerManager.trackablesChanged.AddListener(OnMarkersChanged);
 
 			// Check any already-tracked QR codes immediately.
@@ -241,18 +229,15 @@ namespace Anaglyph.LaserTag.Operator
 
 		private void StopARMarkerBackend()
 		{
+			markerLifetime.Dispose();
+			markerLifetime = default;
 			if (markerManager == null)
 				return;
 
 			markerManager.trackablesChanged.RemoveListener(OnMarkersChanged);
 
-			if (createdMarkerManager)
-				Destroy(markerManager);
-			else if (!markerManagerWasEnabled)
-				markerManager.enabled = false;
-
+			if (!markerManagerWasEnabled) markerManager.enabled = false;
 			markerManager = null;
-			createdMarkerManager = false;
 			markerManagerWasEnabled = false;
 		}
 

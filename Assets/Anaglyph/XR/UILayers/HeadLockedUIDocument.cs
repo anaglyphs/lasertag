@@ -1,6 +1,5 @@
 using Unity.XR.CompositionLayers;
 using Unity.XR.CompositionLayers.Extensions;
-using Unity.XR.CompositionLayers.Layers;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -20,6 +19,8 @@ namespace Anaglyph.XR.UILayers
 
 		[SerializeField, Tooltip("Layer texture pixels per panel pixel.")]
 		private float textureScale = 1.5f;
+
+		[SerializeField] private CompositionLayer layerPrefab;
 
 		private UIDocument document;
 		private DirectLayerPanel panel;
@@ -80,22 +81,11 @@ namespace Anaglyph.XR.UILayers
 
 			panel = new DirectLayerPanel(document, layerTexture, textureScale);
 
-			// built inactive so the layer registers only once fully configured
-			layerObject = new GameObject(layerTexture.name);
-			layerObject.SetActive(false);
-			layerObject.transform.SetParent(transform, false);
-
-			var layerData = new HeadLockedQuadLayerData
-			{
-				Size = panelSize / panelPixelsPerUnit,
-				ApplyTransformScale = true,
-				BlendType = BlendType.Premultiply,
-			};
-			layerObject.AddComponent<CompositionLayer>().ChangeLayerDataType(layerData);
-
-			var textures = layerObject.AddComponent<TexturesExtension>();
-			textures.sourceTexture = TexturesExtension.SourceTextureEnum.LocalTexture;
-			textures.LeftTexture = layerTexture;
+			// The prefab stays inactive until the layer has its size and texture.
+			CompositionLayer layer = Instantiate(layerPrefab, transform, false);
+			layerObject = layer.gameObject;
+			((HeadLockedQuadLayerData)layer.LayerData).Size = panelSize / panelPixelsPerUnit;
+			layer.GetComponent<TexturesExtension>().LeftTexture = layerTexture;
 		}
 	}
 }

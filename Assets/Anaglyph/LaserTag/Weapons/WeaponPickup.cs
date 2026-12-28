@@ -30,8 +30,6 @@ namespace Anaglyph.LaserTag.Weapons
 
 		private void Awake()
 		{
-			gameObject.tag = Tag;
-
 			if (weaponPrefab == null)
 				return;
 

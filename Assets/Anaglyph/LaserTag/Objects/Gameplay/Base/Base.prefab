@@ -330,6 +330,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Anaglyph.Lasertag::Anaglyph.LaserTag.Weapons.WeaponRack
   database: {fileID: 11400000, guid: 045856440b73c4f949c5ba26590e2ee1, type: 2}
+  slotPrefab: {fileID: 6814124040076231268, guid: 11c718eb46f7f44058c50eac1d689172, type: 3}
   hoverMaterial: {fileID: 2100000, guid: 9b8156d9c534149b08324b241ae36e8f, type: 2}
   wallRadius: 0.9
   distanceFromWall: 0.12

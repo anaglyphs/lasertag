@@ -18,6 +18,7 @@ GameObject:
   - component: {fileID: 2828388200385001078}
   - component: {fileID: 5205418310527985788}
   - component: {fileID: 2455392993017310891}
+  - component: {fileID: 6248123204734047062}
   m_Layer: 0
   m_Name: EnvironmentScanner
   m_TagString: Untagged
@@ -236,3 +237,27 @@ MonoBehaviour:
   largestTypicalDisagreement: 1.2
   raysPerCellSide: 2
   skyShareForOpen: 0.5
+--- !u!167 &6248123204734047062
+AudioReverbZone:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4658663475596877275}
+  m_Enabled: 1
+  m_MinDistance: 10000
+  m_MaxDistance: 10001
+  m_ReverbPreset: 27
+  m_Room: -10000
+  m_RoomHF: -500
+  m_DecayTime: 1.49
+  m_DecayHFRatio: 0.83
+  m_Reflections: -10000
+  m_ReflectionsDelay: 0.007
+  m_Reverb: 0
+  m_ReverbDelay: 0.011
+  m_HFReference: 5000
+  m_Diffusion: 100
+  m_Density: 100
+  m_LFReference: 250
+  m_RoomLF: 0

@@ -1,6 +1,5 @@
 using Anaglyph.XR.DepthKit.EnvScanning;
 using UnityEngine;
-using UnityEngine.Rendering.Universal;
 using UnityEngine.Serialization;
 using UnityEngine.XR;
 using UnityEngine.XR.ARFoundation;
@@ -42,14 +41,13 @@ namespace Anaglyph.LaserTag
 					armMask.gameObject.SetActive(false);
 				foreach (EnvScanBodyMask bodyMask in g.GetComponentsInChildren<EnvScanBodyMask>(true))
 					bodyMask.gameObject.SetActive(false);
-				g.AddComponent<CameraMode>();
-				g.AddComponent<Interface.HandheldScreenUI>();
+				g.GetComponent<Interface.HandheldScreenUI>().Activate(besideHeadset: false);
 				HandheldRendering.Apply();
 			}
 			else if (usingXR && Anaglyph.XR.CompanionScreen.IsActive)
 			{
-				g.AddComponent<Interface.HandheldScreenUI>().BesideHeadset = true;
-				if (!Application.isEditor) PrepareCompanionScreen(g.transform);
+				g.GetComponent<Interface.HandheldScreenUI>().Activate(besideHeadset: true);
+				if (!Application.isEditor) PrepareCompanionScreen();
 			}
 
 #if UNITY_EDITOR
@@ -63,24 +61,12 @@ namespace Anaglyph.LaserTag
 #endif
 		}
 
-		private static void PrepareCompanionScreen(Transform rig)
+		private static void PrepareCompanionScreen()
 		{
 			Screen.sleepTimeout = SleepTimeout.NeverSleep;
 			Screen.autorotateToPortrait = Screen.autorotateToPortraitUpsideDown = true;
 			Screen.autorotateToLandscapeLeft = Screen.autorotateToLandscapeRight = true;
 			Screen.orientation = ScreenOrientation.AutoRotation;
-
-			// the headset's cameras never draw to the screen: one that sees nothing clears it behind the menu,
-			// after the headset's own, as Dual Render Fusion requires
-			Camera blank = new GameObject("Companion Screen Background").AddComponent<Camera>();
-			blank.transform.SetParent(rig, false);
-			blank.clearFlags = CameraClearFlags.SolidColor;
-			blank.backgroundColor = Color.black;
-			blank.cullingMask = 0;
-			blank.depth = 100;
-			blank.targetDisplay = 0;
-			blank.stereoTargetEye = StereoTargetEyeMask.None;
-			blank.GetUniversalAdditionalCameraData().allowXRRendering = false;
 		}
 	}
 }

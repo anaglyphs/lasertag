@@ -92,6 +92,7 @@ MonoBehaviour:
   gamePanel: {fileID: 1075698427333703147}
   worldMenuMaterial: {fileID: 2100000, guid: 8ba1c8d66839b4434ac7988fd69851a7, type: 2}
   titleDepthInMeters: 0.2
+  worldTitlePrefab: {fileID: 5883037538431940176, guid: caefd52bf6aa140d7ba4ea58b57c519b, type: 3}
   transitionLength: 0.15
   transitionCurve:
     serializedVersion: 2
@@ -527,10 +528,11 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Anaglyph.XR.UILayers::Anaglyph.XR.UILayers.UnderlaidUIDocument
   mirroredUnityLayerName: Composited UI
-  holeShader: {fileID: 4800000, guid: cc6c2b055b7994b2b9c453deafc926a3, type: 3}
+  layerPrefab: {fileID: 2616470559662814574, guid: 3807aa945984a4e36b997a01c3c232c7, type: 3}
+  holePrefab: {fileID: 3501085539441721331, guid: cf2f02bfa41824f0ea13973921a6a150, type: 3}
+  mirrorCameraPrefab: {fileID: 8000717900497437211, guid: c86764d3448294deca90ad1ad1be2818, type: 3}
   drawOverScene: 1
   drawPriority: 0
-  mirrorCameraRendererIndex: 1
   mirrorHalfDepthInMeters: 0.005
   panelPixelsPerUnit: 100
   textureScale: 1.5
@@ -547,6 +549,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Anaglyph.Lasertag::Anaglyph.LaserTag.Interface.ConnectionMenu
   hostModeSetting: {fileID: 11400000, guid: 0394c720034ad46a6abf534edd5ff42b, type: 2}
+  scannerPrefab: {fileID: 5636283801012444869, guid: a9239dbb6dc2f44d1be49d580d8ebeb9, type: 3}
 --- !u!114 &2202964035863076988
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -765,10 +768,11 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Anaglyph.XR.UILayers::Anaglyph.XR.UILayers.UnderlaidUIDocument
   mirroredUnityLayerName: Composited UI
-  holeShader: {fileID: 4800000, guid: cc6c2b055b7994b2b9c453deafc926a3, type: 3}
+  layerPrefab: {fileID: 2616470559662814574, guid: 3807aa945984a4e36b997a01c3c232c7, type: 3}
+  holePrefab: {fileID: 3501085539441721331, guid: cf2f02bfa41824f0ea13973921a6a150, type: 3}
+  mirrorCameraPrefab: {fileID: 8000717900497437211, guid: c86764d3448294deca90ad1ad1be2818, type: 3}
   drawOverScene: 1
   drawPriority: 0
-  mirrorCameraRendererIndex: 1
   mirrorHalfDepthInMeters: 0.005
   panelPixelsPerUnit: 100
   textureScale: 1.5

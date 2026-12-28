@@ -25,6 +25,15 @@ namespace Anaglyph.Recording
 			}
 		}
 
+		public void StopCollecting()
+		{
+			lock (gate)
+			{
+				buffered = null;
+				bufferedCount = 0;
+			}
+		}
+
 		// audio thread
 		private void OnAudioFilterRead(float[] data, int channels)
 		{
