@@ -5,6 +5,7 @@ using Anaglyph.LaserTag.Player;
 using Anaglyph.LaserTag.Player.Teams;
 using Anaglyph.Menu;
 using Anaglyph.Netcode;
+using Anaglyph.Netcode.SyncVariables;
 using Anaglyph.XR.Input;
 using Anaglyph.XR.SharedSpaces;
 using Anaglyph.XR.UILayers;
@@ -15,10 +16,7 @@ using UnityEngine.XR;
 namespace Anaglyph.LaserTag.Interface.HUD
 {
 	/// <summary>
-	/// Head-locked HUD. At most one message is on screen at a time; which one is
-	/// decided in <see cref="ResolveMessage"/>. Everything is polled from match,
-	/// player and netcode state, so there is no subscription or activation
-	/// bookkeeping to keep in sync.
+	/// Head-locked HUD showing the highest-priority message from <see cref="ResolveMessage"/>.
 	/// </summary>
 	[DefaultExecutionOrder(9999)]
 	public class HUD : MonoBehaviour
@@ -123,10 +121,9 @@ namespace Anaglyph.LaserTag.Interface.HUD
 		private Text? shownHeadline;
 		private Text? shownDetail;
 		private string shownResultsTitleKey;
-		private int shownRound;
-		private readonly int[] shownScores = new int[Teams.NumTeams];
 
-		private MatchState lastMatchState;
+		private int matchRoundCount;
+		private bool wasPlaying;
 		private bool wasReady;
 		private float resultsHideTime;
 		private float readyHideTime;
@@ -136,16 +133,20 @@ namespace Anaglyph.LaserTag.Interface.HUD
 		private void Start()
 		{
 			menu = transform.root.GetComponentInChildren<MainMenuController>(true);
-			BindStaticCopy();
+			Subscribe();
 		}
 
-		private void BindStaticCopy() => staticCopy.Bind(GetComponentInParent<UIDocument>(true).rootVisualElement);
+		private void Subscribe()
+		{
+			staticCopy.Bind(GetComponentInParent<UIDocument>(true).rootVisualElement);
+			MenuCopy.Changed += InvalidateShownText;
+			MatchReferee.StateChanged += HandleMatchStateChanged;
+			SyncBus.Deactivated += ClearResults;
+			HandleMatchStateChanged(MatchReferee.State);
+		}
 
 		private void OnEnable()
 		{
-			if (didStart) BindStaticCopy();
-			MenuCopy.Changed += InvalidateShownText;
-
 			messageHUD = HUDElement.Require<VisualElement>(this, "message-hud");
 			headline = HUDElement.Require<FlashingLabel>(this, "message-headline");
 			detail = HUDElement.Require<FlashingLabel>(this, "message-detail");
@@ -154,28 +155,28 @@ namespace Anaglyph.LaserTag.Interface.HUD
 			resultsTitle = HUDElement.Require<Label>(this, "results-title");
 			resultsRoundLabel = HUDElement.Require<Label>(this, "results-round-label");
 			resultsScores = new Label[Teams.NumTeams];
-			resultsScores[1] = HUDElement.Require<Label>(this, "results-red-score");
-			resultsScores[2] = HUDElement.Require<Label>(this, "results-blue-score");
+			resultsScores[Teams.Red] = HUDElement.Require<Label>(this, "results-red-score");
+			resultsScores[Teams.Blue] = HUDElement.Require<Label>(this, "results-blue-score");
 
-			lastMatchState = MatchReferee.State;
 			wasReady = IsReady();
-			resultsHideTime = 0;
 			readyHideTime = 0;
 
 			ShowStyle(Style.None);
-			InvalidateShownText();
+			if (didStart) Subscribe();
 		}
 
 		private void OnDisable()
 		{
 			staticCopy.Dispose();
 			MenuCopy.Changed -= InvalidateShownText;
+			MatchReferee.StateChanged -= HandleMatchStateChanged;
+			SyncBus.Deactivated -= ClearResults;
+			ClearResults();
 			ShowStyle(Style.None);
 		}
 
 		private void Update()
 		{
-			TrackResults();
 			TrackReadyFlash();
 
 			Message message = ResolveMessage();
@@ -186,7 +187,7 @@ namespace Anaglyph.LaserTag.Interface.HUD
 			if (message.Style == Style.None) return;
 			if (message.Style == Style.Results)
 			{
-				RefreshResults();
+				RefreshResultsTitle();
 				return;
 			}
 
@@ -196,20 +197,38 @@ namespace Anaglyph.LaserTag.Interface.HUD
 			detail.Flashing = message.DetailFlashing;
 		}
 
-		// A round or match ends the moment play stops. Results then hold the
-		// screen for their own duration, which outlasts nothing else.
-		private void TrackResults()
+		private void ClearResults()
 		{
-			MatchState state = MatchReferee.State;
+			wasPlaying = false;
+			resultsHideTime = 0;
+		}
 
-			if (state != lastMatchState)
+		private void HandleMatchStateChanged(MatchState state)
+		{
+			if (state == MatchState.Playing)
 			{
-				if (lastMatchState == MatchState.Playing)
-					resultsHideTime = Time.time + ResultsSeconds;
-				else if (state == MatchState.Countdown || state == MatchState.Playing)
-					resultsHideTime = 0;
+				// Lobby settings can arrive before the final match state.
+				matchRoundCount = MatchReferee.Settings.numRounds;
+				wasPlaying = true;
+				resultsHideTime = 0;
+				return;
+			}
 
-				lastMatchState = state;
+			if (state is MatchState.Mustering or MatchState.Countdown)
+			{
+				ClearResults();
+				return;
+			}
+
+			if (!wasPlaying) return;
+			wasPlaying = false;
+			resultsHideTime = Time.time + ResultsSeconds;
+			for (byte team = Teams.Red; team < Teams.NumTeams; team++)
+			{
+				int value = matchRoundCount == 1
+					? MatchReferee.GetTeamScore(team)
+					: MatchReferee.GetTeamRoundWins(team);
+				resultsScores[team].text = value.ToString();
 			}
 		}
 
@@ -281,44 +300,19 @@ namespace Anaglyph.LaserTag.Interface.HUD
 			return new Message(Style.Death, youDied, Text.Formatted("respawn.countdown", tenths / 10f));
 		}
 
-		private void RefreshResults()
+		private void RefreshResultsTitle()
 		{
-			MatchSettings settings = MatchReferee.Settings;
-			int numRounds = settings.GetNumRounds();
-			bool multiRound = numRounds > 1;
-
 			string titleKey = MatchReferee.State == MatchState.NotPlaying ? "results.match" : "results.round";
-			if (titleKey != shownResultsTitleKey)
+			if (titleKey == shownResultsTitleKey) return;
+
+			shownResultsTitleKey = titleKey;
+			resultsTitle.text = MenuCopy.Get(Table, titleKey);
+			HUDElement.SetDisplayed(resultsRoundLabel, matchRoundCount > 1);
+
+			if (matchRoundCount > 1)
 			{
-				shownResultsTitleKey = titleKey;
-				resultsTitle.text = MenuCopy.Get(Table, titleKey);
-			}
-
-			HUDElement.SetDisplayed(resultsRoundLabel, multiRound);
-
-			if (multiRound)
-			{
-				// RoundsPlayed already counts the round being shown
-				int round = Mathf.Clamp(MatchReferee.RoundsPlayed, 1, numRounds);
-				if (round != shownRound)
-				{
-					shownRound = round;
-					resultsRoundLabel.text = MenuCopy.Format(Table, "match.round", round, numRounds);
-				}
-			}
-
-			// a match of several rounds is decided by rounds won, not by the
-			// score of the round that just ended
-			for (byte team = 1; team < Teams.NumTeams; team++)
-			{
-				int value = multiRound
-					? MatchReferee.GetTeamRoundWins(team)
-					: MatchReferee.GetTeamScore(team);
-
-				if (value == shownScores[team]) continue;
-
-				shownScores[team] = value;
-				resultsScores[team].text = value.ToString();
+				int round = Mathf.Clamp(MatchReferee.RoundsPlayed, 1, matchRoundCount);
+				resultsRoundLabel.text = MenuCopy.Format(Table, "match.round", round, matchRoundCount);
 			}
 		}
 
@@ -406,10 +400,6 @@ namespace Anaglyph.LaserTag.Interface.HUD
 			shownHeadline = null;
 			shownDetail = null;
 			shownResultsTitleKey = null;
-			shownRound = 0;
-
-			for (int i = 0; i < shownScores.Length; i++)
-				shownScores[i] = int.MinValue;
 		}
 
 		private static void SetText(Label label, ref Text? shown, Text text)
