@@ -15,6 +15,8 @@ namespace Anaglyph.LaserTag.Objects.Gameplay.Base
 	{
 		private const float flashesPerSecond = 0.8f;
 		private const float minFlashAlpha = 0.5f;
+		private const float GuideStartGap = 0.1f;
+		private const float GuideClearance = 0.65f;
 		private const float GuideWidth = 0.22f;
 		private const float GuideRepeatLength = 2 * GuideWidth;
 
@@ -100,45 +102,93 @@ namespace Anaglyph.LaserTag.Objects.Gameplay.Base
 			floorGuide = BuildRibbon(path.corners, homeBase.Team);
 		}
 
+		private static List<Vector3> RelaxPath(Vector3[] corners)
+		{
+			List<Vector3> points = new();
+			for (int i = 1; i < corners.Length; i++)
+			{
+				Vector3 start = corners[i - 1];
+				Vector3 end = corners[i];
+				int steps = Mathf.CeilToInt(Vector3.Distance(start, end) / 0.45f);
+				for (int step = 0; step < steps; step++)
+					points.Add(Vector3.Lerp(start, end, (float)step / steps));
+			}
+			if (corners.Length > 0) points.Add(corners[^1]);
+
+			for (int pass = 0; pass < 6; pass++)
+			{
+				bool moved = false;
+				for (int i = 1; i < points.Count - 1; i++)
+				{
+					Vector3 previous = points[i - 1];
+					Vector3 current = points[i];
+					Vector3 next = points[i + 1];
+					Vector3 right = Vector3.Cross(Vector3.up, next - previous).normalized;
+					float shift = (Clearance(current, right) - Clearance(current, -right)) * 0.5f;
+					Vector3 midpoint = (previous + next) * 0.5f;
+					Vector3 target = Vector3.Lerp(current, midpoint, 0.5f) + right * shift;
+					if ((target - current).sqrMagnitude < 0.0001f) continue;
+
+					// Both adjoining segments must stay walkable as the bend moves.
+					if (!NavMesh.SamplePosition(target, out NavMeshHit hit, 0.25f, NavMesh.AllAreas) ||
+					    NavMesh.Raycast(hit.position, previous, out _, NavMesh.AllAreas) ||
+					    NavMesh.Raycast(hit.position, next, out _, NavMesh.AllAreas))
+						continue;
+
+					points[i] = hit.position;
+					moved = true;
+				}
+				if (!moved) break;
+			}
+			return points;
+		}
+
+		private static float Clearance(Vector3 point, Vector3 direction)
+		{
+			// A distant wall should have no influence in open space.
+			if (!NavMesh.Raycast(point, point + direction * GuideClearance, out NavMeshHit edge, NavMesh.AllAreas))
+				return GuideClearance;
+
+			return Mathf.Clamp(Vector3.Dot(edge.position - point, direction), 0, GuideClearance);
+		}
+
 		private static Mesh BuildRibbon(Vector3[] corners, byte team)
 		{
-			if (corners.Length < 2) return null;
+			List<Vector3> points = RelaxPath(corners);
+			float gap = GuideStartGap;
+			int first = 0;
+			while (first + 1 < points.Count)
+			{
+				float length = Vector3.Distance(points[first], points[first + 1]);
+				if (length > gap) break;
+				gap -= length;
+				first++;
+			}
+			if (first + 1 >= points.Count) return null;
+			points[first] = Vector3.MoveTowards(points[first], points[first + 1], gap);
 
 			List<Vector3> vertices = new();
 			List<Vector2> uvs = new();
 			List<int> triangles = new();
 			float distance = 0;
-			for (int i = 1; i < corners.Length; i++)
+			for (int i = first; i < points.Count; i++)
 			{
-				Vector3 start = corners[i - 1];
-				Vector3 end = corners[i];
-				float length = Vector3.Distance(start, end);
-				if (length == 0) continue;
+				Vector3 point = points[i];
+				Vector3 edge = RightEdge(points, i, first);
+				if (i > first) distance += Vector3.Distance(points[i - 1], point);
 
-				// Leave space for the miter at either end. Interior rows stay square to the path.
-				int steps = Mathf.Max(1, Mathf.FloorToInt(length / (2 * GuideWidth)));
-				Vector3 right = Vector3.Cross(Vector3.up, end - start).normalized * GuideWidth;
-				for (int step = vertices.Count == 0 ? 0 : 1; step <= steps; step++)
-				{
-					float t = (float)step / steps;
-					Vector3 point = Vector3.Lerp(start, end, t);
-					Vector3 edge = step == steps ? RightEdge(corners, i) : right;
+				// Each team uses one side of the route so shared stretches show both colors.
+				int left = vertices.Count;
+				vertices.Add(OnFloor(team == Teams.Blue ? point : point - edge));
+				vertices.Add(OnFloor(team == Teams.Blue ? point + edge : point));
+				float v = distance / GuideRepeatLength;
+				uvs.Add(new Vector2(0, v));
+				uvs.Add(new Vector2(1, v));
 
-					// Each team uses one side of the route so shared stretches show both colors.
-					int left = vertices.Count;
-					vertices.Add(OnFloor(team == Teams.Blue ? point : point - edge));
-					vertices.Add(OnFloor(team == Teams.Blue ? point + edge : point));
-					float v = (distance + length * t) / GuideRepeatLength;
-					uvs.Add(new Vector2(0, v));
-					uvs.Add(new Vector2(1, v));
-
-					if (left > 0)
-						AddQuad(left - 2, left, left + 1, left - 1);
-				}
-				distance += length;
+				if (left > 0)
+					AddQuad(left - 2, left, left + 1, left - 1);
 			}
 
-			if (vertices.Count == 0) return null;
 			Mesh mesh = new() { name = "Base floor guide" };
 			mesh.SetVertices(vertices);
 			mesh.SetUVs(0, uvs);
@@ -170,10 +220,10 @@ namespace Anaglyph.LaserTag.Objects.Gameplay.Base
 			return point + Vector3.up * 0.035f;
 		}
 
-		private static Vector3 RightEdge(Vector3[] corners, int i)
+		private static Vector3 RightEdge(List<Vector3> points, int i, int first)
 		{
-			Vector3 incoming = corners[i] - corners[i - 1];
-			Vector3 outgoing = i + 1 < corners.Length ? corners[i + 1] - corners[i] : Vector3.zero;
+			Vector3 incoming = i > first ? points[i] - points[i - 1] : Vector3.zero;
+			Vector3 outgoing = i + 1 < points.Count ? points[i + 1] - points[i] : Vector3.zero;
 			incoming.y = outgoing.y = 0;
 			Vector3 before = Vector3.Cross(Vector3.up, incoming.normalized);
 			Vector3 after = Vector3.Cross(Vector3.up, outgoing.normalized);
