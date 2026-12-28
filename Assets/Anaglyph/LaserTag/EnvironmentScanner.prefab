@@ -63,7 +63,7 @@ MonoBehaviour:
   depthJumpRadius: 8
   voxSize: 0.1
   distanceTruncationBand: 0.2
-  backTruncation: 0.15
+  backTruncation: 0.1
   voxPerChunkDim: 32
   originOffset:
     x: 0
