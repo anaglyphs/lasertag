@@ -113,17 +113,6 @@ namespace Anaglyph.XR.SharedSpaces
 
 		private bool HasInternet => InternetAccess == null || InternetAccess.HasInternet;
 
-		/// <summary>
-		/// A debugging view: holds the rig on the found alignment alone, as raw tracking has it,
-		/// while everything behind it runs on (the graph, its fit, and the correction keyframes are
-		/// placed with), so it can be flipped either way mid-walk. The scan integrates wherever
-		/// the rig is, so it smears when flipped far from the correction.
-		/// </summary>
-		public bool ShowRawTracking { get; set; }
-
-		private readonly ColocationFit rawFit = new();
-		private readonly List<ColocationConstraint> rawConstraints = new();
-
 		/// <summary>The alignment found against the authority's frame, its phase, and the drift correction on top of it.</summary>
 		public CanonAlignment Alignment => alignment;
 
@@ -314,7 +303,6 @@ namespace Anaglyph.XR.SharedSpaces
 			alignment.Dispose();
 			sessionAnchor.Dispose();
 			standIn.Dispose();
-			rawFit.Dispose();
 			if (localizer && ReferenceEquals(localizer.RangeSensor, rangeSensor)) localizer.RangeSensor = null;
 			rangeSensor?.Dispose();
 			mapSync?.Dispose();
@@ -384,7 +372,6 @@ namespace Anaglyph.XR.SharedSpaces
 			track.Update(alignment);
 			graph.Update();
 			graphSync?.Update();
-			FitBehindRawTracking();
 			// a headset with no camera has nothing to match the authority's map with
 			mapSync?.Update(IsRunning && SeesByCamera);
 
@@ -833,27 +820,11 @@ namespace Anaglyph.XR.SharedSpaces
 		/// </summary>
 		private void OnFitted(Pose space)
 		{
-			if (ShowRawTracking || !IsRunning || alignment.CurrentPhase != Phase.Aligned || !graph.HasConstraints) return;
-			SetCorrectionFrom(space);
-		}
+			if (!IsRunning || alignment.CurrentPhase != Phase.Aligned || !graph.HasConstraints) return;
 
-		private void SetCorrectionFrom(Pose space)
-		{
 			Pose canon = alignment.CanonSpacePose;
 			alignment.DriftCorrection = Pose4.FromMatrix(Matrix4x4.TRS(space.position, space.rotation, Vector3.one) *
 				Matrix4x4.TRS(canon.position, canon.rotation, Vector3.one).inverse);
-		}
-
-		// the colocator holds the rig on raw tracking and fits nothing: the fit the graph calls for, run here
-		private void FitBehindRawTracking()
-		{
-			if (!ShowRawTracking || alignment.CurrentPhase != Phase.Aligned || !IsAvailable || Colocator.Instance == null) return;
-			if (!graph.TryTipConstraint(WorldFromPlaced, out ColocationConstraint tip)) return;
-			rawConstraints.Clear();
-			rawConstraints.Add(tip);
-			if (!rawFit.TryEvaluate(rawConstraints, Colocator.Instance.Drift, out Pose delta)) return;
-			Transform space = MainXRRig.TrackingSpace;
-			SetCorrectionFrom(new Pose(delta.position + delta.rotation * space.position, delta.rotation * space.rotation));
 		}
 
 		// ---- constraints -------------------------------------------------------
@@ -862,9 +833,8 @@ namespace Anaglyph.XR.SharedSpaces
 		public void GetColocationConstraints(List<ColocationConstraint> results)
 		{
 			if (!HasUsableAlignment || !IsAvailable) return;
-			if (ShowRawTracking) alignment.AddUncorrectedConstraint(results);
-			else if (TryFollowSessionAnchor(results)) return;
-			else if (graph.TryTipConstraint(WorldFromPlaced, out ColocationConstraint tip)) results.Add(tip);
+			if (TryFollowSessionAnchor(results)) return;
+			if (graph.TryTipConstraint(WorldFromPlaced, out ColocationConstraint tip)) results.Add(tip);
 			else alignment.AddConstraint(results);
 		}
 

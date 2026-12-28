@@ -34,10 +34,6 @@ namespace Anaglyph.LaserTag.Interface
 		private Label recordingStatus;
 		private DemoControlsBinder demoControls;
 		private Slider debugMeshOpacitySlider;
-		private RadioButtonGroup sightingModeRadio;
-		private Toggle sightingRawTrackingToggle;
-		private Toggle sightingRightEyeToggle;
-		private Label sightingStatus;
 		private Toggle healthPassthroughTintToggle;
 		private Toggle lightEffectsToggle;
 		private Label provisioningStatus;
@@ -107,18 +103,6 @@ namespace Anaglyph.LaserTag.Interface
 				change => EnvMesher.DebugMeshOpacity = change.newValue);
 			debugMeshOpacitySlider.SetValueWithoutNotify(EnvMesher.DebugMeshOpacity);
 
-			sightingModeRadio = Require<RadioButtonGroup>(root, "sighting-mode-radio");
-			sightingRawTrackingToggle = Require<Toggle>(root, "sighting-raw-tracking-toggle");
-			sightingRightEyeToggle = Require<Toggle>(root, "sighting-right-eye-toggle");
-			sightingStatus = Require<Label>(root, "sighting-status");
-			bindings.Value(sightingModeRadio,
-				change => AlignmentSightingTool.Mode = (AlignmentSightingTool.ToolMode)change.newValue);
-			bindings.Value(sightingRawTrackingToggle,
-				change => AlignmentSightingTool.ShowRawTracking = change.newValue);
-			bindings.Value(sightingRightEyeToggle,
-				change => AlignmentSightingTool.CrosshairInRightEye = change.newValue);
-			bindings.Click(Require<Button>(root, "sighting-clear-button"), AlignmentSightingTool.ClearMarkers);
-
 			Toggle forceCamera2Toggle = Require<Toggle>(root, "force-camera2-toggle");
 			bindings.Value(forceCamera2Toggle, change => PassthroughFrames.ForceCamera2 = change.newValue);
 			forceCamera2Toggle.SetValueWithoutNotify(PassthroughFrames.ForceCamera2);
@@ -142,7 +126,6 @@ namespace Anaglyph.LaserTag.Interface
 			else
 			{
 				Require<Button>(root, "demo-button").style.display = DisplayStyle.None;
-				Require<VisualElement>(root, "alignment-sighting-button").style.display = DisplayStyle.None;
 				forceCamera2Toggle.style.display = DisplayStyle.None;
 			}
 
@@ -209,7 +192,6 @@ namespace Anaglyph.LaserTag.Interface
 			MenuCopy.Changed += OnDominanceChanged;
 
 			AnaglyphDebugging.DebugModeChanged += OnDebugModeChanged;
-			AlignmentSightingTool.Changed += OnSightingChanged;
 			healthPassthroughTintSetting.Changed += OnHealthPassthroughTintChanged;
 			lightEffectsSetting.Changed += OnLightEffectsChanged;
 			menu.SessionVisibilityChanged += OnSessionVisibilityChanged;
@@ -218,7 +200,6 @@ namespace Anaglyph.LaserTag.Interface
 
 			UpdateConsoleVisible();
 			OnDebugModeChanged(AnaglyphDebugging.DebugMode);
-			OnSightingChanged();
 			OnHealthPassthroughTintChanged(healthPassthroughTintSetting.Value);
 			OnLightEffectsChanged(lightEffectsSetting.Value);
 			RefreshHeadsetConfiguration();
@@ -232,7 +213,6 @@ namespace Anaglyph.LaserTag.Interface
 			MenuCopy.Changed -= RefreshHeadsetConfiguration;
 			MenuCopy.Changed -= OnDominanceChanged;
 			AnaglyphDebugging.DebugModeChanged -= OnDebugModeChanged;
-			AlignmentSightingTool.Changed -= OnSightingChanged;
 			healthPassthroughTintSetting.Changed -= OnHealthPassthroughTintChanged;
 			lightEffectsSetting.Changed -= OnLightEffectsChanged;
 			if (menu != null) menu.SessionVisibilityChanged -= OnSessionVisibilityChanged;
@@ -296,15 +276,6 @@ namespace Anaglyph.LaserTag.Interface
 		private void OnDebugModeChanged(bool enabled)
 		{
 			debugModeToggle.SetValueWithoutNotify(enabled);
-		}
-
-		// a debugging tool: the status reports its readings verbatim, unlocalized
-		private void OnSightingChanged()
-		{
-			sightingModeRadio.SetValueWithoutNotify((int)AlignmentSightingTool.Mode);
-			sightingRawTrackingToggle.SetValueWithoutNotify(AlignmentSightingTool.ShowRawTracking);
-			sightingRightEyeToggle.SetValueWithoutNotify(AlignmentSightingTool.CrosshairInRightEye);
-			sightingStatus.text = AlignmentSightingTool.Status;
 		}
 
 		private void OnDominanceChanged()

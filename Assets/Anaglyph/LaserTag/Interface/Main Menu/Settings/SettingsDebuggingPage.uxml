@@ -33,11 +33,6 @@
                         <UnityEngine.Localization.LocalizedString property="text" table="SettingsMenu" entry="recording.title"/>
                     </Bindings>
                 </Anaglyph.Menu.NavButton>
-                <Anaglyph.Menu.NavButton name="alignment-sighting-button" target="alignment-sighting-page">
-                    <Bindings>
-                        <UnityEngine.Localization.LocalizedString property="text" table="SettingsMenu" entry="SettingsDebuggingPage.alignment-sighting-button.text"/>
-                    </Bindings>
-                </Anaglyph.Menu.NavButton>
                 <Anaglyph.Menu.NavButton name="demo-button" target="demo-page">
                     <Bindings>
                         <UnityEngine.Localization.LocalizedString property="text" table="GameMenu" entry="demo.title"/>

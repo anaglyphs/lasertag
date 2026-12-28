@@ -120,16 +120,6 @@ namespace Anaglyph.XR.SharedSpaces
 				TargetSpacePose, hasReliableRotation: true));
 		}
 
-		/// <summary>The alignment's own constraint without its drift correction: the rig on raw tracking.</summary>
-		public void AddUncorrectedConstraint(List<ColocationConstraint> results)
-		{
-			if (CurrentPhase != Phase.Aligned) return;
-			Transform space = MainXRRig.TrackingSpace;
-			if (!space) return;
-			results.Add(new ColocationConstraint(new Pose(space.position, space.rotation),
-				canonSpacePose, hasReliableRotation: true));
-		}
-
 		/// <summary>
 		/// <paramref name="worldToCanon"/> maps the world as it stood when the evidence was
 		/// sensed, with the tracking space at <paramref name="spaceAtCapture"/>, onto the

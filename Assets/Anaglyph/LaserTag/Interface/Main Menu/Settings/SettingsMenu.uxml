@@ -1,7 +1,6 @@
 <ui:UXML xmlns:ui="UnityEngine.UIElements" editor-extension-mode="False">
     <ui:Template name="SettingsCategories" src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/Settings/SettingsCategories.uxml?fileID=9197481963319205126&amp;guid=37cabac6847a402e9e4eb7e6cbc9acb1&amp;type=3#SettingsCategories"/>
     <ui:Template name="SettingsAboutPage" src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/Settings/SettingsAboutPage.uxml?fileID=9197481963319205126&amp;guid=e80d07a3eefd543929218eb6c041d232&amp;type=3#SettingsAboutPage"/>
-    <ui:Template name="SettingsAlignmentSightingPage" src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/Settings/SettingsAlignmentSightingPage.uxml?fileID=9197481963319205126&amp;guid=475e00eca673c42a58890b7a73d6551f&amp;type=3#SettingsAlignmentSightingPage"/>
     <ui:Template name="SettingsDebuggingPage" src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/Settings/SettingsDebuggingPage.uxml?fileID=9197481963319205126&amp;guid=9bf826ccd1d164ad3b161157ee49f263&amp;type=3#SettingsDebuggingPage"/>
     <ui:Template name="SettingsMaskRecordingPage" src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/Settings/SettingsMaskRecordingPage.uxml?fileID=9197481963319205126&amp;guid=d6c24b397d904139bae531fbf88ded4b&amp;type=3#SettingsMaskRecordingPage"/>
     <ui:Template name="SettingsDemoPage" src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/Settings/SettingsDemoPage.uxml?fileID=9197481963319205126&amp;guid=24a52b38cc4343cfbdef5557b993dabf&amp;type=3#SettingsDemoPage"/>
@@ -29,9 +28,6 @@
                 </Anaglyph.Menu.NavPage>
                 <Anaglyph.Menu.NavPage name="about-page" class="settings-section">
                     <ui:Instance template="SettingsAboutPage"/>
-                </Anaglyph.Menu.NavPage>
-                <Anaglyph.Menu.NavPage name="alignment-sighting-page">
-                    <ui:Instance template="SettingsAlignmentSightingPage"/>
                 </Anaglyph.Menu.NavPage>
                 <Anaglyph.Menu.NavPage name="mask-recording-page">
                     <ui:Instance template="SettingsMaskRecordingPage"/>
