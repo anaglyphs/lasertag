@@ -2,54 +2,52 @@ using System;
 using System.Collections.Generic;
 using Anaglyph.Debugging;
 using Anaglyph.XR.VisualLocalization;
+using Unity.Mathematics;
 using UnityEngine;
 using Utilities.XR;
 
 namespace Anaglyph.XR.SharedSpaces
 {
 	/// <summary>
-	/// What visual alignment is working from, drawn in debug mode. White rays from the newest
-	/// view through its features. Dots: yellow for the landmarks of first views around the head,
-	/// green for those a new view has just tracked, cyan for those of any view it has just
-	/// aligned to. Lines: white for the graph's knots and the walk
-	/// between them, green for matches between knots.
+	/// Samples nearby landmarks in yellow, recent tracks in green and alignment matches in cyan.
+	/// White lines show the walk and knot axes, green lines show connections between knots.
 	/// </summary>
 	public sealed class VisualAlignmentDebugView : IDisposable
 	{
 		private const float RefreshSeconds = 0.25f, NearbyRadius = 6f, MatchedSeconds = 2f;
-		private const float DotSize = 0.02f, KnotAxisLength = 0.2f, FeatureRayLength = 3f;
-		// all the rays meet at the camera, where they'd cover the wearer's eye
-		private const float FeatureRayStart = 0.3f;
+		private const float DotSize = 0.02f, KnotAxisLength = 0.2f;
+		private const int MaxNearbyDots = 512, MaxTrackedDots = 256, MaxAlignedDots = 256;
 
 		private readonly VisualLocalizer localizer;
 		private readonly KeyframeGraph graph;
 		private readonly Dictionary<int, float> matchedAt = new(), alignedAt = new();
-		private readonly HashSet<int> placed = new();
+		private readonly HashSet<int> seen = new();
 		private readonly List<int> expired = new();
+		private readonly List<Landmark> nearby = new(), matched = new(), aligned = new();
 		private readonly List<Vector3> nearbyDots = new(), matchedDots = new(), alignedDots = new();
-		private readonly List<Vector3> featureRays = new(), walkLines = new(), matchLines = new();
-		private VisualKeyframe newest;
+		private readonly List<Vector3> walkLines = new(), matchLines = new();
 		private float nextRefresh;
 
 		public VisualAlignmentDebugView(VisualLocalizer localizer, KeyframeGraph graph)
 		{
 			this.localizer = localizer;
 			this.graph = graph;
-			localizer.KeyframeExtracted += OnKeyframeExtracted;
+#if XR_GIZMOS
 			localizer.KeyframeAdded += OnKeyframeAdded;
 			localizer.Map.Cleared += OnMapCleared;
 			graph.LandmarkMatched += OnLandmarkAligned;
+#endif
 		}
 
 		public void Dispose()
 		{
 			graph.LandmarkMatched -= OnLandmarkAligned;
 			if (!localizer) return;
-			localizer.KeyframeExtracted -= OnKeyframeExtracted;
 			localizer.KeyframeAdded -= OnKeyframeAdded;
 			localizer.Map.Cleared -= OnMapCleared;
 		}
 
+		[System.Diagnostics.Conditional("XR_GIZMOS")]
 		public void Draw(Vector3 head)
 		{
 			if (Time.unscaledTime >= nextRefresh)
@@ -60,85 +58,79 @@ namespace Anaglyph.XR.SharedSpaces
 
 			XRGizmos.DrawLineSegments(walkLines, Color.white);
 			XRGizmos.DrawLineSegments(matchLines, Color.green);
-			XRGizmos.DrawLineSegments(featureRays, Color.white);
 			XRGizmos.DrawPointSet(nearbyDots, Color.yellow, DotSize);
 			XRGizmos.DrawPointSet(matchedDots, Color.green, DotSize);
 			XRGizmos.DrawPointSet(alignedDots, Color.cyan, DotSize);
 		}
 
-		private void OnKeyframeExtracted(VisualKeyframe keyframe) => newest = keyframe;
-
 		private void OnKeyframeAdded(VisualKeyframe keyframe)
 		{
 			if (!AnaglyphDebugging.DebugMode) return;
+			float now = Time.unscaledTime;
 			foreach (int landmark in keyframe.landmarks)
-				if (landmark >= 0) OnLandmarkMatched(landmark);
+				if (landmark >= 0) matchedAt[landmark] = now;
 		}
-
-		private void OnLandmarkMatched(int landmark) => matchedAt[landmark] = Time.unscaledTime;
 
 		private void OnLandmarkAligned(int landmark) => alignedAt[landmark] = Time.unscaledTime;
 
 		private void OnMapCleared()
 		{
-			newest = null;
 			matchedAt.Clear();
 			alignedAt.Clear();
+			nextRefresh = 0;
 		}
 
 		private void Refresh(Vector3 head)
 		{
 			walkLines.Clear();
 			matchLines.Clear();
-			graph.AddDebugLines(walkLines, matchLines, KnotAxisLength);
+			graph.AddDebugLines(walkLines, matchLines, KnotAxisLength, head, NearbyRadius);
 
 			ForgetExpired(matchedAt);
 			ForgetExpired(alignedAt);
-			RefreshNearby(head);
-			RefreshAligned();
-			// RefreshNewest();
+			VisualMap map = localizer.Map;
+			seen.Clear();
+			for (int i = 0; i < map.Keyframes.Count; i++)
+			{
+				VisualKeyframe keyframe = map.Keyframes[i];
+				if (!keyframe.original || (keyframe.camera.position - head).sqrMagnitude > NearbyRadius * NearbyRadius) continue;
+				foreach (int id in keyframe.landmarks)
+				{
+					if (id < 0 || !seen.Add(id) || alignedAt.ContainsKey(id)) continue;
+					if (!map.TryGetLandmark(id, out Landmark landmark) || !graph.IsRanged(landmark)) continue;
+					(matchedAt.ContainsKey(id) ? matched : nearby).Add(landmark);
+				}
+			}
+
+			foreach (int id in alignedAt.Keys)
+				if (map.TryGetLandmark(id, out Landmark landmark)) aligned.Add(landmark);
+
+			PlaceSample(nearby, nearbyDots, MaxNearbyDots);
+			PlaceSample(matched, matchedDots, MaxTrackedDots);
+			PlaceSample(aligned, alignedDots, MaxAlignedDots);
 		}
 
 		private void ForgetExpired(Dictionary<int, float> landmarkTimes)
 		{
+			float cutoff = Time.unscaledTime - MatchedSeconds;
 			expired.Clear();
 			foreach ((int landmark, float at) in landmarkTimes)
-				if (Time.unscaledTime - at > MatchedSeconds) expired.Add(landmark);
+				if (at < cutoff) expired.Add(landmark);
 			foreach (int landmark in expired) landmarkTimes.Remove(landmark);
 		}
 
-		private void RefreshAligned()
+		private void PlaceSample(List<Landmark> candidates, List<Vector3> dots, int limit)
 		{
-			alignedDots.Clear();
-			VisualMap map = localizer.Map;
-			foreach ((int id, float _) in alignedAt)
-				if (map.TryGetLandmark(id, out Landmark landmark) && TryPlace(landmark, out Vector3 point))
-					alignedDots.Add(point);
-		}
-
-		private void RefreshNearby(Vector3 head)
-		{
-			nearbyDots.Clear();
-			matchedDots.Clear();
-			placed.Clear();
-			VisualMap map = localizer.Map;
-			foreach (VisualKeyframe keyframe in map.Keyframes)
+			dots.Clear();
+			int count = Mathf.Min(limit, candidates.Count);
+			for (int i = 0; i < count; i++)
 			{
-				if (!keyframe.original || Vector3.Distance(keyframe.camera.position, head) > NearbyRadius) continue;
-				foreach (int id in keyframe.landmarks)
-				{
-					if (!map.TryGetLandmark(id, out Landmark landmark) || !graph.IsRanged(landmark) || !TryPlace(landmark, out Vector3 point) || !placed.Add(id)) continue;
-					if (!alignedAt.ContainsKey(id)) (matchedAt.ContainsKey(id) ? matchedDots : nearbyDots).Add(point);
-				}
+				Landmark landmark = candidates[(int)((long)i * candidates.Count / count)];
+				if (landmark.inverseDepth <= 0 || !landmark.TryPlace(localizer.Anchoring, out float3 origin, out float3 direction)) continue;
+				float3 point = origin + direction / landmark.inverseDepth;
+				if (math.all(math.isfinite(point))) dots.Add(point);
 			}
-		}
-
-		private bool TryPlace(Landmark landmark, out Vector3 point)
-		{
-			point = default;
-			if (!landmark.TryPlace(localizer.Anchoring, out var origin, out var direction)) return false;
-			point = origin + direction / landmark.inverseDepth;
-			return true;
+			candidates.Clear();
 		}
 	}
 }

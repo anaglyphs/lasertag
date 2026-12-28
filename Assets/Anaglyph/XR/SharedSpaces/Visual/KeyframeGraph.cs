@@ -907,35 +907,53 @@ namespace Anaglyph.XR.SharedSpaces
 		}
 #endif
 
-		/// <summary>Raw tracking to the map at this far along a knot's stretch, between it and the next.</summary>
-		/// <summary>Appends lines as pairs of points: each knot's axes and the walk between knots, and the matches between knots.</summary>
-		public void AddDebugLines(List<Vector3> walkLines, List<Vector3> matchLines, float axisLength)
+		private readonly Dictionary<int, Vector3> debugKnots = new();
+		private readonly HashSet<(int, int)> debugPairs = new();
+
+		public void AddDebugLines(List<Vector3> walkLines, List<Vector3> matchLines, float axisLength, Vector3 head, float radius)
 		{
-			for (int k = 0; k < knots.Length; k++)
+			const int maxKnots = 64, maxMatches = 256;
+			debugKnots.Clear();
+			debugPairs.Clear();
+			for (int k = knots.Length - 1; k >= 0 && debugKnots.Count < maxKnots; k--)
 			{
-				Vector3 at = WorldOfKnot(k);
-				Quaternion rotation = Transform(k, knots[k].path).Rotation;
+				if (IsForgotten(KnotKeys.Owner(keys[k]))) continue;
+				KeyframeGraphKnot knot = knots[k];
+				Pose4 pose = Transform(k, knot.path);
+				Vector3 at = pose.Apply(knot.origin);
+				if ((at - head).sqrMagnitude > radius * radius) continue;
+				debugKnots.Add(k, at);
+				Quaternion rotation = pose.Rotation;
 				walkLines.Add(at);
 				walkLines.Add(at + rotation * Vector3.up * (axisLength * 0.75f));
 				walkLines.Add(at);
 				walkLines.Add(at + rotation * Vector3.right * (axisLength * 0.5f));
 				walkLines.Add(at);
 				walkLines.Add(at + rotation * Vector3.forward * axisLength);
-				if (knots[k].previous < 0) continue;
+				if (knot.previous < 0) continue;
 				walkLines.Add(at);
-				walkLines.Add(WorldOfKnot(knots[k].previous));
+				walkLines.Add(WorldOfKnot(knot.previous));
 			}
 
-			for (int e = 0; e < edges.Length; e++)
+			if (debugKnots.Count == 0) return;
+			for (int e = edges.Length - 1; e >= 0 && debugPairs.Count < maxMatches; e--)
 			{
-				if (edges[e].knotA == edges[e].knotB) continue;
-				matchLines.Add(WorldOfKnot(edges[e].knotA));
-				matchLines.Add(WorldOfKnot(edges[e].knotB));
+				KeyframeEdge edge = edges[e];
+				int a = edge.knotA, b = edge.knotB;
+				if (a == b) continue;
+				bool nearA = debugKnots.TryGetValue(a, out Vector3 atA);
+				bool nearB = debugKnots.TryGetValue(b, out Vector3 atB);
+				if (!nearA && !nearB) continue;
+				// Multiple view matches between the same knots occupy exactly the same line.
+				if (!debugPairs.Add(a < b ? (a, b) : (b, a))) continue;
+				matchLines.Add(nearA ? atA : WorldOfKnot(a));
+				matchLines.Add(nearB ? atB : WorldOfKnot(b));
 			}
 		}
 
 		private Vector3 WorldOfKnot(int knot) => Transform(knot, knots[knot].path).Apply(knots[knot].origin);
 
+		/// <summary>Raw tracking to the map at this far along a knot's stretch, between it and the next.</summary>
 		public Pose4 Transform(int knot, float path)
 		{
 			double4 x = state[knot];
