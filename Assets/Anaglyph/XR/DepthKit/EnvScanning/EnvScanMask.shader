@@ -5,11 +5,12 @@ Shader "Hidden/Anaglyph/EnvScanMask"
 	// can refuse to integrate anything at a greater distance
 	SubShader
 	{
-		Tags { "RenderPipeline" = "UniversalPipeline" }
+		Tags { "RenderPipeline" = "UniversalPipeline" "Queue" = "Transparent" }
 
 		Pass
 		{
 			Name "EnvScanMask"
+			Tags { "LightMode" = "EnvScanMask" }
 
 			// keeps the nearest distance per texel. no depth clipping, so masks nearer
 			// than the depth projection's near plane still cover what's behind them
@@ -49,6 +50,55 @@ Shader "Hidden/Anaglyph/EnvScanMask"
 			float frag(Varyings input) : SV_Target
 			{
 				return distance(input.worldPos, _EnvMaskEyePos);
+			}
+			ENDHLSL
+		}
+
+		Pass
+		{
+			Name "Preview"
+			Tags { "LightMode" = "SRPDefaultUnlit" }
+			Cull Off
+			ZWrite Off
+			Blend SrcAlpha OneMinusSrcAlpha, One OneMinusSrcAlpha
+
+			HLSLPROGRAM
+			#pragma target 4.5
+			#pragma vertex vert
+			#pragma fragment frag
+
+			#include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+
+			struct Attributes
+			{
+				float3 positionOS : POSITION;
+				float3 normalOS : NORMAL;
+				UNITY_VERTEX_INPUT_INSTANCE_ID
+			};
+
+			struct Varyings
+			{
+				float4 positionCS : SV_POSITION;
+				half opacity : TEXCOORD0;
+				UNITY_VERTEX_OUTPUT_STEREO
+			};
+
+			Varyings vert(Attributes input)
+			{
+				Varyings output;
+				UNITY_SETUP_INSTANCE_ID(input);
+				UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);
+				float3 worldPos = TransformObjectToWorld(input.positionOS);
+				float3 normal = TransformObjectToWorldNormal(input.normalOS);
+				float facing = saturate(abs(dot(normal, GetWorldSpaceNormalizeViewDir(worldPos))));
+				output.positionCS = TransformWorldToHClip(worldPos);
+				output.opacity = lerp(0.7, 0.15, facing);
+				return output;
+			}
+
+			half4 frag(Varyings input) : SV_Target
+			{
+				return half4(0, 0.85, 1, input.opacity);
 			}
 			ENDHLSL
 		}
