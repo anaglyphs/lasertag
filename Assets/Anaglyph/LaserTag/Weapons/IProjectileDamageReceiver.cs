@@ -9,6 +9,8 @@ namespace Anaglyph.LaserTag.Weapons
 
 		public IDamageable.Data damage;
 		public Vector3 position;
+		// Area damage has no incoming bullet.
+		public Vector3 direction;
 		public ushort shotId;
 
 		/// <summary>Damages whatever <paramref name="hit"/> belongs to, on the client dealing the damage.</summary>
@@ -24,6 +26,7 @@ namespace Anaglyph.LaserTag.Weapons
 
 	public interface IProjectileDamageReceiver
 	{
+		bool UseSurfaceImpact { get; }
 		void ReceiveProjectileHit(ProjectileHit hit);
 	}
 }

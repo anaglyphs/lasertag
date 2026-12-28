@@ -14,7 +14,7 @@ namespace Anaglyph.LaserTag.NPCs
 {
 	/// <summary>An authority-owned opponent. Peers reproduce its stance, aim and weapon effects.</summary>
 	[RequireComponent(typeof(NavMeshAgent), typeof(TeamOwner))]
-	public sealed class Bot : NetworkBehaviour, IDamageable
+	public sealed class Bot : NetworkBehaviour, IDamageable, IProjectileDamageReceiver
 	{
 		private enum Action { Search, FindGuard, Guard, Plan, Move, Flank, Hide, Peek, Fire, Return, Pinned, Evade }
 
@@ -1302,14 +1302,27 @@ namespace Anaglyph.LaserTag.NPCs
 
 		public void Damage(IDamageable.Data data)
 		{
-			if (IsSpawned) DamageRpc(data);
+			if (IsSpawned) DamageRpc(new ProjectileHit { damage = data, position = transform.InverseTransformPoint(Chest) });
+		}
+
+		public bool UseSurfaceImpact => false;
+
+		public void ReceiveProjectileHit(ProjectileHit hit)
+		{
+			if (!IsSpawned) return;
+			// Each peer sees a slightly different point along the bot's run.
+			Vector3 point = hit.position;
+			hit.position = transform.InverseTransformPoint(point);
+			DamageRpc(hit);
+			IDamageable.NotifyDamageDealt(point, this, hit.damage);
 		}
 
 		[Rpc(SendTo.Owner)]
-		private void DamageRpc(IDamageable.Data data, RpcParams rpc = default)
+		private void DamageRpc(ProjectileHit hit, RpcParams rpc = default)
 		{
 			if (!IsSpawned || !IsOwner || !SyncBus.IsAuthority || Health <= 0 || MatchReferee.State != MatchState.Playing)
 				return;
+			IDamageable.Data data = hit.damage;
 			if (rpc.Receive.SenderClientId != data.playerID || !float.IsFinite(data.damage) || data.damage <= 0)
 				return;
 			if (!PlayerAvatar.All.TryGetValue(data.playerID, out PlayerAvatar shooter) || !shooter.IsRoundParticipant ||
@@ -1320,6 +1333,7 @@ namespace Anaglyph.LaserTag.NPCs
 			Learning.TakeDamage(RecordAttempt(), transform.position, Health <= 0);
 			if (Health > 0)
 			{
+				ShowHitRpc(hit);
 				squad.ReportHit(shooter, this);
 				squad.Release(this);
 				attacker = shooter;
@@ -1336,8 +1350,27 @@ namespace Anaglyph.LaserTag.NPCs
 			Vector3? failedCover = Reserved is BotCover.Position spot && spot.hasCover &&
 			                       (spot.stop - transform.position).sqrMagnitude < 3 ? spot.stop : null;
 			squad.ReportLoss(this, shooter, transform.position, previousStep, failedCover);
+			ShowDeathRpc(hit);
 			NetworkObject.Despawn();
 			MatchReferee.Instance.Score(shooter.Team, MatchReferee.Settings.pointsPerKill);
+		}
+
+		[Rpc(SendTo.Everyone, InvokePermission = RpcInvokePermission.Owner)]
+		private void ShowHitRpc(ProjectileHit hit) => ShowHit(hit);
+
+		private Vector3 ShowHit(ProjectileHit hit)
+		{
+			hit.position = hit.position.sqrMagnitude < 9 ? transform.TransformPoint(hit.position) : Chest;
+			BulletPool.Instance.ShowHit(hit);
+			return hit.position;
+		}
+
+		[Rpc(SendTo.Everyone, InvokePermission = RpcInvokePermission.Owner)]
+		private void ShowDeathRpc(ProjectileHit hit)
+		{
+			if (!PlayerHeadsetStatus.LocalViewAligned) return;
+			Vector3 impact = ShowHit(hit);
+			BulletPool.Instance.ShowDeath(impact, hit.damage.playerID);
 		}
 	}
 }

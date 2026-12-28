@@ -4,6 +4,7 @@ using Anaglyph.LaserTag.Matches;
 using Anaglyph.LaserTag.Objects.Gameplay.Base;
 using Anaglyph.LaserTag.Player.Teams;
 using Anaglyph.LaserTag.Weapons;
+using Anaglyph.LaserTag.Weapons.Bullets;
 using Anaglyph.Netcode.SyncVariables;
 using Unity.Netcode;
 using UnityEngine;
@@ -39,6 +40,7 @@ namespace Anaglyph.LaserTag.Player
 
 		[FormerlySerializedAs("OnDamaged")] [SerializeField] private UnityEvent OnDamage = new();
 		public event Action<float, ulong> Damaged = delegate { };
+		private Vector3? currentImpact;
 
 		public bool IsAlive => isAliveSync.Value;
 		private readonly NetworkVariable<bool> isAliveSync = new(true);
@@ -276,6 +278,8 @@ namespace Anaglyph.LaserTag.Player
 		public void DamageRpc(float damage, ulong damagedBy)
 			=> ApplyDamage(damage, damagedBy);
 
+		public bool UseSurfaceImpact => false;
+
 		public void ReceiveProjectileHit(ProjectileHit hit)
 		{
 			if (IsSpawned) RequestProjectileDamageRpc(hit);
@@ -304,24 +308,43 @@ namespace Anaglyph.LaserTag.Player
 			// The owner has accepted this hit. Damage callbacks can end the round and despawn the squad.
 			if (data.playerID == ProjectileHit.BotId)
 				BotShotLanded.Invoke(this, hit.shotId);
-			if (!ApplyDamage(data.damage, data.playerID)) return;
-			// a player caught in their own blast gets no hit marker
+			if (!ApplyDamage(data.damage, data.playerID, hit.position)) return;
+			BulletPool.Instance.ShowHit(hit);
+			// A player caught in their own blast gets no hit sound.
 			if (NetworkManager.LocalClientId == data.playerID && data.playerID != OwnerClientId)
 				IDamageable.NotifyDamageDealt(hit.position, this, data);
 		}
 
-		private bool ApplyDamage(float damage, ulong damagedBy)
+		private bool ApplyDamage(float damage, ulong damagedBy, Vector3? impact = null)
 		{
 			if (!CanInteract) return false;
 			Health = Mathf.Max(0, Health - MatchReferee.Settings.ApplyDamageMultiplier(damage));
 
-			Damaged.Invoke(damage, damagedBy);
+			// The local mirror reports a lethal hit synchronously during this callback.
+			currentImpact = impact;
+			try
+			{
+				Damaged.Invoke(damage, damagedBy);
+			}
+			finally
+			{
+				currentImpact = null;
+			}
 			return true;
 		}
 
-		[Rpc(SendTo.Everyone, InvokePermission = RpcInvokePermission.Owner)]
-		public void KilledByPlayerRpc(ulong killerId)
+		internal void ReportDeath(ulong killerId)
 		{
+			SetAlive(false);
+			ShowDeathRpc(killerId, currentImpact ?? HeadCenter);
+		}
+
+		[Rpc(SendTo.Everyone, InvokePermission = RpcInvokePermission.Owner)]
+		private void ShowDeathRpc(ulong killerId, Vector3 impact)
+		{
+			if (HasSpatialPresence)
+				BulletPool.Instance.ShowDeath(impact, killerId == OwnerClientId ? null : killerId);
+
 			if (All.TryGetValue(killerId, out PlayerAvatar killer))
 				OnPlayerKilledPlayer.Invoke(killer, this);
 		}

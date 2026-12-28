@@ -2,6 +2,7 @@ using Anaglyph.LaserTag.Matches;
 using Anaglyph.LaserTag.Placement;
 using Anaglyph.LaserTag.Player;
 using Anaglyph.LaserTag.Player.Teams;
+using Anaglyph.LaserTag.Weapons.Bullets;
 using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.Events;
@@ -17,6 +18,8 @@ namespace Anaglyph.LaserTag.Weapons.Placers
 	public class Structure : NetworkBehaviour, IDamageable, IProjectileDamageReceiver
 	{
 		[SerializeField, Min(1)] private float maxHealth = 300;
+		[SerializeField] private bool useSurfaceImpact = true;
+		public bool UseSurfaceImpact => useSurfaceImpact;
 
 		[Tooltip("Remaining health from 1 to 0, on every peer.")]
 		[SerializeField] private UnityEvent<float> onHealthFractionChanged = new();
@@ -74,13 +77,14 @@ namespace Anaglyph.LaserTag.Weapons.Placers
 
 		public void Damage(IDamageable.Data data)
 		{
-			if (IsStanding && !IsFriendlyTo(data.playerID)) DamageRpc(data.damage);
+			if (!IsStanding || IsFriendlyTo(data.playerID)) return;
+			DamageRpc(new ProjectileHit { damage = data, position = transform.position });
 		}
 
 		public void ReceiveProjectileHit(ProjectileHit hit)
 		{
 			if (!IsStanding || IsFriendlyTo(hit.damage.playerID)) return;
-			DamageRpc(hit.damage.damage);
+			DamageRpc(hit);
 			IDamageable.NotifyDamageDealt(hit.position, this, hit.damage);
 		}
 
@@ -93,15 +97,14 @@ namespace Anaglyph.LaserTag.Weapons.Placers
 		}
 
 		[Rpc(SendTo.Owner)]
-		private void DamageRpc(float damage)
+		private void DamageRpc(ProjectileHit hit)
 		{
 			if (Health <= 0) return;
-			healthSync.Value = Mathf.Max(0, Health - damage);
-			if (Health > 0) return;
+			healthSync.Value = Mathf.Max(0, Health - hit.damage.damage);
 
-			// sent ahead of the despawn, which may otherwise arrive before the zero health
-			BreakRpc();
-			NetworkObject.Despawn();
+			// Sent ahead of despawn, which can arrive before the zero health.
+			ShowHitRpc(hit, Health <= 0);
+			if (Health <= 0) NetworkObject.Despawn();
 		}
 
 		[Rpc(SendTo.Owner)]
@@ -112,6 +115,12 @@ namespace Anaglyph.LaserTag.Weapons.Placers
 		}
 
 		[Rpc(SendTo.Everyone, InvokePermission = RpcInvokePermission.Owner)]
-		private void BreakRpc() => onBroken.Invoke();
+		private void ShowHitRpc(ProjectileHit hit, bool broken)
+		{
+			BulletPool.Instance.ShowHit(hit, useSurfaceImpact);
+			if (!broken) return;
+			if (!useSurfaceImpact) BulletPool.Instance.ShowDeath(hit.position, hit.damage.playerID);
+			onBroken.Invoke();
+		}
 	}
 }

@@ -64,7 +64,7 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 		private static int frameCollidersWereSynced = -1;
 
 		public event Action OnFire = delegate { };
-		public event Action OnCollide = delegate { };
+		public event Action<bool> OnCollide = delegate { };
 		public event Action OnReleased = delegate { };
 
 		private bool IsShooters => OwnerClientId == SyncBus.LocalClientId;
@@ -98,9 +98,11 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 
 			if (TryCastAlongFlight(prevPos, position, out RaycastHit physHit, out Component target))
 			{
-				// on other headsets this is a prediction: the shooter's hit message moves a hit on something damageable
-				if (IsShooters) ApplyHit(physHit, target);
-				Collide(physHit.point, physHit.normal);
+				IProjectileDamageReceiver receiver = target.GetComponentInParent<IProjectileDamageReceiver>();
+				bool surface = receiver == null || receiver.UseSurfaceImpact;
+				if (IsShooters && (receiver != null || target.GetComponentInParent<IDamageable>() != null))
+					ApplyHit(physHit, target);
+				Collide(physHit.point, physHit.normal, surface);
 				return;
 			}
 
@@ -215,9 +217,6 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 
 		private void ApplyHit(RaycastHit physHit, Component target)
 		{
-			if (target.GetComponentInParent<IProjectileDamageReceiver>() == null && target.GetComponentInParent<IDamageable>() == null)
-				return;
-
 			float dist = Vector3.Distance(Shot.ray.origin, physHit.point);
 			if (Shot.fromBot && target.GetComponentInParent<PlayerAvatar>() == null) return;
 			float hitDamage = Shot.fromBot ? 16 : damageOverDistance.Evaluate(dist);
@@ -231,15 +230,14 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 					damage = hitDamage
 				},
 				position = physHit.point,
+				direction = Shot.ray.direction,
 				shotId = ShotId
 			});
-			BulletPool.Instance.SendHit(ShotId, physHit.point, physHit.normal);
 		}
 
-		/// <summary>The shooter's headset saw this shot hit something damageable here.</summary>
-		internal void ShowHitFromShooter(Vector3 point, Vector3 normal)
+		internal void StopAtHit(Vector3 point, bool surface)
 		{
-			if (!hasCollided) Collide(point, normal);
+			if (!hasCollided) Collide(point, -Shot.ray.direction, surface);
 		}
 
 		private void DrawDebug()
@@ -250,14 +248,14 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 			XRGizmos.DrawArrow(transform.position, transform.rotation, color);
 		}
 
-		private void Collide(Vector3 pos, Vector3 norm)
+		private void Collide(Vector3 pos, Vector3 norm, bool surface)
 		{
 			hasCollided = true;
 			isAlive = false;
 			transform.position = pos;
 			transform.up = norm;
 
-			OnCollide.Invoke();
+			OnCollide.Invoke(surface);
 			AudioPool.Play(collideSFX, transform.position, 1, collideSFXFullVolumeDistance);
 			ReleaseAfterImpact().RunUntilCancelled();
 		}

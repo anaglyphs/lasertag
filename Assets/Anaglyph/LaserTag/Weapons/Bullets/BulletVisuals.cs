@@ -19,6 +19,7 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 		[SerializeField, Tooltip("This bullet's own light, or the per-bullet template for its group's shared light.")]
 		private Light pointLight = null;
 		[SerializeField] private ParticleSystem impactEffect = null;
+		public ParticleSystem ImpactEffect => impactEffect;
 
 		private static readonly int ColorID = Shader.PropertyToID("_Color");
 		private MaterialPropertyBlock propertyBlock;
@@ -67,14 +68,7 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 			pointLight.transform.position = prevBulletPosition;
 			UpdateLaserBody(DistanceAlongShot(prevBulletPosition));
 
-			// a shooter who has since left fires in red
-			byte team = PlayerAvatar.All.TryGetValue(bullet.OwnerClientId, out PlayerAvatar shooter) && shooter != null
-				? shooter.Team
-				: (byte)0;
-
-			if (bullet.Shot.fromBot) team = MatchReferee.Instance.BotTeam;
-			Color color = Teams.Colors[team == 0 ? Teams.Red : team];
-
+			Color color = ShotColor(bullet.OwnerClientId, bullet.Shot.fromBot);
 			pointLight.color = color;
 			Bullet.ShotData shot = bullet.Shot;
 			pointLight.enabled = !shot.IsGrouped;
@@ -88,15 +82,26 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 			partMod.startColor = color;
 		}
 
-		private void HandleCollision() => ShowImpact().RunUntilCancelled();
+		internal static Color ShotColor(ulong owner, bool fromBot)
+		{
+			byte team = 0;
+			if (fromBot) team = MatchReferee.Instance.BotTeam;
+			else if (PlayerAvatar.All.TryGetValue(owner, out PlayerAvatar shooter) && shooter != null)
+				team = shooter.Team;
+			return Teams.Colors[team == 0 ? Teams.Red : team];
+		}
 
-		private async Awaitable ShowImpact()
+		private void HandleCollision(bool surface) => ShowImpact(surface).RunUntilCancelled();
+
+		private async Awaitable ShowImpact(bool surface)
 		{
 			// the bullet already sits on the hit point
 			hitDistance = DistanceAlongShot(bullet.transform.position);
-			impactEffect.Play();
-
-			await Awaitable.NextFrameAsync(destroyCancellationToken);
+			if (surface)
+			{
+				impactEffect.Play();
+				await Awaitable.NextFrameAsync(destroyCancellationToken);
+			}
 			pointLight.enabled = false;
 			LeaveGroupLight();
 		}

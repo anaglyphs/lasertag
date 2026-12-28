@@ -77,7 +77,7 @@ namespace Anaglyph.LaserTag.Player
 
 		private void OnDied(ulong killerId)
 		{
-			avatar.SetAlive(false);
+			avatar.ReportDeath(killerId);
 
 			if (killerId == ProjectileHit.BotId && MatchReferee.State == MatchState.Playing)
 			{
@@ -88,8 +88,6 @@ namespace Anaglyph.LaserTag.Player
 
 			if (!PlayerAvatar.All.TryGetValue(killerId, out PlayerAvatar killer))
 				return;
-
-			avatar.KilledByPlayerRpc(killerId);
 
 			if (MatchReferee.State == MatchState.Playing && killer.Team != avatar.Team)
 				MatchReferee.Instance.Score(killer.Team, MatchReferee.Settings.pointsPerKill);

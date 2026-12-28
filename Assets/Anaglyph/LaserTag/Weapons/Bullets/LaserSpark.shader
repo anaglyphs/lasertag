@@ -2,6 +2,7 @@ Shader "Anaglyph/Lasertag/Laser Spark"
 {
 	Properties
 	{
+		[Enum(UnityEngine.Rendering.CompareFunction)] _ZTest ("Depth Test", Float) = 4
 		_CoreRadius ("Core Radius (fraction of quad radius)", Range(0, 1)) = 0.15
 		_GlowRadius ("Glow Radius (fraction of quad radius)", Range(0, 0.95)) = 0.9
 	}
@@ -21,7 +22,7 @@ Shader "Anaglyph/Lasertag/Laser Spark"
 			}
 
 			Cull Off
-			ZTest LEqual
+			ZTest [_ZTest]
 			ZWrite Off
 			Blend One OneMinusSrcAlpha
 
@@ -51,6 +52,7 @@ Shader "Anaglyph/Lasertag/Laser Spark"
 			};
 
 			CBUFFER_START(UnityPerMaterial)
+				float _ZTest;
 				float _CoreRadius;
 				float _GlowRadius;
 			CBUFFER_END
@@ -74,12 +76,15 @@ Shader "Anaglyph/Lasertag/Laser Spark"
 			{
 				UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(IN);
 
-				// measured in the quad, so it follows particle size and stretch
-				const GlowShape shape = MakeGlowShape(_CoreRadius, _GlowRadius, 1, PointGlowProfilePower);
 				const float r = length(IN.quadPos);
-				float g = GlowProfile(r, shape);
-
-				g *= GlowBoundFade(r, shape) * IN.color.a;
+				const GlowShape shape = MakeGlowShape(_CoreRadius, _GlowRadius, 1, PointGlowProfilePower);
+				float g = GlowProfile(r, shape) * GlowBoundFade(r, shape) * IN.color.a;
+				// Owner feedback also bypasses the headset's environment depth.
+				if (_ZTest == 8)
+				{
+					half3 glow = LaserExposure(g, shape, IN.color.rgb);
+					return half4(glow, max(glow.r, max(glow.g, glow.b)));
+				}
 
 				float occlusion;
 				agEnvOcclusion_float(IN.positionWS, occlusion);

@@ -459,6 +459,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Anaglyph.Lasertag::Anaglyph.LaserTag.Weapons.Placers.Structure
   ShowTopMostFoldoutHeaderGroup: 1
   maxHealth: 500
+  useSurfaceImpact: 0
   onHealthFractionChanged:
     m_PersistentCalls:
       m_Calls:
