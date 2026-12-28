@@ -23,7 +23,7 @@ namespace Anaglyph.Audio
 		private readonly List<AudioLowPassFilter> allFilters = new();
 		private readonly List<SoundReflection> reflections = new();
 
-		/// <summary>Moves and muffles pooled sounds that something stands in the way of. Null = none.</summary>
+		/// <summary>Adjusts the position, volume and tone of direct sounds. Null = none.</summary>
 		public static ISoundRouting Routing { get; set; }
 
 		/// <summary>Adds echoes of pooled sounds. Null = none.</summary>
@@ -63,23 +63,20 @@ namespace Anaglyph.Audio
 
 		private void PlaySound(AudioClip clip, Vector3 pos, float vol, float fullVolumeDistance)
 		{
-			Vector3 heardFrom = pos;
-			float muffle = 0;
-			if (Routing != null && Routing.TryRoute(pos, out Vector3 apparentSource, out float routedMuffle))
-			{
-				heardFrom = apparentSource;
-				muffle = routedMuffle;
-			}
-
-			PlayVoice(clip, heardFrom, vol, fullVolumeDistance, muffle, 0, false);
+			if (Routing == null || !Routing.TryRoute(pos, out SoundRoute direct))
+				direct = new SoundRoute { apparentSource = pos, gain = 1 };
+			PlayVoice(clip, direct.apparentSource, vol * direct.gain, fullVolumeDistance, direct.muffle, 0, false);
 
 			if (Reflections == null) return;
+			int available = MaxReflectionVoices - ReflectionVoicesInUse();
+			if (available <= 0) return;
 
 			reflections.Clear();
 			Reflections.FindReflections(pos, reflections);
-			foreach (SoundReflection reflection in reflections)
+			int count = Math.Min(available, reflections.Count);
+			for (int i = 0; i < count; i++)
 			{
-				if (ReflectionVoicesInUse() >= MaxReflectionVoices) break;
+				SoundReflection reflection = reflections[i];
 				PlayVoice(clip, reflection.apparentSource, vol * reflection.gain, fullVolumeDistance, reflection.muffle,
 					reflection.delaySeconds, true);
 			}

@@ -5,8 +5,8 @@ using UnityEngine;
 namespace Anaglyph.LaserTag
 {
 	/// <summary>
-	/// Late reverb shaped by the space around the listener: rays measure how far the scanned
-	/// surfaces are and how much of the view is open, which set one global reverb's decay
+	/// Late reverb shaped by the space around the listener. Rays measure the distance to
+	/// scanned surfaces and placed walls and how much of the view is open to set the decay
 	/// and level. Where the scan doesn't reach, <see cref="CoarseEnvMap"/> knows how far the
 	/// space runs empty and where far surfaces stand, and <see cref="SkyView"/> tells open
 	/// sky from far buildings. Early echoes come from <see cref="EnvSoundReflections"/>, so
@@ -49,7 +49,6 @@ namespace Anaglyph.LaserTag
 		// for a probe that hit nothing: how far its way is known to be empty
 		private float[] probeKnownEmptyMeters;
 		private float nextProbeTime;
-		private int envMeshLayerMask;
 
 		private float targetDecaySeconds;
 		private float targetLevelMillibels = -10000f;
@@ -64,7 +63,6 @@ namespace Anaglyph.LaserTag
 
 		private void Awake()
 		{
-			envMeshLayerMask = LayerMask.GetMask(EnvMesher.EnvironmentMeshLayerName);
 			probeDirections = EvenlySpreadDirections(probeCount);
 			probeHit = new bool[probeCount];
 			probeHitFloor = new bool[probeCount];
@@ -113,8 +111,7 @@ namespace Anaglyph.LaserTag
 			int wallHitCount = 0;
 			for (int i = 0; i < probeDirections.Length; i++)
 			{
-				probeHit[i] = Physics.Raycast(listenerPos, probeDirections[i], out RaycastHit hit, maxProbeDistance,
-					envMeshLayerMask, QueryTriggerInteraction.Ignore);
+				probeHit[i] = SoundSurfaces.Probe(listenerPos, probeDirections[i], maxProbeDistance, out RaycastHit hit);
 				probeDistance[i] = hit.distance;
 				probeHitFloor[i] = probeHit[i] && hit.normal.y > 0.7f;
 				bool hitCeiling = probeHit[i] && hit.normal.y < -0.7f;

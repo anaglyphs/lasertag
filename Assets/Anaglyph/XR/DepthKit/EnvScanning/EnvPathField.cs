@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using Unity.Burst;
 using Unity.Collections;
 using Unity.Jobs;
@@ -11,7 +10,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 {
 	public enum EnvPathResult
 	{
-		/// <summary>No search covers the point (outside the scanned box, or none has finished).</summary>
+		/// <summary>The search doesn't cover the point or has no usable turn.</summary>
 		Unknown,
 		/// <summary>The scanned empty space holds no route within the length limit.</summary>
 		Unreachable,
@@ -46,16 +45,8 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		private float3 searchedOrigin;
 		private float lastSearchTime = float.NegativeInfinity;
 
-		private readonly int envMeshLayerMask = LayerMask.GetMask(EnvMesher.EnvironmentMeshLayerName);
-		// a route's points from the origin out: where it enters each component, and its length there
-		private readonly List<Vector3> routePoints = new();
-		private readonly List<float> routeLengths = new();
-
 		private NativeArray<uint> floodMasks = new(ChunkPortals.ComponentWords, Allocator.Persistent);
 		private NativeArray<int> floodFound = new(1, Allocator.Persistent);
-
-		/// <summary>Where the last finished search started.</summary>
-		public Vector3 Origin => front.origin;
 
 		public EnvPathField(EnvMesher mesher, float maxLength, float originMoveToRefresh = 0.25f,
 			float minSecondsBetweenSearches = 0.1f)
@@ -96,7 +87,6 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			if (!due || Time.unscaledTime - lastSearchTime < minSecondsBetweenSearches) return;
 
 			using AndroidTrace trace = new("EnvPathField.Schedule");
-			back.origin = origin;
 			search = new SearchJob
 			{
 				slotOfChunk = portals.SlotOfChunk,
@@ -129,12 +119,13 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			lastSearchTime = Time.unscaledTime;
 		}
 
-		/// <summary>
-		/// The shortest route from <see cref="Origin"/> to <paramref name="target"/>: its length,
-		/// and the furthest point along it the origin sees past the scanned surfaces (the
-		/// target itself when nothing stands between them)
-		/// </summary>
-		public EnvPathResult FindPath(Vector3 target, out float length, out Vector3 firstTurn)
+		// Surfaces scanned from only one side can face away from either end.
+		public static bool TryGetBlocker(Vector3 from, Vector3 to, int obstacleMask, out RaycastHit hit) =>
+			Physics.Linecast(from, to, out hit, obstacleMask, QueryTriggerInteraction.Ignore) ||
+			Physics.Linecast(to, from, out hit, obstacleMask, QueryTriggerInteraction.Ignore);
+
+		public EnvPathResult FindDetour(Vector3 origin, Vector3 target, int obstacleMask,
+			out float length, out Vector3 firstTurn, float targetClearance = 0)
 		{
 			using AndroidTrace trace = new("EnvPathField.FindPath");
 			using ProfilerMarker.AutoScope scope = QueryMarker.Auto();
@@ -148,13 +139,6 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			int3 boxMin = front.box[0], boxDims = front.box[1];
 			int3 local = scanner.WorldPosToChunkCoord(target) - boxMin;
 			if (math.any(local < 0) || math.any(local >= boxDims)) return EnvPathResult.Unknown;
-
-			Vector3 origin = front.origin;
-			if (InSight(origin, target))
-			{
-				length = Vector3.Distance(origin, target);
-				return EnvPathResult.Found;
-			}
 
 			int cell = local.x + boxDims.x * (local.y + boxDims.y * local.z);
 			int firstNode = front.nodeBase[cell];
@@ -181,30 +165,24 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 
 			if (best < 0 || bestLength > maxLength) return EnvPathResult.Unreachable;
 
-			routePoints.Clear();
-			routeLengths.Clear();
+			// Only the scan contributes graph edges. Check each remaining leg against
+			// current obstacles and take the furthest turn visible from the live origin.
+			Vector3 next = target;
 			for (int step = best; front.parent[step] >= 0; step = front.parent[step])
 			{
-				routePoints.Add(front.arrival[step]);
-				routeLengths.Add(front.dist[step]);
+				Vector3 turn = front.arrival[step];
+				if (step == best) next = Vector3.MoveTowards(target, turn, targetClearance);
+				if (TryGetBlocker(turn, next, obstacleMask, out _)) return EnvPathResult.Unknown;
+				next = turn;
+				if ((turn - origin).sqrMagnitude < 1e-6f || TryGetBlocker(origin, turn, obstacleMask, out _)) continue;
+
+				firstTurn = turn;
+				length = Vector3.Distance(origin, turn) + (bestLength - front.dist[step]);
+				return length <= maxLength ? EnvPathResult.Found : EnvPathResult.Unreachable;
 			}
 
-			// waypoints sit on chunk faces, so the route zigzags; cut straight to the last one in sight
-			length = bestLength;
-			if (routePoints.Count > 0) firstTurn = routePoints[^1];
-			for (int i = 0; i < routePoints.Count; i++)
-			{
-				if (!InSight(origin, routePoints[i])) continue;
-				firstTurn = routePoints[i];
-				length = Vector3.Distance(origin, firstTurn) + bestLength - routeLengths[i];
-				break;
-			}
-
-			return EnvPathResult.Found;
+			return EnvPathResult.Unknown;
 		}
-
-		private bool InSight(Vector3 from, Vector3 to) =>
-			!Physics.Linecast(from, to, envMeshLayerMask, QueryTriggerInteraction.Ignore);
 
 		// the component of its chunk a point is in: 0 for an unscanned chunk, -1 when the
 		// point reads as solid or its pocket reaches no face
@@ -237,8 +215,6 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 
 		private sealed class SearchResult : IDisposable
 		{
-			public Vector3 origin;
-
 			// box min, box dims
 			public NativeArray<int3> box = new(2, Allocator.Persistent);
 

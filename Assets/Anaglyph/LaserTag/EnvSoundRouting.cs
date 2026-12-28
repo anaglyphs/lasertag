@@ -1,20 +1,20 @@
 using Anaglyph.Audio;
+using Anaglyph.LaserTag.Maps;
+using Anaglyph.LaserTag.Walls;
 using Anaglyph.XR.DepthKit.EnvScanning;
 using UnityEngine;
 
 namespace Anaglyph.LaserTag
 {
 	/// <summary>
-	/// Routes pooled sounds around scanned walls: a sound plays from the direction its
-	/// shortest route through the room reaches the listener, as far away as that route is
-	/// long, muffled by how far the route detours
+	/// Attenuates sounds behind cover and positions them along the first visible leg of a detour.
 	/// </summary>
 	public class EnvSoundRouting : MonoBehaviour, ISoundRouting
 	{
-		// routes longer than this are inaudible anyway; the search stops there
 		[SerializeField] private float maxRouteMeters = 40f;
-		// a detour this much longer than the straight line muffles fully
-		[SerializeField] private float detourMetersForFullMuffle = 8f;
+		[SerializeField, Min(0.01f)] private float detourMetersForFullMuffle = 8f;
+		[SerializeField, Range(0, 1)] private float coverGain = 0.5f;
+		[SerializeField, Range(0, 1)] private float coverMuffle = 0.5f;
 
 		private EnvPathField pathField;
 		private EnvMesher pathFieldMesher;
@@ -45,35 +45,97 @@ namespace Anaglyph.LaserTag
 				pathField = new EnvPathField(pathFieldMesher, maxRouteMeters);
 			}
 
-			if (!listener || !listener.isActiveAndEnabled)
-				listener = FindAnyObjectByType<AudioListener>();
-			if (!listener) return;
-
-			pathField.Update(listener.transform.position);
+			if (HasListener()) pathField.Update(listener.transform.position);
 		}
 
-		public bool TryRoute(Vector3 source, out Vector3 apparentSource, out float muffle)
+		private bool HasListener()
 		{
-			apparentSource = source;
-			muffle = 0;
-			if (pathField == null) return false;
+			if (!listener || !listener.isActiveAndEnabled)
+				listener = FindAnyObjectByType<AudioListener>();
+			return listener && listener.isActiveAndEnabled;
+		}
 
-			switch (pathField.FindPath(source, out float routeLength, out Vector3 firstTurn))
+		public bool TryRoute(Vector3 source, out SoundRoute route)
+		{
+			route = default;
+			if (!HasListener()) return false;
+
+			Vector3 origin = listener.transform.position;
+			if (!SoundSurfaces.BlocksSource(origin, source, out RaycastHit hit)) return false;
+
+			// The scan can connect both sides of cover without resolving a turn between them.
+			route = new SoundRoute { apparentSource = source, gain = coverGain, muffle = coverMuffle };
+			float distance = Vector3.Distance(origin, source);
+			if (distance >= maxRouteMeters)
 			{
-				case EnvPathResult.Unreachable:
-					muffle = 1;
-					return true;
+				route.muffle = 1;
+				return true;
+			}
 
-				case EnvPathResult.Found:
-					Vector3 origin = pathField.Origin;
-					Vector3 toFirstTurn = firstTurn - origin;
-					if (toFirstTurn.sqrMagnitude > 1e-6f)
-						apparentSource = origin + toFirstTurn.normalized * routeLength;
-					muffle = Mathf.Clamp01((routeLength - Vector3.Distance(origin, source)) / detourMetersForFullMuffle);
-					return true;
+			EnvPathResult result = FindDetour(origin, source, hit, out float routeLength, out Vector3 firstTurn);
+			if (result == EnvPathResult.Unreachable)
+				route.muffle = 1;
+			else if (result == EnvPathResult.Found)
+			{
+				route.apparentSource = origin + (firstTurn - origin).normalized * routeLength;
+				route.muffle = Mathf.Lerp(coverMuffle, 1, (routeLength - distance) / detourMetersForFullMuffle);
+			}
+			return true;
+		}
 
-				default:
-					return false;
+		private EnvPathResult FindDetour(Vector3 origin, Vector3 source, RaycastHit hit,
+			out float length, out Vector3 firstTurn)
+		{
+			length = 0;
+			firstTurn = default;
+			if (WallPiece.TryGet(hit.collider, out WallPiece wall) &&
+			    TryWallDetour(wall, hit.point, origin, source, out length, out firstTurn))
+				return EnvPathResult.Found;
+
+			if (pathField == null) return EnvPathResult.Unknown;
+			return pathField.FindDetour(origin, source, SoundSurfaces.Mask, out length, out firstTurn,
+				SoundSurfaces.SourceClearance);
+		}
+
+		private bool TryWallDetour(WallPiece wall, Vector3 hit, Vector3 origin, Vector3 source,
+			out float length, out Vector3 firstTurn)
+		{
+			const float clearance = 0.02f;
+			const float width = MapWalls.Thickness + 2 * clearance;
+			length = 0;
+			firstTurn = default;
+			Vector3 span = Vector3.ProjectOnPlane(wall.ToTop - wall.FromTop, Vector3.up);
+			if (span.sqrMagnitude < 1e-8f) return false;
+
+			float along = Vector3.Dot(hit - wall.FromTop, span) / span.sqrMagnitude;
+			Vector3 top = Vector3.Lerp(wall.FromTop, wall.ToTop, along);
+			Vector3 direction = span.normalized;
+			Vector3 side = Vector3.Cross(direction, Vector3.up) * (width * 0.5f);
+			if (Vector3.Dot(origin - top, side) < 0) side = -side;
+
+			Vector3 from = wall.FromTop - direction * clearance;
+			Vector3 to = wall.ToTop + direction * clearance;
+			from.y = to.y = hit.y;
+			float shortest = maxRouteMeters;
+			Vector3 turn = default;
+			ConsiderEdge(top + Vector3.up * clearance);
+			ConsiderEdge(from);
+			ConsiderEdge(to);
+			length = shortest;
+			firstTurn = turn;
+			return shortest < maxRouteMeters;
+
+			void ConsiderEdge(Vector3 edge)
+			{
+				Vector3 near = edge + side, far = edge - side;
+				float firstLeg = Vector3.Distance(origin, near);
+				float candidate = firstLeg + width + Vector3.Distance(far, source);
+				if (firstLeg < 0.001f || candidate >= shortest) return;
+				if (SoundSurfaces.Blocks(origin, near) || SoundSurfaces.Blocks(near, far) ||
+				    SoundSurfaces.BlocksSource(far, source, out _)) return;
+
+				shortest = candidate;
+				turn = near;
 			}
 		}
 	}

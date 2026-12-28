@@ -1,14 +1,11 @@
 using System.Collections.Generic;
 using Anaglyph.Audio;
-using Anaglyph.XR.DepthKit.EnvScanning;
 using UnityEngine;
 
 namespace Anaglyph.LaserTag
 {
 	/// <summary>
-	/// First-order echoes off the scanned surfaces around the listener: each wall a probe
-	/// ray finds mirrors the source, and the echo plays from where the bounce reaches the
-	/// listener, delayed by its extra path
+	/// First-order echoes off scanned surfaces and placed walls, delayed by the extra distance traveled.
 	/// </summary>
 	public class EnvSoundReflections : MonoBehaviour, ISoundReflections
 	{
@@ -31,13 +28,10 @@ namespace Anaglyph.LaserTag
 
 		private readonly List<Wall> walls = new();
 		private readonly List<Vector3> probeDirections = new();
-		private int envMeshLayerMask;
 		private AudioListener listener;
 
 		private void Awake()
 		{
-			envMeshLayerMask = LayerMask.GetMask(EnvMesher.EnvironmentMeshLayerName);
-
 			probeDirections.Add(Vector3.up);
 			probeDirections.Add(Vector3.down);
 			for (int i = 0; i < horizontalProbeCount; i++)
@@ -92,8 +86,7 @@ namespace Anaglyph.LaserTag
 			walls.Clear();
 			foreach (Vector3 direction in probeDirections)
 			{
-				if (!Physics.Raycast(listenerPos, direction, out RaycastHit hit, maxWallDistance, envMeshLayerMask,
-					    QueryTriggerInteraction.Ignore)) continue;
+				if (!SoundSurfaces.Probe(listenerPos, direction, maxWallDistance, out RaycastHit hit)) continue;
 
 				Wall wall = new() { point = hit.point, normal = hit.normal };
 				if (!IsSameAsFoundWall(wall)) walls.Add(wall);
@@ -109,9 +102,7 @@ namespace Anaglyph.LaserTag
 			return false;
 		}
 
-		// mirror the source across the wall's plane; the bounce is where the listener's line
-		// to that mirror image crosses the plane, and it only counts if the scan has a
-		// surface there that both ends can see
+		// The line to the mirrored source must meet a real surface visible from both ends.
 		private bool TryBounce(Wall wall, Vector3 source, Vector3 listenerPos, out Vector3 bouncePoint,
 			out float pathLength)
 		{
@@ -128,15 +119,13 @@ namespace Anaglyph.LaserTag
 
 			Vector3 toBounce = bouncePoint - listenerPos;
 			float bounceDistance = toBounce.magnitude;
-			if (!Physics.Raycast(listenerPos, toBounce / bounceDistance, out RaycastHit hit,
-				    bounceDistance + 0.3f, envMeshLayerMask, QueryTriggerInteraction.Ignore)) return false;
+			if (!SoundSurfaces.Probe(listenerPos, toBounce / bounceDistance, bounceDistance + 0.3f, out RaycastHit hit))
+				return false;
 			if (hit.distance < bounceDistance - 0.3f || Vector3.Dot(hit.normal, wall.normal) < 0.7f) return false;
 
-			Vector3 sourceToBounce = bouncePoint + wall.normal * SurfaceOffset - source;
-			float sourceToBounceLength = sourceToBounce.magnitude;
-			return sourceToBounceLength < SurfaceOffset ||
-			       !Physics.Raycast(source, sourceToBounce / sourceToBounceLength, sourceToBounceLength,
-				       envMeshLayerMask, QueryTriggerInteraction.Ignore);
+			Vector3 bounce = hit.point + hit.normal * SurfaceOffset;
+			return !Physics.Linecast(bounce, listenerPos, SoundSurfaces.Mask, QueryTriggerInteraction.Ignore) &&
+			       !SoundSurfaces.BlocksSource(bounce, source, out _);
 		}
 	}
 }
