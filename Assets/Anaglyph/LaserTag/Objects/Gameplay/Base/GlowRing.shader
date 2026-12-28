@@ -56,6 +56,7 @@ Shader "Anaglyph/Lasertag/Glow Ring"
 				nointerpolation float3 eyeFromCentre : TEXCOORD1;
 				nointerpolation float3 axis : TEXCOORD2;
 				nointerpolation float2 radii : TEXCOORD3; // x = ring radius, y = bound radius
+				float3 occlusionUVAndW : TEXCOORD4;
 
 				UNITY_VERTEX_OUTPUT_STEREO
 			};
@@ -84,6 +85,7 @@ Shader "Anaglyph/Lasertag/Glow Ring"
 				const float outerRadius = length(M._m00_m10_m20) * 0.5f;
 
 				OUT.viewVec = P - O;
+				OUT.occlusionUVAndW = float3(agOcclusionUVTimesW(P), OUT.positionHCS.w);
 				OUT.eyeFromCentre = O - M._m03_m13_m23;
 				OUT.axis = normalize(M._m01_m11_m21);
 				OUT.radii = float2(max(outerRadius - boundRadius, 0.001f), boundRadius);
@@ -206,9 +208,9 @@ Shader "Anaglyph/Lasertag/Glow Ring"
 				const float slabA = (-boundRadius - ray.originY) / ray.dirY;
 				const float slabB = (boundRadius - ray.originY) / ray.dirY;
 
-				const float3 O = _WorldSpaceCameraPos;
-				float surfaceDistance;
-				agEnvSurfaceDistance_float(O, v, surfaceDistance);
+				const float inverseW = rcp(IN.occlusionUVAndW.z);
+				const float2 rayDepth = agRayDepthParams(IN.positionHCS.z, inverseW, IN.viewVec);
+				const float surfaceDistance = agEnvDistanceOnRay(rayDepth, IN.occlusionUVAndW.xy * inverseW, v);
 
 				const float start = max(max(0, closestToAxis - outerChord), min(slabA, slabB));
 				const float end = min(min(surfaceDistance, closestToAxis + outerChord), max(slabA, slabB));
@@ -230,8 +232,7 @@ Shader "Anaglyph/Lasertag/Glow Ring"
 
 				// kept in front of the eye, so a ring passing through the head has a valid clip w
 				const float glowDistance = max(nearGlow > MIN_GLOW_FOR_DEPTH ? nearPeak : farPeak, 0.001f);
-				const float4 glowClip = TransformWorldToHClip(O + v * glowDistance);
-				depth = saturate(glowClip.z / glowClip.w);
+				depth = agDeviceDepthAtDistance(rayDepth, v, glowDistance);
 
 				// a tube of this density integrates to 2 at its centre
 				const float glow = (nearGlow + farGlow) * 0.5f * _Brightness;

@@ -56,7 +56,8 @@ Shader "Anaglyph/Lasertag/Laser"
 				float3 viewVec : TEXCOORD0; // not normalized. P - O
 				nointerpolation float4 dirLen : TEXCOORD1; // xyz = D, w = L
 				nointerpolation float4 centerKernelSq : TEXCOORD2;
-				nointerpolation float4 exposureAndBound : TEXCOORD3;
+				nointerpolation float4 exposureAndInvBoundSq : TEXCOORD3;
+				float3 occlusionUVAndW : TEXCOORD4;
 				
 				UNITY_VERTEX_OUTPUT_STEREO
 			};
@@ -84,10 +85,12 @@ Shader "Anaglyph/Lasertag/Laser"
 				const float3 w = centre - O; // camera to laser center
 				
 				OUT.viewVec = float3(P - O);
+				OUT.occlusionUVAndW = float3(agOcclusionUVTimesW(P), OUT.positionHCS.w);
 				OUT.dirLen = float4(D.xyz, L);
 				const GlowShape shape = MakeGlowShape(_CoreRadius, _GlowRadius, R, LineGlowProfilePower);
 				OUT.centerKernelSq = float4(w, Sq(shape.kernelRadius));
-				OUT.exposureAndBound = float4(shape.exposure * LaserSpectrum(shape, _Color.rgb), shape.profileAtBound);
+				const float invBoundSq = rcp(Sq(R) + Sq(shape.kernelRadius));
+				OUT.exposureAndInvBoundSq = float4(shape.exposure * LaserSpectrum(shape, _Color.rgb), invBoundSq);
 				
 				return OUT;
 			}
@@ -126,11 +129,12 @@ Shader "Anaglyph/Lasertag/Laser"
 				return epsSq * (F1 - F0) / delta;
 			}
 
-			float ShareInFrontOfSurface(float surfaceToGlow, float widthSq)
+			float ShareInFrontOfSurface(float surfaceToGlow, float widthSq, float boundFade)
 			{
+				// Normalize the fade so it ends where the ray leaves the glow radius.
+				const float scaleSq = (Sq(surfaceToGlow) + widthSq) * boundFade;
+				float t = saturate(1 - abs(surfaceToGlow) * rsqrt(max(scaleSq, 1e-12)));
 				// The smaller share is (acos(x) - x sqrt(1 - x²)) / π, x = 1 - t.
-				// Fit the factor of t^1.5 at t = 0, 0.5 and 1 to preserve the faint tail behind walls.
-				float t = saturate(1 - abs(surfaceToGlow) * rsqrt(Sq(surfaceToGlow) + widthSq));
 				float tail = t * sqrt(t) * (0.60021088 - t * (0.08879007 + t * 0.01142081));
 				return surfaceToGlow < 0 ? tail : 1 - tail;
 			}
@@ -148,27 +152,20 @@ Shader "Anaglyph/Lasertag/Laser"
 				float hMinSq, glowDist;
 				float glow = LaserGlow(v, w, D, L, epsSq, hMinSq, glowDist);
 
-				// occlude at the point on this pixel's view ray nearest the laser,
-				// which is where most of the pixel's glow comes from
-				const float3 O = _WorldSpaceCameraPos;
-				const float3 glowPos = O + v * glowDist;
-
-				const float4 glowClip = TransformWorldToHClip(glowPos);
-				depth = saturate(glowClip.z / glowClip.w);
-
-				// For a line, the profile is epsSq / widthSq. Cancel the division in GlowBoundFade.
-				float widthSq = hMinSq + epsSq;
-				float bound = IN.exposureAndBound.w;
-				float fade = epsSq - bound * widthSq;
-				UNITY_BRANCH if (fade <= 0)
+				const float inverseW = rcp(IN.occlusionUVAndW.z);
+				const float2 rayDepth = agRayDepthParams(IN.positionHCS.z, inverseW, IN.viewVec);
+				depth = agDeviceDepthAtDistance(rayDepth, v, glowDist);
+				const float widthSq = hMinSq + epsSq;
+				const float boundFade = saturate(1 - widthSq * IN.exposureAndInvBoundSq.w);
+				UNITY_BRANCH if (boundFade <= 0)
 					return 0;
-				glow *= fade / max(epsSq * (1 - bound), 1e-6 * widthSq);
+				const float bound = epsSq * IN.exposureAndInvBoundSq.w;
+				glow *= epsSq * boundFade / max(epsSq * (1 - bound), 1e-6 * widthSq);
 
-				float envDist;
-				agEnvSurfaceDistance_float(O, v, envDist);
-				glow *= ShareInFrontOfSurface(envDist - glowDist, widthSq);
+				const float envDist = agEnvDistanceOnRay(rayDepth, IN.occlusionUVAndW.xy * inverseW, v);
+				glow *= ShareInFrontOfSurface(envDist - glowDist, widthSq, boundFade);
 
-				return half4(1 - exp(-glow * IN.exposureAndBound.rgb), 0);
+				return half4(1 - exp(-glow * IN.exposureAndInvBoundSq.rgb), 0);
 			}
 			
 			ENDHLSL

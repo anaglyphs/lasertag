@@ -23,20 +23,30 @@ bool agOcclusionRendered()
 
 #define AG_UNOCCLUDED_DISTANCE 1e5
 
+// The occlusion pass uses its own render-target orientation. Interpolate clip W
+// alongside this numerator because fragment SV_Position.w varies by backend.
+float2 agOcclusionUVTimesW(float4 clip)
+{
+	#if UNITY_UV_STARTS_AT_TOP
+	clip.y = -clip.y;
+	#endif
+	return (clip.xy + clip.w) * 0.5;
+}
+
+float2 agOcclusionUVTimesW(float3 positionWS)
+{
+	return agOcclusionUVTimesW(mul(agOcclusionVP[unity_StereoEyeIndex], float4(positionWS, 1)));
+}
+
 // xy: agOcclusionTex uv, z: device depth comparable with its texels
 float3 agOcclusionUVDepth(float3 positionWS, uint eye)
 {
 	float4 clip = mul(agOcclusionVP[eye], float4(positionWS, 1));
-	float3 ndc = clip.xyz / clip.w;
-	float2 uv = ndc.xy * 0.5 + 0.5;
-	#if UNITY_UV_STARTS_AT_TOP
-	// render-texture projections are flipped here, so texture rows run bottom-up
-	uv.y = 1.0 - uv.y;
-	#endif
+	float3 uvDepth = float3(agOcclusionUVTimesW(clip), clip.z) / clip.w;
 	#if !UNITY_REVERSED_Z
-	ndc.z = ndc.z * 0.5 + 0.5; // OpenGL clip z [-1,1] -> depth [0,1]
+	uvDepth.z = uvDepth.z * 0.5 + 0.5; // OpenGL clip z [-1,1] -> depth [0,1]
 	#endif
-	return float3(uv, ndc.z);
+	return uvDepth;
 }
 
 #define NEAR_CUTOFF 5
@@ -106,4 +116,44 @@ void agEnvSurfaceDistance_float(float3 EyePos, float3 RayDir, out float OutDista
 	float4 eyeClip = mul(agOcclusionVP[eye], float4(EyePos, 1));
 	float4 dirClip = mul(agOcclusionVP[eye], float4(RayDir, 0));
 	OutDistance = (eyeClip.z - depth * eyeClip.w) / (depth * dirClip.w - dirClip.z);
+}
+
+// In perspective, device depth along this ray is x + y / distance.
+// Recover x from the proxy depth so oblique near planes work too.
+float2 agRayDepthParams(float deviceDepth, float inverseW, float3 viewVec)
+{
+	float offset = UNITY_MATRIX_P._m23 * inverseW;
+	#if !UNITY_REVERSED_Z
+	offset *= 0.5;
+	#endif
+	return float2(deviceDepth - offset, offset * length(viewVec));
+}
+
+float agDeviceDepthAtDistance(float2 rayDepth, float3 viewDir, float distanceAlongRay)
+{
+	if (IsPerspectiveProjection())
+		return saturate(rayDepth.x + rayDepth.y / distanceAlongRay);
+
+	float4 clip = TransformWorldToHClip(_WorldSpaceCameraPos + viewDir * distanceAlongRay);
+	float depth = clip.z / clip.w;
+	#if !UNITY_REVERSED_Z
+	depth = depth * 0.5 + 0.5;
+	#endif
+	return saturate(depth);
+}
+
+float agEnvDistanceOnRay(float2 rayDepth, float2 uv, float3 viewDir)
+{
+	if (!agOcclusionRendered()) return AG_UNOCCLUDED_DISTANCE;
+
+	if (IsPerspectiveProjection())
+	{
+		float depth = agOcclusionTex.SampleLevel(agPointClampSampler, float3(uv, unity_StereoEyeIndex), 0);
+		if (depth == UNITY_RAW_FAR_CLIP_VALUE) return AG_UNOCCLUDED_DISTANCE;
+		return rayDepth.y / (depth - rayDepth.x);
+	}
+
+	float distanceAlongRay;
+	agEnvSurfaceDistance_float(_WorldSpaceCameraPos, viewDir, distanceAlongRay);
+	return distanceAlongRay;
 }
