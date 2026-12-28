@@ -13,7 +13,6 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 	/// Fires bullets as local pooled objects. A shot reaches the other headsets as one small message and
 	/// each flies its own copy. The shooter requests damage and the target confirms the impact to everyone.
 	/// </summary>
-	[RequireComponent(typeof(BulletHitEffects))]
 	public class BulletPool : MonoBehaviour
 	{
 		public static BulletPool Instance { get; private set; }
@@ -23,7 +22,6 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 		[SerializeField] private Bullet[] prefabs = Array.Empty<Bullet>();
 		[SerializeField, Min(0)] private int prewarmPerPrefab = 20;
 		[SerializeField] private HitMarker hitMarker = new();
-		private BulletHitEffects hitEffects;
 
 		private struct ShotMessage
 		{
@@ -41,8 +39,6 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 		private void Awake()
 		{
 			Instance = this;
-			hitEffects = GetComponent<BulletHitEffects>();
-			hitEffects.Initialize(prefabs);
 
 			pools = new ObjectPool<Bullet>[prefabs.Length];
 			for (int i = 0; i < prefabs.Length; i++)
@@ -140,29 +136,29 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 			if (!PlayerHeadsetStatus.LocalViewAligned) return;
 			if (!selfHit && hit.damage.playerID == SyncBus.LocalClientId)
 				hitMarker.Show(hit.position, killed: false);
-			if (!surface) hitEffects.Flash(hit.position);
-			if (hit.direction == Vector3.zero) return;
-
-			// Bot shots share the authority's bullet pool, but never its owner feedback.
-			bool fromBot = hit.damage.playerID == ProjectileHit.BotId;
-			ulong owner = fromBot && SyncBus.Active ? SyncBus.Current.OwnerClientId : hit.damage.playerID;
-			bool local = owner == SyncBus.LocalClientId;
-			flying.TryGetValue((owner, hit.shotId), out Bullet bullet);
-			if (!local && bullet != null) bullet.StopAtHit(hit.position, surface);
-
-			if (surface) return;
-			// A late confirmation can outlive its pooled bullet. Fall back to the standard blaster.
-			int prefabIndex = bullet != null ? bullet.PrefabIndex : 0;
-			Color color = BulletVisuals.ShotColor(owner, fromBot);
-			hitEffects.Burst(prefabIndex, hit.position, hit.direction, color, local && !fromBot);
+			FindBullet(hit)?.StopAtHit(hit.position, surface);
 		}
 
-		public void ShowDeath(Vector3 point, ulong? killerId)
+		private Bullet FindBullet(ProjectileHit hit)
+		{
+			if (hit.direction == Vector3.zero) return null;
+
+			// Bots share the authority's shot IDs, but never its owner feedback.
+			bool fromBot = hit.damage.playerID == ProjectileHit.BotId;
+			ulong owner = fromBot && SyncBus.Active ? SyncBus.Current.OwnerClientId : hit.damage.playerID;
+			flying.TryGetValue((owner, hit.shotId), out Bullet bullet);
+			return bullet;
+		}
+
+		public void ShowDeath(ProjectileHit hit, bool selfHit = false)
 		{
 			if (!PlayerHeadsetStatus.LocalViewAligned) return;
-			bool localKill = killerId == SyncBus.LocalClientId;
-			if (localKill) hitMarker.Show(point, killed: true);
-			hitEffects.DeathBurst(point, localKill);
+			bool localKill = !selfHit && hit.damage.playerID == SyncBus.LocalClientId;
+			if (localKill) hitMarker.Show(hit.position, killed: true);
+
+			// Area damage and late confirmations have no live shot. Borrow just the standard bullet's visuals.
+			Bullet bullet = FindBullet(hit) ?? pools[0].Get();
+			bullet.ShowDeath(hit.position, localKill);
 		}
 
 		private void OnDisable() => hitMarker.Clear();

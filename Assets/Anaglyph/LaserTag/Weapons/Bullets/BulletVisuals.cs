@@ -5,6 +5,7 @@ using UnityEngine;
 
 namespace Anaglyph.LaserTag.Weapons.Bullets
 {
+	/// <summary>Drives a pooled bullet's beam, light and single spark emitter.</summary>
 	public class BulletVisuals : MonoBehaviour
 	{
 		private Bullet bullet = null;
@@ -20,7 +21,20 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 		private Light pointLight = null;
 		[SerializeField] private BulletGroupLight groupLightPrefab;
 		[SerializeField] private ParticleSystem impactEffect = null;
-		public ParticleSystem ImpactEffect => impactEffect;
+		[SerializeField] private BulletSparkStyle surfaceSparks;
+		[SerializeField] private BulletSparkStyle hitSparks;
+		[SerializeField] private BulletSparkStyle deathSparks;
+		[SerializeField] private Material overlayMaterial;
+		[SerializeField, Min(0), Tooltip("Per pellet. Zero uses the full burst from the style.")]
+		private int impactSparkLimit;
+		[SerializeField, Min(0)] private float flashIntensity = 6f;
+		[SerializeField, Min(0)] private float flashRange = 2.5f;
+
+		private ParticleSystemRenderer sparkRenderer;
+		private Material normalMaterial;
+		private float flightIntensity;
+		private float flightRange;
+		private int flashFrame = -1;
 
 		private static readonly int ColorID = Shader.PropertyToID("_Color");
 		private MaterialPropertyBlock propertyBlock;
@@ -30,12 +44,21 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 		{
 			propertyBlock = new();
 
-			bullet = GetComponentInParent<Bullet>();
+			sparkRenderer = impactEffect.GetComponent<ParticleSystemRenderer>();
+			normalMaterial = sparkRenderer.sharedMaterial;
+			flightIntensity = pointLight.intensity;
+			flightRange = pointLight.range;
 			laserBody.enabled = false;
+			pointLight.enabled = false;
+		}
 
-			bullet.OnFire += HandleFire;
-			bullet.OnCollide += HandleCollision;
-			bullet.OnReleased += LeaveGroupLight;
+		public void ResetVisuals()
+		{
+			LeaveGroupLight();
+			laserBody.enabled = false;
+			pointLight.enabled = false;
+			flashFrame = -1;
+			impactEffect.Stop(false, ParticleSystemStopBehavior.StopEmittingAndClear);
 		}
 
 		private void OnDestroy()
@@ -57,8 +80,11 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 		private float hitDistance = float.PositiveInfinity;
 		private float localFireTime;
 
-		private void HandleFire()
+		public void Fire(Bullet bullet)
 		{
+			this.bullet = bullet;
+			pointLight.intensity = flightIntensity;
+			pointLight.range = flightRange;
 			laserBody.enabled = true;
 			hitDistance = float.PositiveInfinity;
 			localFireTime = Time.time;
@@ -78,12 +104,9 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 
 			propertyBlock.SetColor(ColorID, color);
 			laserBody.SetPropertyBlock(propertyBlock);
-
-			ParticleSystem.MainModule partMod = impactEffect.main;
-			partMod.startColor = color;
 		}
 
-		internal static Color ShotColor(ulong owner, bool fromBot)
+		private static Color ShotColor(ulong owner, bool fromBot)
 		{
 			byte team = 0;
 			if (fromBot) team = MatchReferee.Instance.BotTeam;
@@ -92,32 +115,59 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 			return Teams.Colors[team == 0 ? Teams.Red : team];
 		}
 
-		private void HandleCollision(bool surface) => ShowImpact(surface).RunUntilCancelled();
-
-		private async Awaitable ShowImpact(bool surface)
+		public float Impact(bool surface, bool shooter)
 		{
-			// the bullet already sits on the hit point
-			hitDistance = DistanceAlongShot(bullet.transform.position);
-			if (surface)
-			{
-				impactEffect.Play();
-				await Awaitable.NextFrameAsync(destroyCancellationToken);
-			}
-			pointLight.enabled = false;
+			Vector3 point = bullet.transform.position;
+			hitDistance = DistanceAlongShot(point);
+			Color teamColor = pointLight.color;
 			LeaveGroupLight();
+			pointLight.transform.position = point;
+			pointLight.color = Color.white;
+			// A close shotgun blast can land every pellet on the same spot.
+			pointLight.intensity = bullet.Shot.IsGrouped ? flashIntensity / bullet.Shot.groupSize : flashIntensity;
+			pointLight.range = flashRange;
+			pointLight.enabled = true;
+			flashFrame = Time.frameCount;
+
+			bool overlay = !surface && shooter;
+			SetSparks(point, surface ? bullet.transform.up : shotDirection, overlay);
+			BulletSparkStyle style = surface ? surfaceSparks : hitSparks;
+			return style.Play(impactEffect, sparkRenderer, overlay ? Color.white : teamColor, impactSparkLimit);
+		}
+
+		public float ShowDeath(Vector3 point, bool killer)
+		{
+			SetSparks(point, Vector3.up, killer);
+			return deathSparks.Play(impactEffect, sparkRenderer, Color.white);
+		}
+
+		private void SetSparks(Vector3 point, Vector3 direction, bool overlay)
+		{
+			// The prefab's cone emits along local up.
+			impactEffect.transform.SetPositionAndRotation(point, Quaternion.FromToRotation(Vector3.up, direction));
+			sparkRenderer.sharedMaterial = overlay ? overlayMaterial : normalMaterial;
+			sparkRenderer.allowOcclusionWhenDynamic = !overlay;
 		}
 
 		private void LateUpdate()
 		{
+			if (flashFrame >= 0 && flashFrame != Time.frameCount)
+			{
+				pointLight.enabled = false;
+				flashFrame = -1;
+			}
 			if (!laserBody.enabled) return;
 
 			Vector3 pos = bullet.transform.position;
-			Vector3 prevPos = prevBulletPosition;
-			pointLight.transform.position = Vector3.Lerp(pos, prevPos, 0.5f);
-			prevBulletPosition = pos;
+			bool flying = float.IsPositiveInfinity(hitDistance);
+			if (flying)
+			{
+				pointLight.transform.position = Vector3.Lerp(pos, prevBulletPosition, 0.5f);
+				prevBulletPosition = pos;
+			}
 
 			// once stopped, the tip keeps the speed it would have had in flight
-			float headDistance = float.IsPositiveInfinity(hitDistance)
+			float headDistance = flying
 				? DistanceAlongShot(pos)
 				: bullet.MetersPerSecond * bullet.Shot.GetFlightTime();
 			UpdateLaserBody(headDistance);

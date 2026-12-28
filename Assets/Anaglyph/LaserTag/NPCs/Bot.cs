@@ -1364,10 +1364,10 @@ namespace Anaglyph.LaserTag.NPCs
 		private void BreakApartRpc(ProjectileHit hit, Vector3 velocity)
 		{
 			if (!PlayerHeadsetStatus.LocalViewAligned) return;
-			Vector3 impact = ShowHit(hit);
-			BulletPool.Instance.ShowDeath(impact, hit.damage.playerID);
+			hit.position = ShowHit(hit);
+			BulletPool.Instance.ShowDeath(hit);
 			BotDebris debris = Instantiate(debrisPrefab, stance.position, Quaternion.identity);
-			debris.Scatter(stance, helmet, impact, velocity, NetworkObjectId);
+			debris.Scatter(stance, helmet, hit.position, velocity, NetworkObjectId);
 		}
 	}
 }

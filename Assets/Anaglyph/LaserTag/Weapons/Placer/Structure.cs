@@ -119,7 +119,7 @@ namespace Anaglyph.LaserTag.Weapons.Placers
 		{
 			BulletPool.Instance.ShowHit(hit, useSurfaceImpact);
 			if (!broken) return;
-			if (!useSurfaceImpact) BulletPool.Instance.ShowDeath(hit.position, hit.damage.playerID);
+			if (!useSurfaceImpact) BulletPool.Instance.ShowDeath(hit);
 			onBroken.Invoke();
 		}
 	}

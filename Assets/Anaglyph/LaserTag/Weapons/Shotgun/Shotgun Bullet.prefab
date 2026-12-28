@@ -68,8 +68,8 @@ PrefabInstance:
       propertyPath: m_LocalScale.z
       value: 3
       objectReference: {fileID: 0}
-    - target: {fileID: 4859776823073073340, guid: 24fe9491462961f4091217e62ff6ff84, type: 3}
-      propertyPath: InitialModule.maxNumParticles
+    - target: {fileID: 7599501502531725509, guid: 24fe9491462961f4091217e62ff6ff84, type: 3}
+      propertyPath: impactSparkLimit
       value: 4
       objectReference: {fileID: 0}
     - target: {fileID: 6606369252371184621, guid: 24fe9491462961f4091217e62ff6ff84, type: 3}

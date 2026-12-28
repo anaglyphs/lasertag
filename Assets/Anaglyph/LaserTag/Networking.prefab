@@ -18,7 +18,6 @@ GameObject:
   - component: {fileID: 9205506002514383648}
   - component: {fileID: 7535290144271967310}
   - component: {fileID: 1694976743415710585}
-  - component: {fileID: 3187926234773291253}
   m_Layer: 0
   m_Name: Networking
   m_TagString: Untagged
@@ -238,17 +237,3 @@ MonoBehaviour:
     strokeWidth: 0.009
     hitSeconds: 0.1
     killSeconds: 0.17
---- !u!114 &3187926234773291253
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 2459965662535751644}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 5a660f3ad6794c32912f068194aabe5a, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Anaglyph.Lasertag::Anaglyph.LaserTag.Weapons.Bullets.BulletHitEffects
-  flashPrefab: {fileID: 7396397587889151669, guid: dde81242bfd1f44d4bcfae346f000abf, type: 3}
-  deathSparksPrefab: {fileID: 1675067101662172221, guid: 9e87cf8ba11f4dcb9850e2a44258c2ec, type: 3}

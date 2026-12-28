@@ -105,6 +105,13 @@ MonoBehaviour:
   pointLight: {fileID: 8642182098788216811}
   groupLightPrefab: {fileID: 7497801186657613231, guid: 2fe130d7afcdc4e03ad5d9ccb78340c6, type: 3}
   impactEffect: {fileID: 4859776823073073340}
+  surfaceSparks: {fileID: 11400000, guid: d54c08eb63fb488fba54234026371747, type: 2}
+  hitSparks: {fileID: 11400000, guid: 85da2ecb5b7a4e9fb64298e21be72f74, type: 2}
+  deathSparks: {fileID: 11400000, guid: 50b7c0d393794ee1a63b7b3d12fb440a, type: 2}
+  overlayMaterial: {fileID: 2100000, guid: 23c276fb35fc4ede99191d8bd1fd0d07, type: 2}
+  impactSparkLimit: 0
+  flashIntensity: 6
+  flashRange: 2.5
 --- !u!1 &2589594151031219113
 GameObject:
   m_ObjectHideFlags: 0

@@ -15,6 +15,7 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 	/// A local bullet from the <see cref="BulletPool"/>. Every headset flies its own copy along the shot's ray
 	/// and shows where it lands; only the shooter's copy deals damage.
 	/// </summary>
+	[RequireComponent(typeof(BulletVisuals))]
 	public class Bullet : MonoBehaviour
 	{
 		private const float MaxTravelDist = 100;
@@ -57,15 +58,15 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 		internal Quaternion FlightRotation { get; private set; }
 
 		private bool isAlive;
-		private bool hasCollided;
 		private bool firstCast;
 		private Transform firingBot;
 		private RaycastHit[] castHits = new RaycastHit[8];
 		private static int frameCollidersWereSynced = -1;
 
-		public event Action OnFire = delegate { };
-		public event Action<bool> OnCollide = delegate { };
-		public event Action OnReleased = delegate { };
+		private BulletVisuals visuals;
+		private float releaseAt;
+
+		private void Awake() => visuals = GetComponent<BulletVisuals>();
 
 		private bool IsShooters => OwnerClientId == SyncBus.LocalClientId;
 
@@ -76,21 +77,24 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 			ShotId = shotId;
 			Shot = shot;
 			isAlive = true;
-			hasCollided = false;
 			firstCast = true;
 
 			// start at the muzzle so the first Update casts the whole path flown before this headset heard of the shot
 			FlightRotation = Quaternion.LookRotation(shot.ray.direction);
 			transform.SetPositionAndRotation(shot.ray.origin, FlightRotation);
 			PlayerMasks.Recording?.Launch(this, collisionRadius);
-			OnFire.Invoke();
+			visuals.Fire(this);
 		}
 
 		private void Update()
 		{
 			if (AnaglyphDebugging.DebugMode) DrawDebug();
 
-			if (!isAlive) return;
+			if (!isAlive)
+			{
+				if (Time.time >= releaseAt) Release();
+				return;
+			}
 
 			Vector3 prevPos = transform.position;
 			float travelDist = metersPerSecond * Shot.GetFlightTime();
@@ -100,10 +104,11 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 			if (TryCastAlongFlight(prevPos, position, out RaycastHit physHit, out Component target))
 			{
 				IProjectileDamageReceiver receiver = target.GetComponentInParent<IProjectileDamageReceiver>();
-				bool surface = receiver == null || receiver.UseSurfaceImpact;
-				if (IsShooters && (receiver != null || target.GetComponentInParent<IDamageable>() != null))
-					ApplyHit(physHit, target);
+				bool damageable = receiver != null || target.GetComponentInParent<IDamageable>() != null;
+				bool surface = !damageable || (receiver != null && receiver.UseSurfaceImpact);
+				// Damage can synchronously confirm a kill and replace this burst with death sparks.
 				Collide(physHit.point, physHit.normal, surface);
+				if (IsShooters && damageable) ApplyHit(physHit, target);
 				return;
 			}
 
@@ -239,7 +244,7 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 
 		internal void StopAtHit(Vector3 point, bool surface)
 		{
-			if (!hasCollided) Collide(point, -Shot.ray.direction, surface);
+			if (isAlive) Collide(point, -Shot.ray.direction, surface);
 		}
 
 		private void DrawDebug()
@@ -253,27 +258,27 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 		private void Collide(Vector3 pos, Vector3 norm, bool surface)
 		{
 			PlayerMasks.Recording?.EndShot(this, pos, true);
-			hasCollided = true;
 			isAlive = false;
 			transform.position = pos;
 			transform.up = norm;
 
-			OnCollide.Invoke(surface);
+			float lifetime = visuals.Impact(surface, IsShooters && !Shot.fromBot);
+			releaseAt = Time.time + Mathf.Max(secondsShownAfterImpact, lifetime);
 			AudioPool.Play(collideSFX, transform.position, 1, collideSFXFullVolumeDistance);
-			ReleaseAfterImpact().RunUntilCancelled();
 		}
 
-		private async Awaitable ReleaseAfterImpact()
+		internal void ShowDeath(Vector3 point, bool killer)
 		{
-			await Awaitable.WaitForSecondsAsync(secondsShownAfterImpact, destroyCancellationToken);
-			Release();
+			StopAtHit(point, false);
+			float lifetime = visuals.ShowDeath(point, killer);
+			releaseAt = Time.time + Mathf.Max(secondsShownAfterImpact, lifetime);
 		}
 
 		private void Release()
 		{
-			if (!hasCollided) PlayerMasks.Recording?.EndShot(this, transform.position, false);
+			if (isAlive) PlayerMasks.Recording?.EndShot(this, transform.position, false);
 			isAlive = false;
-			OnReleased.Invoke();
+			visuals.ResetVisuals();
 			BulletPool.Instance.Release(this);
 		}
 	}
