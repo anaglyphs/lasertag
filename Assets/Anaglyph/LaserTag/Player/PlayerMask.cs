@@ -21,7 +21,9 @@ namespace Anaglyph.LaserTag.Player
 		private long lastJump;
 		public long LastExposure { get; private set; }
 		public long LastOrder { get; private set; }
-		private enum HitMode { Collider, Mask, Suspended }
+		internal enum HitMode : byte { Collider, Mask, Suspended }
+		internal HitMode Mode => hitMode;
+		internal long MaskTime => crop.time;
 		private HitMode hitMode;
 
 		public struct PlaneCrop

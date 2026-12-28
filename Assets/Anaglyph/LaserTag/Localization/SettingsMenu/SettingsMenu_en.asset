@@ -62,6 +62,26 @@ MonoBehaviour:
     m_Localized: Console
     m_Metadata:
       m_Items: []
+  - m_Id: 29191608170700808
+    m_Localized: Player mask recording
+    m_Metadata:
+      m_Items: []
+  - m_Id: 29191608170700809
+    m_Localized: Saves camera crops, masks and shots on this headset without audio. Allow about 140 MB per minute per player. Taking off the headset stops recording.
+    m_Metadata:
+      m_Items: []
+  - m_Id: 29191608170700810
+    m_Localized: Get permission from everyone in view before recording.
+    m_Metadata:
+      m_Items: []
+  - m_Id: 29191608170700811
+    m_Localized: Start recording
+    m_Metadata:
+      m_Items: []
+  - m_Id: 29191608170700812
+    m_Localized: Stop and save
+    m_Metadata:
+      m_Items: []
   - m_Id: 217047050
     m_Localized: Debug mode
     m_Metadata:

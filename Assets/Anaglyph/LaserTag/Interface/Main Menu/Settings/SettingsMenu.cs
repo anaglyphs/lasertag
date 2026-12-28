@@ -1,6 +1,7 @@
 using System;
 using Anaglyph.Debugging;
 using Anaglyph.InGameConsole;
+using Anaglyph.LaserTag.Player;
 using Anaglyph.Menu;
 using Anaglyph.Netcode;
 using Anaglyph.VariableObjects;
@@ -28,6 +29,9 @@ namespace Anaglyph.LaserTag.Interface
 		private InGameConsoleView consoleView;
 		private Toggle debugModeToggle;
 		private Toggle showDebugMeshToggle;
+		private PlayerMasks recordingSource;
+		private Button startRecording, stopRecording;
+		private Label recordingStatus;
 		private DemoControlsBinder demoControls;
 		private Slider debugMeshOpacitySlider;
 		private RadioButtonGroup sightingModeRadio;
@@ -119,6 +123,20 @@ namespace Anaglyph.LaserTag.Interface
 			bindings.Value(forceCamera2Toggle, change => PassthroughFrames.ForceCamera2 = change.newValue);
 			forceCamera2Toggle.SetValueWithoutNotify(PassthroughFrames.ForceCamera2);
 
+			bool canRecord = PlayerMasks.RecordingSupported;
+			Require<Button>(root, "mask-recording-button").style.display = canRecord ? DisplayStyle.Flex : DisplayStyle.None;
+			if (canRecord)
+			{
+				NavPage page = navView.GetPage("mask-recording-page");
+				startRecording = Require<Button>(page, "start-mask-recording");
+				stopRecording = Require<Button>(page, "stop-mask-recording");
+				recordingStatus = Require<Label>(page, "mask-recording-status");
+				bindings.Click(startRecording, ToggleRecording);
+				bindings.Click(stopRecording, ToggleRecording);
+				bindings.Navigation(navView, HandleRecordingPage);
+				HandleRecordingPage(navView.CurrentPage);
+			}
+
 			if (Debug.isDebugBuild)
 				demoControls = new DemoControlsBinder(navView.GetPage("demo-page"));
 			else
@@ -209,6 +227,7 @@ namespace Anaglyph.LaserTag.Interface
 
 		private void OnDisable()
 		{
+			HandleRecordingPage(null);
 			bindings.Dispose();
 			MenuCopy.Changed -= RefreshHeadsetConfiguration;
 			MenuCopy.Changed -= OnDominanceChanged;
@@ -228,6 +247,31 @@ namespace Anaglyph.LaserTag.Interface
 			demoControls?.Dispose();
 			demoControls = null;
 			consolePage = null;
+		}
+
+		private void HandleRecordingPage(NavPage page)
+		{
+			if (recordingSource) recordingSource.RecordingChanged -= RefreshRecording;
+			recordingSource = null;
+			if (page?.name != "mask-recording-page") return;
+			recordingSource = PlayerMasks.Instance;
+			if (recordingSource) recordingSource.RecordingChanged += RefreshRecording;
+			RefreshRecording();
+		}
+
+		private void ToggleRecording()
+		{
+			if (recordingSource) recordingSource.ToggleRecording();
+		}
+
+		private void RefreshRecording()
+		{
+			bool recording = PlayerMasks.Recording != null;
+			bool available = recordingSource && recordingSource.isActiveAndEnabled;
+			startRecording.SetEnabled(available);
+			startRecording.style.display = recording ? DisplayStyle.None : DisplayStyle.Flex;
+			stopRecording.style.display = recording ? DisplayStyle.Flex : DisplayStyle.None;
+			recordingStatus.text = available ? recordingSource.RecordingStatus ?? "" : "Player masks unavailable";
 		}
 
 		private void OnSessionVisibilityChanged(bool visible)

@@ -55,6 +55,26 @@ MonoBehaviour:
     m_Key: SettingsDebuggingPage.console-button.text
     m_Metadata:
       m_Items: []
+  - m_Id: 29191608170700808
+    m_Key: recording.title
+    m_Metadata:
+      m_Items: []
+  - m_Id: 29191608170700809
+    m_Key: recording.description
+    m_Metadata:
+      m_Items: []
+  - m_Id: 29191608170700810
+    m_Key: recording.permission
+    m_Metadata:
+      m_Items: []
+  - m_Id: 29191608170700811
+    m_Key: recording.start
+    m_Metadata:
+      m_Items: []
+  - m_Id: 29191608170700812
+    m_Key: recording.stop
+    m_Metadata:
+      m_Items: []
   - m_Id: 217047050
     m_Key: SettingsDebuggingPage.debug-mode-toggle.text
     m_Metadata:

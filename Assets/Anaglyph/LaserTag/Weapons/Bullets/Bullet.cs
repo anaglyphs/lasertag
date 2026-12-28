@@ -82,6 +82,7 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 			// start at the muzzle so the first Update casts the whole path flown before this headset heard of the shot
 			FlightRotation = Quaternion.LookRotation(shot.ray.direction);
 			transform.SetPositionAndRotation(shot.ray.origin, FlightRotation);
+			PlayerMasks.Recording?.Launch(this, collisionRadius);
 			OnFire.Invoke();
 		}
 
@@ -200,10 +201,10 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 				target = collider;
 				found = true;
 			}
+			float limit = found ? nearestHit.distance : distance;
 			if (masks)
 			{
-				PlayerAvatar player = masks.Cast(ray, found ? nearestHit.distance : distance,
-					collisionRadius, out RaycastHit maskHit);
+				PlayerAvatar player = masks.Cast(ray, limit, collisionRadius, out RaycastHit maskHit);
 				if (player && (!found || maskHit.distance < nearestHit.distance))
 				{
 					target = player;
@@ -212,6 +213,7 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 				}
 				if (compare) masks.CompareRay(ordinary, target);
 			}
+			if (!compare) PlayerMasks.Recording?.Segment(this, ray, distance, limit, masks != null, target, nearestHit);
 			return found;
 		}
 
@@ -250,6 +252,7 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 
 		private void Collide(Vector3 pos, Vector3 norm, bool surface)
 		{
+			PlayerMasks.Recording?.EndShot(this, pos, true);
 			hasCollided = true;
 			isAlive = false;
 			transform.position = pos;
@@ -268,6 +271,7 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 
 		private void Release()
 		{
+			if (!hasCollided) PlayerMasks.Recording?.EndShot(this, transform.position, false);
 			isAlive = false;
 			OnReleased.Invoke();
 			BulletPool.Instance.Release(this);

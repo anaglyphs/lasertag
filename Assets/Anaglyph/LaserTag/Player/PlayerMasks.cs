@@ -9,6 +9,8 @@ using Anaglyph.XR.VisualLocalization;
 using UnityEngine;
 using UnityEngine.XR.ARFoundation;
 using UnityEngine.XR.ARSubsystems;
+using Publication = Anaglyph.LaserTag.Player.PlayerMaskRecording.Publication;
+using RecordingState = Anaglyph.LaserTag.Player.PlayerMaskRecording.State;
 
 namespace Anaglyph.LaserTag.Player
 {
@@ -17,12 +19,18 @@ namespace Anaglyph.LaserTag.Player
 	public sealed class PlayerMasks : MonoBehaviour
 	{
 		public static PlayerMasks Instance { get; private set; }
+		private const string ModelName = "custom64";
+		internal static PlayerMaskRecording Recording { get; private set; }
+		internal static bool RecordingSupported => Application.platform == RuntimePlatform.Android &&
+			(Debug.isDebugBuild || Application.identifier == "com.trev3d.lasertag.renderdoc");
+		internal string RecordingStatus { get; private set; }
+		internal event System.Action RecordingChanged = delegate { };
 
 		private struct Request
 		{
 			public PlayerMask player;
 			public PlayerMask.PlaneCrop crop;
-			public int device;
+			public int device, sample;
 		}
 
 		[System.Serializable]
@@ -48,6 +56,8 @@ namespace Anaglyph.LaserTag.Player
 		private Shader shader;
 		private PersonSegmenter model;
 		private int pendingCount;
+		private bool stopAfterBatch;
+		private string stopReason;
 		private int hitFrame = -1;
 		private long lastExposure, order;
 		private LensPosition? lens;
@@ -56,7 +66,11 @@ namespace Anaglyph.LaserTag.Player
 		private Vector2Int imageSize;
 
 		[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-		private static void ResetStatics() => Instance = null;
+		private static void ResetStatics()
+		{
+			Instance = null;
+			Recording = null;
+		}
 
 		private void Awake() => Instance = this;
 
@@ -81,7 +95,7 @@ namespace Anaglyph.LaserTag.Player
 			AnaglyphDebugging.DebugModeChanged += HandleDebugMode;
 			try
 			{
-				model = new PersonSegmenter("custom64");
+				model = new PersonSegmenter(ModelName);
 			}
 			catch
 			{
@@ -95,7 +109,7 @@ namespace Anaglyph.LaserTag.Player
 			MainXRRig.Recentered -= Clear;
 			NetcodeManagement.StateChanged -= HandleNetworkState;
 			AnaglyphDebugging.DebugModeChanged -= HandleDebugMode;
-			Clear();
+			StopAndClear();
 			model?.Dispose();
 			model = null;
 		}
@@ -107,22 +121,98 @@ namespace Anaglyph.LaserTag.Player
 
 		private void HandleNetworkState(NetcodeState state)
 		{
-			if (state == NetcodeState.Disconnected) Clear();
+			if (state == NetcodeState.Disconnected) StopAndClear();
 		}
 
 		private void OnApplicationPause(bool paused)
 		{
-			if (paused) Clear();
+			if (paused) StopAndClear();
 		}
 
 		private void OnApplicationFocus(bool focused)
 		{
-			if (AppFocus.IsLoss(focused)) Clear();
+			if (AppFocus.IsLoss(focused)) StopAndClear();
+		}
+
+		private void OnApplicationQuit() => StopAndClear();
+
+		internal void ToggleRecording()
+		{
+			if (Recording != null)
+			{
+				StopRecording();
+				return;
+			}
+			if (!RecordingSupported || !isActiveAndEnabled || !AppFocus.IsFocused) return;
+			if (PassthroughFrames.UsesCamera2(cameraManager))
+			{
+				SetRecordingStatus("Turn off Camera2 to record player masks");
+				return;
+			}
+			try
+			{
+				string folder = Path.Combine(Application.persistentDataPath, "PlayerMaskRecordings");
+				Recording = new PlayerMaskRecording(folder, ModelName, players, targets);
+				SetRecordingStatus("Recording");
+			}
+			catch (System.Exception e) when (e is IOException or System.UnauthorizedAccessException or AndroidJavaException)
+			{
+				SetRecordingStatus($"Could not start recording. {e.Message}");
+			}
+		}
+
+		private void SetRecordingStatus(string status)
+		{
+			RecordingStatus = status;
+			RecordingChanged.Invoke();
+		}
+
+		private void RefreshRecording()
+		{
+			try
+			{
+				if (Recording.Refresh(HeadPoseHistory.MonotonicNs(), out string status)) SetRecordingStatus(status);
+			}
+			catch (System.Exception e) when (e is IOException or AndroidJavaException)
+			{
+				StopRecording(e.Message);
+			}
+		}
+
+		private void StopRecording(string reason = null)
+		{
+			PlayerMaskRecording session = Recording;
+			if (session == null) return;
+			// Leave the last batch on the normal publication tick so stopping cannot change a shot.
+			if (pendingCount > 0)
+			{
+				stopAfterBatch = true;
+				stopReason = reason;
+				return;
+			}
+			Recording = null;
+			stopAfterBatch = false;
+			reason ??= stopReason;
+			stopReason = null;
+			session.Dispose();
+			string saved = session.Failure == null ? $"Saved {session.Name}" : $"Incomplete recording. {session.Failure}";
+			SetRecordingStatus((reason == null || reason == session.Failure ? "" : reason + "\n") + saved + "\n" + session.Counts);
+		}
+
+		private void StopAndClear()
+		{
+			Clear();
+			StopRecording();
 		}
 
 		private void Clear()
 		{
 			using AndroidTrace trace = new("PlayerMasks.Clear");
+			if (Recording != null)
+			{
+				if (pendingCount > 0) CompletePredictions(true);
+				Recording.SetState(RecordingState.Reset);
+			}
 			SaveTrial();
 			DepthKitEnvironmentOcclusionFeature.ClearPlanes(view);
 			planes.Clear();
@@ -144,6 +234,7 @@ namespace Anaglyph.LaserTag.Player
 			using AndroidTrace update = new("PlayerMasks.Update");
 			targets.Clear();
 			hitFrame = -1;
+			if (Recording != null) RefreshRecording();
 			bool focused = AppFocus.IsFocused;
 			bool aligned = focused && PlayerHeadsetStatus.LocalViewAligned;
 			if (!aligned || PassthroughFrames.UsesCamera2(cameraManager))
@@ -151,7 +242,12 @@ namespace Anaglyph.LaserTag.Player
 				using AndroidTrace paused = new(!focused ? "PlayerMasks.Unfocused" :
 					!aligned ? "PlayerMasks.Unaligned" : "PlayerMasks.Camera2");
 				update.Counter("PlayerMasks.Eligible", 0);
-				if (players.Count != 0) Clear();
+				if (players.Count != 0 || pendingCount != 0) Clear();
+				if (Recording != null)
+				{
+					if (stopAfterBatch || !focused || PassthroughFrames.UsesCamera2(cameraManager)) StopRecording();
+					else Recording.SetState(RecordingState.Unaligned);
+				}
 				return;
 			}
 
@@ -161,7 +257,7 @@ namespace Anaglyph.LaserTag.Player
 				PlayerMask player = players[i];
 				if (player.avatar && player.avatar.CanInteract && PlayerAvatar.OtherPlayers.Contains(player.avatar)) continue;
 				for (int slot = 0; slot < pendingCount; slot++)
-					if (pending[slot].player == player) pending[slot] = default;
+					if (pending[slot].player == player) pending[slot].player = null;
 				player.Dispose();
 				players.RemoveAt(i);
 			}
@@ -178,27 +274,40 @@ namespace Anaglyph.LaserTag.Player
 			}
 
 			update.Counter("PlayerMasks.Eligible", players.Count);
-			if (model.Ready)
+			if (model.Ready) CompletePredictions(false);
+			if (stopAfterBatch && pendingCount == 0) StopRecording();
+			if (players.Count == 0 || model.Busy)
 			{
-				using AndroidTrace trace = new("PlayerMasks.Publish");
-				model.Complete();
-				long completed = HeadPoseHistory.MonotonicNs();
-				for (int slot = 0; slot < pendingCount; slot++)
-				{
-					Request request = pending[slot];
-					pending[slot] = default;
-					if (request.player == null) continue;
-					long age = completed - request.crop.time;
-					bool expired = age < 0 || age > PlayerMask.LifetimeNs;
-					PersonSegmenter.Observation result = expired ? PersonSegmenter.Observation.Rejected
-						: request.player.Publish(model, slot, request.crop);
-					trace.Counter("PlayerMasks.ResultAgeUs", age / 1000);
-					trace.Counter("PlayerMasks.Observation", expired ? -1 : (int)result);
-					if (AnaglyphDebugging.DebugMode) CountCrop(result, age, expired);
-				}
-				pendingCount = 0;
+				Recording?.SetState(players.Count == 0 ? RecordingState.NoPlayers : RecordingState.Busy);
+				return;
 			}
-			if (players.Count != 0 && !model.Busy) Capture(now);
+			Capture(now);
+		}
+
+		private void CompletePredictions(bool discard)
+		{
+			using AndroidTrace trace = new("PlayerMasks.Publish");
+			model.Complete();
+			long completed = HeadPoseHistory.MonotonicNs();
+			for (int slot = 0; slot < pendingCount; slot++)
+			{
+				Request request = pending[slot];
+				pending[slot] = default;
+				if (discard || request.player == null)
+				{
+					Recording?.Prediction(model, slot, request.sample, completed, Publication.Cancelled);
+					continue;
+				}
+				long age = completed - request.crop.time;
+				bool expired = age < 0 || age > PlayerMask.LifetimeNs;
+				PersonSegmenter.Observation result = expired ? PersonSegmenter.Observation.Rejected
+					: request.player.Publish(model, slot, request.crop);
+				trace.Counter("PlayerMasks.ResultAgeUs", age / 1000);
+				trace.Counter("PlayerMasks.Observation", expired ? -1 : (int)result);
+				if (AnaglyphDebugging.DebugMode) CountCrop(result, age, expired);
+				Recording?.Prediction(model, slot, request.sample, completed, expired ? Publication.Expired : (Publication)result);
+			}
+			pendingCount = 0;
 		}
 
 		private PlayerMask Find(PlayerAvatar avatar)
@@ -215,7 +324,10 @@ namespace Anaglyph.LaserTag.Player
 			long now = HeadPoseHistory.MonotonicNs();
 			foreach (PlayerMask player in players)
 			{
-				if (!player.avatar || !player.avatar.CanInteract || !player.Usable(now, view.transform.position, false)) continue;
+				if (!player.avatar || !player.avatar.CanInteract) continue;
+				bool shown = player.Usable(now, view.transform.position, false);
+				Recording?.View(now, player, shown);
+				if (!shown) continue;
 				player.Draw(AnaglyphDebugging.DebugMode, view);
 				planes.Add(player.material);
 			}
@@ -229,7 +341,11 @@ namespace Anaglyph.LaserTag.Player
 			PassthroughFrame frame;
 			using (new AndroidTrace("PlayerMasks.Acquire"))
 			{
-				if (!PassthroughFrames.TryAcquire(cameraManager, out frame)) return;
+				if (!PassthroughFrames.TryAcquire(cameraManager, out frame))
+				{
+					Recording?.SetState(RecordingState.NoImage);
+					return;
+				}
 			}
 			using XRCpuImage image = frame.image;
 			long time = frame.timestampNs;
@@ -240,15 +356,26 @@ namespace Anaglyph.LaserTag.Player
 				Clear();
 				return;
 			}
-			if (time == lastExposure && candidates.Count == 0) return;
+			if (time == lastExposure && candidates.Count == 0)
+			{
+				Recording?.SetState(RecordingState.Duplicate);
+				return;
+			}
 			if (time <= 0 || time > now || now - time > PlayerMask.LifetimeNs ||
 			    image.format != XRCpuImage.Format.AndroidYuv420_888 || image.planeCount < 3 ||
-			    !poses.TryGetWorldPose(time, out Pose head)) return;
+			    !poses.TryGetWorldPose(time, out Pose head))
+			{
+				Recording?.SetState(RecordingState.InvalidFrame);
+				return;
+			}
 			if (frame.lensInHead.HasValue)
 				lensInHead = frame.lensInHead.Value;
 			else if (!lens.HasValue && !AndroidCamExtrinsicsHelper.TryFindCameraExtrinsics(
 				         cameraManager.currentFacingDirection, image.dimensions, frame.lensPosition, out lensInHead, out _))
+			{
+				Recording?.SetState(RecordingState.InvalidFrame);
 				return;
+			}
 
 			lens = frame.lensPosition;
 			imageSize = image.dimensions;
@@ -256,7 +383,11 @@ namespace Anaglyph.LaserTag.Player
 			Pose camera = lensInHead.GetTransformedBy(head);
 			XRCameraIntrinsics k = frame.intrinsics;
 			if (k.focalLength.x <= 0 || k.focalLength.y <= 0 ||
-			    !float.IsFinite(k.focalLength.sqrMagnitude + k.principalPoint.sqrMagnitude)) return;
+			    !float.IsFinite(k.focalLength.sqrMagnitude + k.principalPoint.sqrMagnitude))
+			{
+				Recording?.SetState(RecordingState.InvalidFrame);
+				return;
+			}
 			float sx = k.resolution.x > 0 ? (float)image.width / k.resolution.x : 1;
 			float sy = k.resolution.y > 0 ? (float)image.height / k.resolution.y : 1;
 			PinholeCamera intrinsics = new(k.focalLength.x * sx, k.focalLength.y * sy,
@@ -274,6 +405,11 @@ namespace Anaglyph.LaserTag.Player
 			// One render tick can see the same exposure as the last. Only unserved players remain eligible.
 			int count = Mathf.Min(PersonSegmenter.MaxBatch, candidates.Count);
 			trace.Counter("PlayerMasks.Candidates", candidates.Count);
+			if (Recording != null)
+			{
+				Recording.SetState(count == 0 ? RecordingState.NoCandidate : RecordingState.Sampling);
+				Recording.Projection(time, camera, intrinsics, imageSize, (int)frame.lensPosition, devices, candidates.Count);
+			}
 			if (count == 0) return;
 			int priority = time > lastExposure ? NearestAim() : -1;
 			for (int slot = 0; slot < count; slot++)
@@ -288,7 +424,15 @@ namespace Anaglyph.LaserTag.Player
 			}
 			pendingCount = count;
 			lastExposure = time;
-			model.Schedule(image, count);
+			long submitted = Recording != null ? HeadPoseHistory.MonotonicNs() : 0;
+			PersonSegmenter.CameraPixels pixels = new(image);
+			model.Schedule(pixels, count);
+			if (Recording == null) return;
+			for (int slot = 0; slot < count; slot++)
+			{
+				ref Request request = ref pending[slot];
+				request.sample = Recording.Capture(model, pixels, slot, request.player, request.crop, submitted);
+			}
 		}
 
 		private int Oldest()

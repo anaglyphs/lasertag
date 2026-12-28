@@ -17,7 +17,7 @@ namespace Anaglyph.XR.VisualLocalization
 	{
 		public const int MaxBatch = 4;
 		public const int Size = 128;
-		private const int InputSize = 64;
+		public const int InputSize = 64;
 		private const int InputPixels = InputSize * InputSize;
 		private const int MaskPixels = Size * Size;
 		private const int MapSize = 16;
@@ -162,16 +162,13 @@ namespace Anaglyph.XR.VisualLocalization
 			while (used < end) guides[used++] = default;
 		}
 
-		public void Schedule(XRCpuImage image, int batch)
+		public void Schedule(in CameraPixels image, int batch)
 		{
 			if (Busy || batch < 1 || batch > MaxBatch) throw new InvalidOperationException();
 			using AndroidTrace trace = new("PersonSegmenter.Schedule");
 			trace.Counter("PersonSegmenter.BatchSize", batch);
 			using ProfilerMarker.AutoScope marker = ScheduleMarker.Auto();
-			XRCpuImage.Plane y = image.GetPlane(0);
-			XRCpuImage.Plane u = image.GetPlane(1);
-			XRCpuImage.Plane v = image.GetPlane(2);
-			lastPixel = new int2(image.width - 1, image.height - 1);
+			lastPixel = image.lastPixel;
 			count = batch;
 
 			// Finish all reads from borrowed camera memory before returning it to the provider.
@@ -179,10 +176,7 @@ namespace Anaglyph.XR.VisualLocalization
 			{
 				new CropJob
 				{
-					luma = y.data, blue = u.data, red = v.data,
-					row = new int3(y.rowStride, u.rowStride, v.rowStride),
-					step = new int3(y.pixelStride, u.pixelStride, v.pixelStride),
-					lastPixel = lastPixel, windows = windows, guides = guides, rgb = rgb, maps = maps
+					camera = image, windows = windows, guides = guides, rgb = rgb, maps = maps
 				}.Schedule(batch, 1).Complete();
 			}
 
@@ -234,16 +228,96 @@ namespace Anaglyph.XR.VisualLocalization
 			return result.observation;
 		}
 
-		/// <summary>Each lane owns one contiguous RGB crop and its eight spatial channels.</summary>
+		public ReadOnlySpan<float> DeviceMaps(int slot) =>
+			maps.AsReadOnlySpan().Slice(slot * Channels * MapPixels, Channels * MapPixels);
+
+		public void CopyRgb(int slot, NativeArray<byte> destination)
+		{
+			new RgbJob { input = rgb, slot = slot, output = destination }.Run();
+		}
+
+		public void CopyContext(in CameraPixels image, int slot, int side, float scale, NativeArray<byte> destination)
+		{
+			new ContextJob
+			{
+				camera = image, window = windows[slot], side = side, scale = scale, output = destination
+			}.Run();
+		}
+
+		// The worker owns the completed outputs until the next schedule. Rejections may have no binary pixels.
+		public Observation CopyPrediction(int slot, NativeArray<half> scores, NativeArray<byte> mask,
+			out float presence, out float quality)
+		{
+			ReadOnlySpan<float> values = ((Tensor<float>)worker.PeekOutput("checks")).AsReadOnlySpan();
+			presence = values[slot * 2];
+			quality = values[slot * 2 + 1];
+			Observation observation = results[slot].observation;
+			new PredictionJob
+			{
+				input = ((Tensor<float>)worker.PeekOutput("logit")).AsReadOnlyNativeArray(),
+				slot = slot, binary = binary, accepted = observation == Observation.Accepted, scores = scores, mask = mask
+			}.Run();
+			return observation;
+		}
+
 		[BurstCompile]
-		private struct CropJob : IJobParallelFor
+		private struct RgbJob : IJob
+		{
+			[ReadOnly] public NativeArray<float> input;
+			[WriteOnly] public NativeArray<byte> output;
+			public int slot;
+
+			public void Execute()
+			{
+				for (int i = 0; i < InputPixels; i++)
+				for (int channel = 0; channel < 3; channel++)
+					output[3 * i + channel] = (byte)math.round((input[(slot * 3 + channel) * InputPixels + i] + 1) * 127.5f);
+			}
+		}
+
+		[BurstCompile]
+		private struct PredictionJob : IJob
+		{
+			[ReadOnly] public NativeArray<float>.ReadOnly input;
+			[ReadOnly] public NativeArray<byte> binary;
+			[WriteOnly] public NativeArray<half> scores;
+			[WriteOnly] public NativeArray<byte> mask;
+			public int slot;
+			public bool accepted;
+
+			public void Execute()
+			{
+				for (int i = 0; i < InputPixels; i++) scores[i] = (half)input[slot * InputPixels + i];
+				if (!accepted) return;
+				for (int i = 0; i < MaskPixels; i += 8)
+				{
+					int bits = 0;
+					for (int bit = 0; bit < 8; bit++)
+						if (binary[slot * MaskPixels + i + bit] != 0) bits |= 1 << bit;
+					mask[i / 8] = (byte)bits;
+				}
+			}
+		}
+
+		/// <summary>Borrowed Android YUV420 planes shared by model input and wider reference crops.</summary>
+		public struct CameraPixels
 		{
 			[ReadOnly] public NativeArray<byte> luma, blue, red;
-			[ReadOnly] public NativeArray<Window> windows;
-			[ReadOnly] public NativeArray<Guide> guides;
-			[WriteOnly, NativeDisableParallelForRestriction] public NativeArray<float> rgb, maps;
 			public int3 row, step;
 			public int2 lastPixel;
+
+			public CameraPixels(XRCpuImage image)
+			{
+				XRCpuImage.Plane y = image.GetPlane(0);
+				XRCpuImage.Plane u = image.GetPlane(1);
+				XRCpuImage.Plane v = image.GetPlane(2);
+				luma = y.data;
+				blue = u.data;
+				red = v.data;
+				row = new int3(y.rowStride, u.rowStride, v.rowStride);
+				step = new int3(y.pixelStride, u.pixelStride, v.pixelStride);
+				lastPixel = new int2(image.width - 1, image.height - 1);
+			}
 
 			private float3 Color(int x, int y)
 			{
@@ -254,6 +328,49 @@ namespace Anaglyph.XR.VisualLocalization
 				float v = red[i.z] - 128;
 				return math.clamp(brightness + new float3(1.596f * v, -0.392f * u - 0.813f * v, 2.017f * u), 0, 255);
 			}
+
+			internal float3 Sample(float2 p)
+			{
+				int2 a = (int2)math.floor(p);
+				float2 t = p - a;
+				float3 top = math.lerp(Color(a.x, a.y), Color(a.x + 1, a.y), t.x);
+				float3 bottom = math.lerp(Color(a.x, a.y + 1), Color(a.x + 1, a.y + 1), t.x);
+				return math.lerp(top, bottom, t.y);
+			}
+		}
+
+		[BurstCompile]
+		private struct ContextJob : IJob
+		{
+			public CameraPixels camera;
+			public Window window;
+			public int side;
+			public float scale;
+			[WriteOnly] public NativeArray<byte> output;
+
+			public void Execute()
+			{
+				for (int y = 0; y < side; y++)
+				for (int x = 0; x < side; x++)
+				{
+					float2 uv = ((new float2(x, y) + 0.5f) / side - 0.5f) * scale;
+					float3 c = math.round(camera.Sample(window.center + uv.x * window.right + uv.y * window.down));
+					int i = (y * side + x) * 3;
+					output[i] = (byte)c.x;
+					output[i + 1] = (byte)c.y;
+					output[i + 2] = (byte)c.z;
+				}
+			}
+		}
+
+		/// <summary>Each lane owns one contiguous RGB crop and its eight spatial channels.</summary>
+		[BurstCompile]
+		private struct CropJob : IJobParallelFor
+		{
+			public CameraPixels camera;
+			[ReadOnly] public NativeArray<Window> windows;
+			[ReadOnly] public NativeArray<Guide> guides;
+			[WriteOnly, NativeDisableParallelForRestriction] public NativeArray<float> rgb, maps;
 
 			public void Execute(int slot)
 			{
@@ -267,11 +384,7 @@ namespace Anaglyph.XR.VisualLocalization
 				{
 					float2 uv = (new float2(x, y) + 0.5f) / InputSize - 0.5f;
 					float2 p = window.center + uv.x * window.right + uv.y * window.down;
-					int2 a = (int2)math.floor(p);
-					float2 t = p - a;
-					float3 top = math.lerp(Color(a.x, a.y), Color(a.x + 1, a.y), t.x);
-					float3 bottom = math.lerp(Color(a.x, a.y + 1), Color(a.x + 1, a.y + 1), t.x);
-					float3 c = math.lerp(top, bottom, t.y) / 127.5f - 1;
+					float3 c = camera.Sample(p) / 127.5f - 1;
 					int i = slot * 3 * InputPixels + y * InputSize + x;
 					rgb[i] = c.x;
 					rgb[i + InputPixels] = c.y;
