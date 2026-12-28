@@ -22,10 +22,9 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 	/// On a phone the hand is the screen, aimed by its dot, and a finger is the trigger: a sideways
 	/// swipe turns what is carried or about to be placed, and placing waits for a tap to lift.
 	///
-	/// Walls are drawn node by node with the trigger alone. On the ground it places a node, walled
-	/// to the previous one while a wall is being drawn; on a node it starts drawing from it, or
-	/// walls to it and stops; on the node just placed it stops. A wall node is moved and deleted
-	/// like an object, and a wall is deleted like one.
+	/// Walls are drawn one at a time with the trigger alone: one press picks where the wall starts and
+	/// the next where it ends, each on a node or on ground that gets a new one. Pressing the start
+	/// again cancels. A wall node is moved and deleted like an object, and a wall is deleted like one.
 	/// </summary>
 	public class MapEditorTool : MonoBehaviour
 	{
@@ -43,6 +42,8 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 
 		public static Mode CurrentMode { get; private set; }
 		public static MapObject SelectedObject { get; private set; }
+		/// <summary>How tall <see cref="Mode.Wall"/> draws walls.</summary>
+		public static float WallHeight { get; private set; } = MapWalls.DefaultHeight;
 		public static event Action<Mode> ModeChanged = delegate { };
 
 		private static readonly List<MapEditorTool> tools = new();
@@ -65,19 +66,21 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 		{
 			CurrentMode = Mode.Move;
 			SelectedObject = null;
+			WallHeight = MapWalls.DefaultHeight;
 			ModeChanged = delegate { };
 			tools.Clear();
 		}
 
 		/// <summary>
 		/// Switches both hands to a mode. <paramref name="spawnObject"/> is what
-		/// <see cref="Mode.Place"/> places, and is ignored by every other mode — so a mode and the
-		/// thing it acts on can never disagree.
+		/// <see cref="Mode.Place"/> places and <paramref name="wallHeight"/> how tall <see cref="Mode.Wall"/>
+		/// draws; each is ignored by every other mode — so a mode and the thing it acts on can never disagree.
 		/// </summary>
-		public static void SetMode(Mode mode, MapObject spawnObject = null)
+		public static void SetMode(Mode mode, MapObject spawnObject = null, float wallHeight = MapWalls.DefaultHeight)
 		{
 			CurrentMode = mode;
 			SelectedObject = mode == Mode.Place ? spawnObject : null;
+			WallHeight = mode == Mode.Wall ? wallHeight : MapWalls.DefaultHeight;
 
 			MapEditorTool[] tools = FindObjectsByType<MapEditorTool>(
 				FindObjectsInactive.Include, FindObjectsSortMode.None);
@@ -132,7 +135,7 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 		private const float MinGroundUpness = .7f;
 		// a client's new node is missing from its map until the host's copy replaces it once more
 		private const float WallTipGraceSeconds = 2f;
-		// the node the next one is walled to; 0 while no wall is being drawn
+		// the node the wall being drawn starts from; 0 while none is
 		private int wallTip;
 		private float wallTipMissingSince = -1;
 		private int grabbedWallNode;
@@ -391,15 +394,14 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 
 			if (node != 0)
 			{
-				if (Walls.RequestJoin(wallTip, node)) PlaySound(placeSound, position);
-				StopWall();
-				return;
+				if (Walls.RequestJoin(wallTip, node, WallHeight)) PlaySound(placeSound, position);
 			}
-
-			int next = MapWalls.NewNodeId();
-			if (!Walls.RequestPlaceNode(next, position, wallTip)) return;
-			wallTip = next;
-			PlaySound(placeSound, position);
+			else
+			{
+				if (!Walls.RequestPlaceNode(MapWalls.NewNodeId(), position, wallTip, WallHeight)) return;
+				PlaySound(placeSound, position);
+			}
+			StopWall();
 		}
 
 		// a wall that never got past its first node leaves nothing behind
@@ -487,9 +489,9 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 
 			switch (aim)
 			{
-				case WallAim.Ground: view.ShowPreview(from, at, MapWalls.DefaultHeight); break;
-				case WallAim.Node: view.ShowJoinPreview(from, at, MapWalls.DefaultHeight); break;
-				case WallAim.Unplaceable: view.ShowInvalidPreview(at, MapWalls.DefaultHeight); break;
+				case WallAim.Ground: view.ShowPreview(from, at, WallHeight); break;
+				case WallAim.Node: view.ShowJoinPreview(from, at, WallHeight); break;
+				case WallAim.Unplaceable: view.ShowInvalidPreview(at, WallHeight); break;
 				default: view.HidePreview(); break;
 			}
 		}

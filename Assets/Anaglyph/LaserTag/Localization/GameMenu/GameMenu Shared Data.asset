@@ -215,6 +215,10 @@ MonoBehaviour:
     m_Key: player.end-match
     m_Metadata:
       m_Items: []
+  - m_Id: 39375476555243520
+    m_Key: match-objects.short-walls
+    m_Metadata:
+      m_Items: []
   m_Metadata:
     m_Items: []
   m_KeyGenerator:

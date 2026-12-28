@@ -388,11 +388,6 @@
 	background-color: transparent;
 }
 
-.match-object-rows .match-object--walls {
-	width: 50%;
-	align-self: center;
-}
-
 .match-object__icon {
 	width: 46px;
 	height: 46px;
@@ -528,15 +523,6 @@
 
 .touch-screen .match-object-rows {
 	flex-direction: row;
-}
-
-.touch-screen .match-object-pair {
-	flex-grow: 2;
-}
-
-.touch-screen .match-object-rows .match-object--walls {
-	width: auto;
-	align-self: stretch;
 }
 
 .touch-screen .match-object__icon {

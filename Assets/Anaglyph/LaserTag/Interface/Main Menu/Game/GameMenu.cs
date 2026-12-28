@@ -174,10 +174,10 @@ namespace Anaglyph.LaserTag.Interface
 			RefreshMatchObjects();
 		}
 
-		private void ArmWalls()
+		private void ArmWalls(float height)
 		{
 			ShowMatchObjects();
-			MapEditorTool.SetMode(MapEditorTool.Mode.Wall);
+			MapEditorTool.SetMode(MapEditorTool.Mode.Wall, wallHeight: height);
 			RefreshMatchObjects();
 		}
 

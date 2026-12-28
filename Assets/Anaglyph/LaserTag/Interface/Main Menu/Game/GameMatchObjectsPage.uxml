@@ -47,15 +47,26 @@
                             </ui:VisualElement>
                         </ui:Button>
                     </ui:VisualElement>
-                    <ui:Button name="match-object-walls" class="match-object match-object--walls">
-                        <Bindings>
-                            <UnityEngine.Localization.LocalizedString property="tooltip" table="GameMenu" entry="match-objects.walls"/>
-                        </Bindings>
-                        <ui:VisualElement picking-mode="Ignore" class="match-object__icon" style="background-image: url(&quot;project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/wall.svg?fileID=7388822144124034973&amp;guid=ea08f808b66e641798cacf688933d193&amp;type=3#wall&quot;);">
-                            <ui:VisualElement picking-mode="Ignore" class="match-object__marker"/>
-                            <ui:VisualElement picking-mode="Ignore" class="match-object__state"/>
-                        </ui:VisualElement>
-                    </ui:Button>
+                    <ui:VisualElement class="match-object-pair match-object-pair--walls">
+                        <ui:Button name="match-object-walls" class="match-object">
+                            <Bindings>
+                                <UnityEngine.Localization.LocalizedString property="tooltip" table="GameMenu" entry="match-objects.walls"/>
+                            </Bindings>
+                            <ui:VisualElement picking-mode="Ignore" class="match-object__icon" style="background-image: url(&quot;project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/wall.svg?fileID=7388822144124034973&amp;guid=ea08f808b66e641798cacf688933d193&amp;type=3#wall&quot;);">
+                                <ui:VisualElement picking-mode="Ignore" class="match-object__marker"/>
+                                <ui:VisualElement picking-mode="Ignore" class="match-object__state"/>
+                            </ui:VisualElement>
+                        </ui:Button>
+                        <ui:Button name="match-object-short-walls" class="match-object">
+                            <Bindings>
+                                <UnityEngine.Localization.LocalizedString property="tooltip" table="GameMenu" entry="match-objects.short-walls"/>
+                            </Bindings>
+                            <ui:VisualElement picking-mode="Ignore" class="match-object__icon" style="background-image: url(&quot;project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/short%20wall.svg?fileID=7388822144124034973&amp;guid=6c34c6049fe1e475f83c26c2fbffe11e&amp;type=3#short wall&quot;);">
+                                <ui:VisualElement picking-mode="Ignore" class="match-object__marker"/>
+                                <ui:VisualElement picking-mode="Ignore" class="match-object__state"/>
+                            </ui:VisualElement>
+                        </ui:Button>
+                    </ui:VisualElement>
                 </ui:VisualElement>
                 <ui:Button name="start-match-button" class="match-action start-action" style="align-self: center; margin-top: 0; margin-right: 0; margin-bottom: 0; margin-left: 0;">
                     <Bindings>

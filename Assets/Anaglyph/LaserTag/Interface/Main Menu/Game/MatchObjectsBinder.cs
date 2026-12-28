@@ -6,6 +6,7 @@ using Anaglyph.LaserTag.Maps;
 using Anaglyph.LaserTag.Matches;
 using Anaglyph.LaserTag.Player.Teams;
 using Anaglyph.Menu;
+using UnityEngine;
 using UnityEngine.UIElements;
 using static Anaglyph.Menu.UIQuery;
 using TeamBase = Anaglyph.LaserTag.Objects.Gameplay.Base.Base;
@@ -15,7 +16,7 @@ namespace Anaglyph.LaserTag.Interface
 {
 	/// <summary>
 	/// The map setup page, a checklist that is also the palette: one entry per base and flag, marked placed
-	/// or still needed by the chosen match settings, then one for walls. Pressing an entry arms it.
+	/// or still needed by the chosen match settings, then one per wall height. Pressing an entry arms it.
 	/// </summary>
 	public sealed class MatchObjectsBinder : IDisposable
 	{
@@ -26,8 +27,9 @@ namespace Anaglyph.LaserTag.Interface
 		public const string ArmedUssClassName = "match-object--armed";
 		public const string BaseUssClassName = "match-object--base";
 		public const string FlagUssClassName = "match-object--flag";
-		public const string WallsUssClassName = "match-object--walls";
 		public const string WallsEntryName = "match-object-walls";
+		public const string ShortWallsEntryName = "match-object-short-walls";
+		private const string WallPairUssClassName = "match-object-pair--walls";
 		public const string PulseLowUssClassName = "match-object-rows--pulse-low";
 		private const int PulseHalfPeriodMs = 500;
 
@@ -50,7 +52,7 @@ namespace Anaglyph.LaserTag.Interface
 		private readonly VisualElement rows;
 		private readonly List<Entry> entries = new();
 		private readonly IVisualElementScheduledItem pulse;
-		private readonly Button wallsEntry;
+		private readonly (Button button, float height)[] wallEntries;
 
 		public Button StartButton { get; }
 
@@ -58,19 +60,24 @@ namespace Anaglyph.LaserTag.Interface
 		public MapObject DefaultObject { get; private set; }
 
 		/// <param name="objectPressed">The player pressed a base's or flag's entry.</param>
-		/// <param name="wallsPressed">The player pressed the walls entry.</param>
-		public MatchObjectsBinder(NavPage page, MapObjectDatabase database, Action<MapObject> objectPressed, Action wallsPressed)
+		/// <param name="wallsPressed">The player pressed the entry for walls of this height.</param>
+		public MatchObjectsBinder(NavPage page, MapObjectDatabase database, Action<MapObject> objectPressed, Action<float> wallsPressed)
 		{
 			recognizingSpaceLabel = Require<FlashingLabel>(page, "recognizing-space-label");
 			rows = Require<VisualElement>(page, "match-object-rows");
 			StartButton = Require<Button>(page, "start-match-button");
 
 			pulse = rows.schedule.Execute(() => rows.ToggleInClassList(PulseLowUssClassName)).Every(PulseHalfPeriodMs);
-			wallsEntry = Require<Button>(rows, WallsEntryName);
-			bindings.Click(wallsEntry, wallsPressed);
+			wallEntries = new[]
+			{
+				(Require<Button>(rows, WallsEntryName), MapWalls.DefaultHeight),
+				(Require<Button>(rows, ShortWallsEntryName), MapWalls.ShortHeight),
+			};
+			foreach ((Button button, float height) in wallEntries) bindings.Click(button, () => wallsPressed(height));
 
 			foreach (VisualElement pair in rows.Query(className: "match-object-pair").ToList())
 			{
+				if (pair.ClassListContains(WallPairUssClassName)) continue;
 				int previousCount = entries.Count;
 				foreach (Button button in pair.Query<Button>(className: EntryUssClassName).ToList())
 				{
@@ -125,8 +132,12 @@ namespace Anaglyph.LaserTag.Interface
 
 			MissingMatchObjects missing = MapRequirements.MissingFor(settings);
 			bool editing = MapEditor.MapEditor.IsActive && MapEditorTool.CurrentMode == MapEditorTool.Mode.Place;
-			wallsEntry.EnableInClassList(ArmedUssClassName, MapEditor.MapEditor.IsActive && MapEditorTool.CurrentMode == MapEditorTool.Mode.Wall);
-			wallsEntry.EnableInClassList(PlacedUssClassName, spaces != null && spaces.Map?.wallSegments.Count > 0);
+			bool drawingWalls = MapEditor.MapEditor.IsActive && MapEditorTool.CurrentMode == MapEditorTool.Mode.Wall;
+			foreach ((Button button, float height) in wallEntries)
+			{
+				button.EnableInClassList(ArmedUssClassName, drawingWalls && Mathf.Approximately(MapEditorTool.WallHeight, height));
+				button.EnableInClassList(PlacedUssClassName, spaces?.Map != null && spaces.Map.wallSegments.Exists(wall => Mathf.Approximately(wall.height, height)));
+			}
 			DefaultObject = null;
 			foreach (Entry entry in entries)
 			{

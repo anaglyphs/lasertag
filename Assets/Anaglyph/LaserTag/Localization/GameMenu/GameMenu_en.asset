@@ -218,6 +218,10 @@ MonoBehaviour:
     m_Localized: End match
     m_Metadata:
       m_Items: []
+  - m_Id: 39375476555243520
+    m_Localized: Short walls
+    m_Metadata:
+      m_Items: []
   references:
     version: 2
     RefIds: []

@@ -224,7 +224,7 @@ namespace Anaglyph.LaserTag.Tests
 			Assert.That(root.GetFirstAncestorOfType<NavPage>().ParentView.CanGoBack, Is.False);
 			Assert.That(match.CurrentPage.name, Is.EqualTo(MatchObjectsBinder.PageName));
 			Assert.That(MapEditor.MapEditor.IsActive, Is.True);
-			Assert.That(match.Query<Button>(className: MatchObjectsBinder.EntryUssClassName).ToList().Count, Is.EqualTo(5));
+			Assert.That(match.Query<Button>(className: MatchObjectsBinder.EntryUssClassName).ToList().Count, Is.EqualTo(6));
 			var redBase = Prefab(p => p.GetComponent<TeamBase>() != null);
 			Assert.That(Entry(redBase.PrefabId).ClassListContains(MatchObjectsBinder.NeededUssClassName), Is.True);
 			Assert.That(startOnHand.enabledSelf, Is.False);

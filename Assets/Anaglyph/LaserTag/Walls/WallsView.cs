@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Anaglyph.LaserTag.MapEditor.Tools;
 using Anaglyph.LaserTag.Maps;
 using Anaglyph.LaserTag.Player;
 using UnityEngine;
@@ -187,8 +188,8 @@ namespace Anaglyph.LaserTag.Walls
 					if (!nodes.TryGetValue(segment.from, out WallNode from) || !nodes.TryGetValue(segment.to, out WallNode to)) continue;
 					TallestAt(segment.from, segment.height);
 					TallestAt(segment.to, segment.height);
-					AddSpoke(segment.from, segments.Count, to.position - from.position);
-					AddSpoke(segment.to, segments.Count, from.position - to.position);
+					AddSpoke(segment.from, segments.Count, segment.height, to.position - from.position);
+					AddSpoke(segment.to, segments.Count, segment.height, from.position - to.position);
 					segments.Add((segment, from, to));
 				}
 			}
@@ -215,7 +216,7 @@ namespace Anaglyph.LaserTag.Walls
 			{
 				foreach (WallNode node in nodes.Values)
 				{
-					float height = nodeHeights.TryGetValue(node.id, out float tallest) ? tallest : MapWalls.DefaultHeight;
+					float height = nodeHeights.TryGetValue(node.id, out float tallest) ? tallest : MapEditorTool.WallHeight;
 					WallPiece piece = Piece(nodePieces, nodeCount++, nodePrefab);
 					piece.Node = node.id;
 					ColorNode(piece);
@@ -236,11 +237,12 @@ namespace Anaglyph.LaserTag.Walls
 		private struct Spoke
 		{
 			public int segment;
+			public float height;
 			public Vector3 away;
 			public float angle;
 		}
 
-		private void AddSpoke(int node, int segment, Vector3 away)
+		private void AddSpoke(int node, int segment, float height, Vector3 away)
 		{
 			away.y = 0;
 			if (away.sqrMagnitude < 1e-8f) return;
@@ -250,7 +252,7 @@ namespace Anaglyph.LaserTag.Walls
 				list = spareSpokeLists.Count > 0 ? spareSpokeLists.Pop() : new List<Spoke>();
 				spokes[node] = list;
 			}
-			list.Add(new Spoke { segment = segment, away = away, angle = Mathf.Atan2(away.z, away.x) });
+			list.Add(new Spoke { segment = segment, height = height, away = away, angle = Mathf.Atan2(away.z, away.x) });
 		}
 
 		// each side of a wall meets the facing side of its neighbour around the node, so walls join flush
@@ -258,10 +260,10 @@ namespace Anaglyph.LaserTag.Walls
 		{
 			const float halfThickness = MapWalls.Thickness / 2;
 			if (!spokes.TryGetValue(node.id, out List<Spoke> around) || around.Count < 2)
-				return WallMesh.End.Open(node.position, away, halfThickness);
+				return WallMesh.End.Free(node.position, away, halfThickness);
 
 			int index = around.FindIndex(spoke => spoke.segment == segment);
-			if (index < 0) return WallMesh.End.Open(node.position, away, halfThickness);
+			if (index < 0) return WallMesh.End.Free(node.position, away, halfThickness);
 
 			Spoke self = around[index];
 			Spoke next = around[(index + 1) % around.Count];
@@ -272,6 +274,7 @@ namespace Anaglyph.LaserTag.Walls
 				left = WallMesh.Miter(self.away, next.away, halfThickness),
 				right = WallMesh.Miter(previous.away, self.away, halfThickness),
 				pointed = around.Count >= 3,
+				closed = next.height < self.height || previous.height < self.height,
 			};
 		}
 

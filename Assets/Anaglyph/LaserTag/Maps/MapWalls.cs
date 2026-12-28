@@ -14,6 +14,8 @@ namespace Anaglyph.LaserTag.Maps
 	public sealed class MapWalls
 	{
 		public const float DefaultHeight = 2f;
+		/// <summary>Belly-high: cover to crouch behind and shoot over.</summary>
+		public const float ShortHeight = 1.1f;
 		public const float Thickness = .1f;
 
 		private enum EditKind : byte { PlaceNode, Join, MoveNode, RemoveNode, RemoveSegment }

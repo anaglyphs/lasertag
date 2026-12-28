@@ -18,15 +18,16 @@ namespace Anaglyph.LaserTag.Walls
 			public Vector3 node;
 			public Vector3 left;
 			public Vector3 right;
-			/// <summary>No other wall meets here, so the end is closed with a face.</summary>
-			public bool open;
+			/// <summary>The end is closed with a face, since not every side of it is covered by a wall as tall.</summary>
+			public bool closed;
 			/// <summary>Three or more walls meet here; the wall's top reaches to the node so the hub between them is covered.</summary>
 			public bool pointed;
 
-			public static End Open(Vector3 node, Vector3 away, float halfThickness)
+			/// <summary>The square end of a wall no other meets.</summary>
+			public static End Free(Vector3 node, Vector3 away, float halfThickness)
 			{
 				Vector3 left = Left(Flat(away)) * halfThickness;
-				return new End { node = node, left = left, right = -left, open = true };
+				return new End { node = node, left = left, right = -left, closed = true };
 			}
 		}
 
@@ -48,7 +49,7 @@ namespace Anaglyph.LaserTag.Walls
 		public static void Wall(Mesh mesh, Vector3 a, Vector3 b, float height, float thickness)
 		{
 			Vector3 along = AlongOrForward(a, b);
-			Wall(mesh, End.Open(a, along, thickness / 2), End.Open(b, -along, thickness / 2), height);
+			Wall(mesh, End.Free(a, along, thickness / 2), End.Free(b, -along, thickness / 2), height);
 		}
 
 		/// <summary>A wall from <paramref name="a"/> to <paramref name="b"/>, rising <paramref name="height"/> above each.</summary>
@@ -67,19 +68,11 @@ namespace Anaglyph.LaserTag.Walls
 			Quad(aRightTop, bRightTop, bRight, aRight);
 			UvFrame(bLeft, Flat(aLeft - bLeft), Vector3.up);
 			Quad(bLeftTop, aLeftTop, aLeft, bLeft);
-			if (b.open)
-			{
-				UvFrame(bRight, Flat(bLeft - bRight), Vector3.up);
-				Quad(bRightTop, bLeftTop, bLeft, bRight);
-			}
-			if (a.open)
-			{
-				UvFrame(aLeft, Flat(aRight - aLeft), Vector3.up);
-				Quad(aLeftTop, aRightTop, aRight, aLeft);
-			}
 
 			bool aPointed = a.pointed && Clockwise(aRight, a.node, aLeft);
 			bool bPointed = b.pointed && Clockwise(bLeft, b.node, bRight);
+			if (a.closed) EndFace(aLeft, a.node, aRight, aPointed, up);
+			if (b.closed) EndFace(bRight, b.node, bLeft, bPointed, up);
 
 			UvFrame(a.node + up, along, Left(along));
 			Quad(aLeftTop, bLeftTop, bRightTop, aRightTop);
@@ -92,6 +85,23 @@ namespace Anaglyph.LaserTag.Walls
 			if (bPointed) Triangle(bRight, b.node, bLeft);
 
 			Finish(mesh);
+		}
+
+		// left and right are as seen facing the end from outside
+		private static void EndFace(Vector3 left, Vector3 tip, Vector3 right, bool pointed, Vector3 up)
+		{
+			if (pointed)
+			{
+				UprightFace(left, tip, up);
+				UprightFace(tip, right, up);
+			}
+			else UprightFace(left, right, up);
+		}
+
+		private static void UprightFace(Vector3 left, Vector3 right, Vector3 up)
+		{
+			UvFrame(left, Flat(right - left), Vector3.up);
+			Quad(left + up, right + up, right, left);
 		}
 
 		/// <summary>An upright cylinder standing on <paramref name="foot"/>.</summary>
