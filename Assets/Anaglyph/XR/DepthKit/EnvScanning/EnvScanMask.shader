@@ -12,14 +12,19 @@ Shader "Hidden/Anaglyph/EnvScanMask"
 			Name "EnvScanMask"
 			Tags { "LightMode" = "EnvScanMask" }
 
-			// keeps the nearest distance per texel. no depth clipping, so masks nearer
-			// than the depth projection's near plane still cover what's behind them
-			ZClip Off
+			Cull Off
 			ZTest Always
 			ZWrite Off
 			BlendOp Min
 			Blend One One
-			Cull Back
+
+			// Entries and exits cancel in any draw order, even across overlapping masks.
+			Stencil
+			{
+				Comp Always
+				PassFront DecrWrap
+				PassBack IncrWrap
+			}
 
 			HLSLPROGRAM
 			#pragma target 4.5
@@ -44,12 +49,48 @@ Shader "Hidden/Anaglyph/EnvScanMask"
 				Varyings output;
 				output.worldPos = TransformObjectToWorld(positionOS);
 				output.positionCS = mul(_EnvMaskViewProj, float4(output.worldPos, 1));
+				// Every crossing in front of the eye counts, including those outside the depth range.
+				output.positionCS.z = 0.5 * output.positionCS.w;
 				return output;
 			}
 
 			float frag(Varyings input) : SV_Target
 			{
 				return distance(input.worldPos, _EnvMaskEyePos);
+			}
+			ENDHLSL
+		}
+
+		Pass
+		{
+			Name "InsideMask"
+			Tags { "LightMode" = "InsideMask" }
+			Cull Off
+			ZTest Always
+			ZWrite Off
+
+			// An unmatched exit means the ray started inside a mask.
+			Stencil
+			{
+				Ref 0
+				Comp NotEqual
+			}
+
+			HLSLPROGRAM
+			#pragma target 4.5
+			#pragma vertex vert
+			#pragma fragment frag
+
+			#include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+
+			float4 vert(uint vertexID : SV_VertexID) : SV_POSITION
+			{
+				return GetFullScreenTriangleVertexPosition(vertexID);
+			}
+
+			float frag() : SV_Target
+			{
+				return 0;
 			}
 			ENDHLSL
 		}

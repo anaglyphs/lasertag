@@ -840,13 +840,15 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		/// </summary>
 		private void RenderMask(DepthKitDriver dkd)
 		{
+			const int surfacePass = 0;
+			const int insideMaskPass = 1;
 			using AndroidTrace trace = new("EnvScanner.RenderMask");
 			Texture depthTex = dkd.DepthTex;
 			if (!maskTex || maskTex.width != depthTex.width || maskTex.height != depthTex.height)
 			{
 				if (maskTex) maskTex.Release();
 				maskTex = new RenderTexture(depthTex.width, depthTex.height, GraphicsFormat.R16_SFloat,
-					GraphicsFormat.None)
+					GraphicsFormatUtility.GetDepthStencilFormat(16, 8))
 				{
 					name = "EnvScanner Mask",
 					filterMode = FilterMode.Point,
@@ -858,19 +860,24 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			Matrix4x4 viewProj = GL.GetGPUProjectionMatrix(dkd.Proj[0], true) * dkd.View[0];
 
 			maskCmd.Clear();
-			maskCmd.SetRenderTarget(maskTex);
+			maskCmd.SetRenderTarget(maskTex,
+				RenderBufferLoadAction.DontCare, RenderBufferStoreAction.Store,
+				RenderBufferLoadAction.DontCare, RenderBufferStoreAction.DontCare);
 			// cleared to half max: further than anything, so masks nothing
-			maskCmd.ClearRenderTarget(false, true, new Color(65504f, 0, 0, 0));
+			maskCmd.ClearRenderTarget(RTClearFlags.All, new Color(65504f, 0, 0, 0), 1f, 0);
 			maskCmd.SetGlobalMatrix(maskViewProjID, viewProj);
 			maskCmd.SetGlobalVector(maskEyePosID, dkd.ViewInv[0].GetColumn(3));
 
 			// drawn regardless of culling, so masks on a layer no camera renders still draw
 			foreach (EnvScanMask mask in EnvScanMask.All)
 			{
+				if (!mask.Renderer.enabled) continue;
+
 				for (int i = 0; i < mask.SubMeshCount; i++)
-					maskCmd.DrawRenderer(mask.Renderer, maskMat, i, 0);
+					maskCmd.DrawRenderer(mask.Renderer, maskMat, i, surfacePass);
 			}
 
+			maskCmd.DrawProcedural(Matrix4x4.identity, maskMat, insideMaskPass, MeshTopology.Triangles, 3, 1);
 			Graphics.ExecuteCommandBuffer(maskCmd);
 		}
 

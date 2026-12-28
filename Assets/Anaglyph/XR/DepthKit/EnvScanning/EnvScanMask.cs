@@ -4,10 +4,8 @@ using UnityEngine;
 namespace Anaglyph.XR.DepthKit.EnvScanning
 {
 	/// <summary>
-	/// Renderer drawn into the scanner's depth mask. Nothing behind it, as seen from the
-	/// depth sensor, is integrated into the scan. Moved onto the <see cref="LayerName"/>
-	/// layer, which cameras exclude, so it's never drawn to the player. Skinned renderers
-	/// work, e.g. the local player's arms.
+	/// A closed mesh with outward-facing triangles. The scanner ignores everything behind
+	/// its nearest surface, or the whole frame if the depth eye is inside.
 	/// </summary>
 	[RequireComponent(typeof(Renderer))]
 	public class EnvScanMask : MonoBehaviour
@@ -18,23 +16,24 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 
 		public Renderer Renderer { get; private set; }
 
-		/// <summary>Cached, since <see cref="Renderer.sharedMaterials"/> allocates</summary>
 		public int SubMeshCount { get; private set; }
 
 		private void Awake()
 		{
 			Renderer = GetComponent<Renderer>();
-			SubMeshCount = Renderer.sharedMaterials.Length;
+			if (Renderer is SkinnedMeshRenderer skinned)
+			{
+				skinned.updateWhenOffscreen = true;
+				SubMeshCount = skinned.sharedMesh.subMeshCount;
+			}
+			else
+				SubMeshCount = GetComponent<MeshFilter>().sharedMesh.subMeshCount;
 
 			int layer = LayerMask.NameToLayer(LayerName);
 			if (layer < 0)
 				Debug.LogWarning($"[{nameof(EnvScanMask)}] no '{LayerName}' layer; mask will be visible", this);
 			else
 				gameObject.layer = layer;
-
-			// skinning is skipped for renderers no camera sees, and no camera sees this layer
-			if (Renderer is SkinnedMeshRenderer skinned)
-				skinned.updateWhenOffscreen = true;
 		}
 
 		private void OnEnable()
@@ -49,7 +48,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 
 		/// <summary>
 		/// Places a primitive capsule (radius 0.5, height 2) around segment a-b. Shrinks the radius to keep
-		/// the depth eye outside, since a capsule seen from inside draws nothing.
+		/// the depth eye outside so the local player's own mask doesn't block the whole scan.
 		/// </summary>
 		public static void FitCapsule(Transform capsule, Vector3 a, Vector3 b, float radius,
 			float minClearanceFromEye, Vector3 eyeFallback)
