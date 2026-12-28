@@ -235,32 +235,30 @@ namespace Anaglyph.LaserTag.Player
 
 		private void RefreshBaseState(Vector3 head)
 		{
-			bool inFriendly = false;
 			Base occupied = null;
 
 			foreach (Base b in Base.AllBases)
 			{
 				if (!hadSpatialPresence) break;
-				if (!b.Contains(head))
+				if (!b.isActiveAndEnabled || !b.Contains(head))
 					continue;
 
 				if (b.Team == Team)
 				{
 					occupied = b;
-					inFriendly = true;
 					break;
 				}
 
 				occupied ??= b;
 			}
 
-			Base previous = OccupiedBase;
 			OccupiedBase = occupied;
 
-			bool notPlaying = MatchReferee.State != MatchState.Playing;
-			if (IsOwner && occupied != null && occupied != previous && (notPlaying || Team == 0))
-				TeamOwner.teamSync.Value = occupied.Team;
+			if (IsOwner && occupied != null && occupied.Team != Team &&
+			    (MatchReferee.State != MatchState.Playing || Team == 0))
+				teamOwner.teamSync.Value = occupied.Team;
 
+			bool inFriendly = occupied != null && occupied.Team == Team;
 			if (IsInFriendlyBase == inFriendly)
 				return;
 
@@ -268,9 +266,11 @@ namespace Anaglyph.LaserTag.Player
 			InFriendlyBaseChanged.Invoke(inFriendly);
 		}
 
+		private bool CanTakeDamage => CanInteract && MatchReferee.WeaponsAreLive;
+
 		public void Damage(IDamageable.Data data)
 		{
-			if (!CanInteract) return;
+			if (!CanTakeDamage) return;
 			DamageRpc(data.damage, data.playerID);
 		}
 
@@ -288,7 +288,7 @@ namespace Anaglyph.LaserTag.Player
 		[Rpc(SendTo.Owner)]
 		private void RequestProjectileDamageRpc(ProjectileHit hit, RpcParams rpc = default)
 		{
-			if (!IsOwner || !CanInteract) return;
+			if (!IsOwner || !CanTakeDamage) return;
 			if (hit.damage.playerID == ProjectileHit.BotId)
 			{
 				if (IsInFriendlyBase && MatchReferee.Settings.respawnCondition != RespawnCondition.NextRound) return;
@@ -318,7 +318,7 @@ namespace Anaglyph.LaserTag.Player
 
 		private bool ApplyDamage(float damage, ulong damagedBy, Vector3? impact = null)
 		{
-			if (!CanInteract) return false;
+			if (!CanTakeDamage) return false;
 			Health = Mathf.Max(0, Health - MatchReferee.Settings.ApplyDamageMultiplier(damage));
 
 			// The local mirror reports a lethal hit synchronously during this callback.

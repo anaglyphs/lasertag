@@ -27,9 +27,6 @@ namespace Anaglyph.LaserTag.Interface.HUD
 		private const float ReadyFlashSeconds = 1;
 		private const float GoSeconds = 1.5f;
 
-		private const int NoCountdown = -1;
-		private const int GoCountdown = 0;
-
 		private enum Style
 		{
 			None,
@@ -108,6 +105,8 @@ namespace Anaglyph.LaserTag.Interface.HUD
 		}
 
 		private MainMenuController menu;
+		private MatchReferee referee;
+		private MainPlayer player;
 		private VisualElement messageHUD;
 		private FlashingLabel headline;
 		private FlashingLabel detail;
@@ -133,6 +132,8 @@ namespace Anaglyph.LaserTag.Interface.HUD
 		private void Start()
 		{
 			menu = transform.root.GetComponentInChildren<MainMenuController>(true);
+			referee = MatchReferee.Instance;
+			player = MainPlayer.Instance;
 			Subscribe();
 		}
 
@@ -254,33 +255,33 @@ namespace Anaglyph.LaserTag.Interface.HUD
 					connectionKey == AligningKey ? AlignmentHintText(ColocationManager.AlignmentHint) : default);
 			if (Time.time < resultsHideTime) return new Message(Style.Results);
 
-			// bare hands cannot hold weapons, so without a controller the player cannot play
-			if (AreControllersMissing())
-				return new Message(Style.Status, Text.Key("no-controllers.headline"), headlineFlashing: true);
-
-			// a teamless player cannot play or respawn, so this outranks death
-			if (MainPlayer.Instance != null)
+			Text controllerWarning = AreControllersMissing() ? Text.Key("no-controllers.headline") : default;
+			if (MatchReferee.State == MatchState.Countdown)
 			{
-				if (MainPlayer.Instance.IsTeamlessDuringMatch)
-					return new Message(Style.Status, Text.Key("teamless.prompt"), headlineFlashing: true);
-				if (!MainPlayer.Instance.IsAlive)
-					return GetDeathMessage();
+				int seconds = Mathf.CeilToInt(-referee.GetTimeElapsed());
+				int countdown = Mathf.Clamp(seconds, 1, Mathf.CeilToInt(MatchReferee.CountdownSeconds));
+				return new Message(Style.Countdown, Text.Number(countdown), controllerWarning);
 			}
 
-			int countdown = GetCountdown();
-			if (countdown != NoCountdown)
-				return new Message(Style.Countdown,
-					countdown == GoCountdown ? Text.Key("countdown.go") : Text.Number(countdown));
+			bool teamless = player.IsTeamlessDuringMatch;
+			if (teamless || MatchReferee.State == MatchState.Mustering)
+				return new Message(Style.Status, Text.Key(teamless ? "teamless.prompt" : "muster.prompt"),
+					controllerWarning, headlineFlashing: true);
 
-			if (MatchReferee.State == MatchState.Mustering)
-				return new Message(Style.Status, Text.Key("muster.prompt"), headlineFlashing: true);
+			if (player.IsAlive && MatchReferee.State == MatchState.Playing && referee.GetTimeElapsed() < GoSeconds)
+				return new Message(Style.Countdown, Text.Key("countdown.go"), controllerWarning);
+
+			if (!controllerWarning.IsNone)
+				return new Message(Style.Status, controllerWarning, headlineFlashing: true);
+
+			if (!player.IsAlive) return GetDeathMessage();
 
 			if (Time.time < readyHideTime) return new Message(Style.Status, Text.Key("ReadyText"));
 
 			return Message.None;
 		}
 
-		private static Message GetDeathMessage()
+		private Message GetDeathMessage()
 		{
 			Text youDied = Text.Key("death.headline");
 			MatchSettings settings = MatchReferee.Settings;
@@ -289,11 +290,11 @@ namespace Anaglyph.LaserTag.Interface.HUD
 			    && MatchReferee.State == MatchState.Playing)
 				return new Message(Style.Death, youDied, Text.Key("respawn.next-round"));
 
-			float timeToRespawn = settings.respawnSeconds - (Time.time - MainPlayer.Instance.LastDeathTime);
+			float timeToRespawn = settings.respawnSeconds - (Time.time - player.LastDeathTime);
 
 			if (settings.respawnCondition == RespawnCondition.InBases
 			    && timeToRespawn <= 0
-			    && !MainPlayer.Instance.IsInFriendlyBase)
+			    && !player.IsInFriendlyBase)
 				return new Message(Style.Death, youDied, Text.Key("respawn.base"), detailFlashing: true);
 
 			int tenths = Mathf.Max(0, Mathf.RoundToInt(timeToRespawn * 10));
@@ -356,27 +357,6 @@ namespace Anaglyph.LaserTag.Interface.HUD
 				return AligningKey;
 
 			return null;
-		}
-
-		/// <summary>
-		/// The number to show mid-countdown, <see cref="GoCountdown"/> for the
-		/// moment play starts, or <see cref="NoCountdown"/>.
-		/// </summary>
-		private static int GetCountdown()
-		{
-			if (MatchReferee.Instance == null)
-				return NoCountdown;
-
-			float elapsed = MatchReferee.Instance.GetTimeElapsed();
-
-			if (MatchReferee.State == MatchState.Countdown)
-				return Mathf.Clamp(Mathf.CeilToInt(-elapsed), 1,
-					Mathf.CeilToInt(MatchReferee.CountdownSeconds));
-
-			if (MatchReferee.State == MatchState.Playing && elapsed < GoSeconds)
-				return GoCountdown;
-
-			return NoCountdown;
 		}
 
 		private void ShowStyle(Style style)

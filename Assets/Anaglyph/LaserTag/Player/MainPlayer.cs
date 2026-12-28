@@ -72,7 +72,7 @@ namespace Anaglyph.LaserTag.Player
 
 		private void Start()
 		{
-			MatchReferee.StateChanged += OnMatchStateChange;
+			Subscribe();
 			if (PassthroughStylingFeature.IsColorLutSupported)
 				PassthroughStylingFeature.PrepareTintRampAsync(Color.white, Color.red, FlashRednessLevels,
 					destroyCancellationToken).RunUntilCancelled();
@@ -81,10 +81,16 @@ namespace Anaglyph.LaserTag.Player
 		private void OnEnable()
 		{
 			if (didStart)
-				MatchReferee.StateChanged += OnMatchStateChange;
+				Subscribe();
 		}
 
-		private void OnDisable() => MatchReferee.StateChanged -= OnMatchStateChange;
+		private void Subscribe()
+		{
+			MatchReferee.StateChanged += HandleMatchStateChange;
+			HandleMatchStateChange(MatchReferee.State);
+		}
+
+		private void OnDisable() => MatchReferee.StateChanged -= HandleMatchStateChange;
 
 		private void OnDestroy()
 		{
@@ -149,9 +155,9 @@ namespace Anaglyph.LaserTag.Player
 			}
 		}
 
-		private void OnMatchStateChange(MatchState state)
+		private void HandleMatchStateChange(MatchState state)
 		{
-			if (state == MatchState.Mustering)
+			if (state is MatchState.Mustering or MatchState.Countdown)
 				Respawn();
 		}
 
@@ -207,13 +213,11 @@ namespace Anaglyph.LaserTag.Player
 
 		public void Respawn()
 		{
+			Health = MaxHealth;
+			ClearPassthroughEffects();
 			if (IsAlive) return;
 
-			ClearPassthroughEffects();
-
 			IsAlive = true;
-			Health = MaxHealth;
-
 			Respawned.Invoke();
 		}
 

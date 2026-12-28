@@ -1,5 +1,4 @@
 using System;
-using System.Threading;
 using Anaglyph.LaserTag.NPCs;
 using Anaglyph.LaserTag.Player;
 using Anaglyph.LaserTag.Player.Teams;
@@ -66,10 +65,7 @@ namespace Anaglyph.LaserTag.Matches
 			return damage * (damageMultiplier == 0 ? 1 : damageMultiplier);
 		}
 
-		public readonly bool CheckWinByTimer()
-		{
-			return winCondition.HasFlag(WinCondition.Timer);
-		}
+		public readonly bool CheckWinByTimer() => (winCondition & WinCondition.Timer) != 0;
 
 		public readonly bool CheckWinByScore()
 		{
@@ -198,7 +194,7 @@ namespace Anaglyph.LaserTag.Matches
 		private readonly int[] lastScores = new int[Teams.NumTeams];
 		private readonly int[] lastRoundWins = new int[Teams.NumTeams];
 		private int lastTimerSeconds = int.MinValue;
-		private CancellationTokenSource cancelSrc;
+		private float roundBreakEndsAt;
 		private BotSpawner botSpawner;
 		public byte BotTeam { get; private set; }
 
@@ -288,8 +284,6 @@ namespace Anaglyph.LaserTag.Matches
 			roundsPlayedSync.Unregister();
 			startTimeSync.Unregister();
 			settingsSync.Unregister();
-
-			cancelSrc?.Cancel();
 		}
 
 		// ---- any-peer commands -------------------------------------------------
@@ -598,17 +592,6 @@ namespace Anaglyph.LaserTag.Matches
 
 			StateChanged.Invoke(state);
 
-			RunStatePhase(state).RunUntilCancelled();
-		}
-
-		// The per-state loops run on every peer (timer text is local UI); only the
-		// authority advances the replicated state.
-		private async Awaitable RunStatePhase(MatchState state)
-		{
-			cancelSrc?.Cancel();
-			cancelSrc = new CancellationTokenSource();
-			CancellationToken ctn = cancelSrc.Token;
-
 			switch (state)
 			{
 				case MatchState.NotPlaying:
@@ -619,90 +602,61 @@ namespace Anaglyph.LaserTag.Matches
 				case MatchState.Mustering:
 					ResetScores();
 					PlayerAvatar.Local?.ResetScoreLocally();
-
 					UpdateTimerText(Settings.roundTimeSeconds);
-					while (State == MatchState.Mustering)
-					{
-						if (SyncBus.IsAuthority && AllPlayersInBase())
-						{
-							ResetScores();
-							startTimeSync.Value = ServerTime + CountdownSeconds;
-							stateSync.Value = MatchState.Countdown;
-						}
-
-						await Awaitable.NextFrameAsync(ctn);
-						ctn.ThrowIfCancellationRequested();
-					}
-
-					break;
-
-				case MatchState.Countdown:
-					// startTime is when play begins, i.e. the countdown deadline
-					while (State == MatchState.Countdown)
-					{
-						if (SyncBus.IsAuthority)
-						{
-							if (!AllPlayersInBase())
-							{
-								stateSync.Value = MatchState.Mustering;
-								break;
-							}
-
-							if (ServerTime >= TimeRoundStarted)
-							{
-								stateSync.Value = MatchState.Playing;
-								break;
-							}
-						}
-
-						await Awaitable.NextFrameAsync(ctn);
-						ctn.ThrowIfCancellationRequested();
-					}
-
 					break;
 
 				case MatchState.Playing:
 					PlayerAvatar.Local?.ResetScoreLocally();
-
-					bool timed = Settings.CheckWinByTimer();
-					bool eliminationEndsRound =
-						Settings.respawnCondition == RespawnCondition.NextRound;
-
-					while (State == MatchState.Playing)
-					{
-						if (timed)
-						{
-							float timeLeft = GetTimeLeft();
-							UpdateTimerText(timeLeft);
-
-							if (SyncBus.IsAuthority && timeLeft <= 0)
-							{
-								EndRound(GetTimeoutWinner());
-								break;
-							}
-						}
-
-						if (SyncBus.IsAuthority && eliminationEndsRound
-						    && TryGetRoundWinner(out byte winner))
-						{
-							EndRound(winner);
-							break;
-						}
-
-						await Awaitable.NextFrameAsync(ctn);
-						ctn.ThrowIfCancellationRequested();
-					}
-
 					break;
 
 				case MatchState.RoundBreak:
-					await Awaitable.WaitForSecondsAsync(RoundBreakSeconds, ctn);
+					roundBreakEndsAt = Time.time + RoundBreakSeconds;
+					break;
+			}
+		}
 
-					if (SyncBus.IsAuthority)
-					{
+		// SyncVariable broadcasts after its change handlers return. Advancing inside
+		// a handler would send the next phase to other headsets before this one.
+		private void Update()
+		{
+			switch (State)
+			{
+				case MatchState.Mustering:
+					if (!SyncBus.IsAuthority || !AllPlayersInBase()) return;
+					ResetScores();
+					startTimeSync.Value = ServerTime + CountdownSeconds;
+					stateSync.Value = MatchState.Countdown;
+					break;
+
+				case MatchState.Countdown:
+					if (!SyncBus.IsAuthority) return;
+					if (!AllPlayersInBase())
 						stateSync.Value = MatchState.Mustering;
+					else if (ServerTime >= TimeRoundStarted)
+						stateSync.Value = MatchState.Playing;
+					break;
+
+				case MatchState.Playing:
+					if (Settings.CheckWinByTimer())
+					{
+						float timeLeft = GetTimeLeft();
+						UpdateTimerText(timeLeft);
+
+						if (SyncBus.IsAuthority && timeLeft <= 0)
+						{
+							EndRound(GetTimeoutWinner());
+							return;
+						}
 					}
 
+					if (SyncBus.IsAuthority && Settings.respawnCondition == RespawnCondition.NextRound
+					    && TryGetRoundWinner(out byte winner))
+						EndRound(winner);
+					break;
+
+				case MatchState.RoundBreak:
+					if (SyncBus.IsAuthority && Time.time >= roundBreakEndsAt)
+						stateSync.Value = MatchState.Mustering;
 					break;
 			}
 		}
