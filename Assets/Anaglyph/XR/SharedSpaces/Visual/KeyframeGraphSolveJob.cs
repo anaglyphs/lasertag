@@ -52,6 +52,10 @@ namespace Anaglyph.XR.SharedSpaces
 
 		public void Execute()
 		{
+#if UNITY_ANDROID && !UNITY_EDITOR
+			FixedString64Bytes traceName = "KeyframeGraph.SolveStep";
+			using AndroidTrace trace = new(ref traceName.ElementAt(0));
+#endif
 			largestStep[0] = 0;
 			int knotCount = knots.Length;
 			NativeArray<int> position = new(knotCount, Allocator.Temp);
@@ -83,7 +87,7 @@ namespace Anaglyph.XR.SharedSpaces
 			for (int k = 0; k < knotCount; k++)
 			{
 				int previous = knots[k].previous;
-				if (previous < 0) continue;
+				if (previous < 0 || (position[previous] < 0 && position[k] < 0)) continue;
 				double3 at = knots[previous].origin;
 				double walked = math.max(knots[k].path - knots[previous].path, 0);
 				double position2 = 1 / (positionRateSquared * walked + positionFloorSquared);
@@ -96,6 +100,7 @@ namespace Anaglyph.XR.SharedSpaces
 			for (int e = 0; e < edges.Length; e++)
 			{
 				KeyframeEdge edge = edges[e];
+				if (position[edge.knotA] < 0 && position[edge.knotB] < 0) continue;
 				KeyframeEdgeWeight weight = weights[e];
 				double3 sight = weight.sight;
 				double3 side = new(sight.z, 0, -sight.x);

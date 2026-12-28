@@ -4,6 +4,7 @@ using Anaglyph.Debugging;
 using Anaglyph.Netcode.SyncVariables;
 using Anaglyph.XR.DepthKit.EnvScanning.Registration;
 using Anaglyph.XR.VisualLocalization;
+using Unity.Burst;
 using Unity.Collections;
 using Unity.Jobs;
 using Unity.Mathematics;
@@ -133,12 +134,17 @@ namespace Anaglyph.XR.SharedSpaces
 			public float tipYawSigmaDegrees = 0.15f;
 		}
 
-		// what a view offers to a pass: its ranged features, with their landmarks as it had them
-		private sealed class OlderView
+		private struct RangedFeature
 		{
-			public int[] features, landmarks;
-			public float3[] points, doubts;
-			public int depthRevision;
+			public int feature, landmark;
+			public float3 point, doubt;
+		}
+
+		private struct OlderView
+		{
+			public RangedFeature[] rows;
+			public int count, depthRevision;
+			public bool refreshBeforeOverlap;
 		}
 
 		// the views of one earlier pass of the new view's place, pooled in one solve
@@ -194,11 +200,13 @@ namespace Anaglyph.XR.SharedSpaces
 
 		private readonly List<(VisualKeyframe keyframe, float at)> waiting = new();
 		private readonly Dictionary<VisualKeyframe, OlderView> olderViews = new();
-		// an older view's ranged features as they are gathered
-		private readonly List<int> olderFeatures = new(), olderLandmarks = new();
-		private readonly List<float3> olderPoints = new(), olderDoubts = new();
+		private readonly RangedFeature[] gatheredRows = new RangedFeature[XFeatExtractor.MaxKeypoints];
 		private readonly List<(float likeness, VisualKeyframe keyframe)> candidates = new();
 		private readonly Dictionary<long, OlderPass> passByKey = new();
+		private readonly Queue<OlderPass> pendingPasses = new();
+		private readonly List<VisualKeyframe> selectedViews = new();
+		private int nextView;
+		private VisualKeyframe newerCamera;
 		private readonly List<OlderPass> passes = new();
 		private readonly Stack<OlderPass> sparePasses = new();
 		private readonly HashSet<int> pooledLandmarks = new();
@@ -225,15 +233,17 @@ namespace Anaglyph.XR.SharedSpaces
 		private uint seed = 1;
 		private float nextPair;
 
-		private NativeArray<KeyframeGraphKnot> solveKnots;
-		private NativeArray<KeyframeEdge> solveEdges;
-		private NativeArray<KeyframeEdgeWeight> solveWeights;
-		private NativeArray<double4> solveState;
+		private NativeList<KeyframeGraphKnot> solveKnots = new(Allocator.Persistent);
+		private NativeList<KeyframeEdge> solveEdges = new(Allocator.Persistent);
+		private NativeList<KeyframeEdgeWeight> solveWeights = new(Allocator.Persistent);
+		private NativeList<double4> solveState = new(Allocator.Persistent);
 		private NativeArray<double> largestStep = new(1, Allocator.Persistent);
 		private JobHandle solveHandle;
 		private bool solving;
-		private int solveIteration, solveEdgeCount, solveKnotCount, solveGroupCount;
-		private int[] groupOf = Array.Empty<int>(), groupFirst = Array.Empty<int>(), groupSize = Array.Empty<int>();
+		private int solveIteration, solveKnotCount, solveGroupCount;
+		private NativeList<int> groupOf = new(Allocator.Persistent);
+		private NativeList<int> groupFirst = new(Allocator.Persistent);
+		private int[] groupSize = Array.Empty<int>();
 		private double4[] groupWas = Array.Empty<double4>();
 		private bool discardSolve;
 		private int edgesSinceSolve;
@@ -293,18 +303,15 @@ namespace Anaglyph.XR.SharedSpaces
 			inliersOfA.Dispose();
 			edgeResult.Dispose();
 			largestStep.Dispose();
-			DisposeSolve();
+			solveKnots.Dispose();
+			solveEdges.Dispose();
+			solveWeights.Dispose();
+			solveState.Dispose();
+			groupOf.Dispose();
+			groupFirst.Dispose();
 		}
 
 		private static uint NewOwner() => (uint)new System.Random().Next(1, int.MaxValue);
-
-		private void DisposeSolve()
-		{
-			if (solveKnots.IsCreated) solveKnots.Dispose();
-			if (solveEdges.IsCreated) solveEdges.Dispose();
-			if (solveWeights.IsCreated) solveWeights.Dispose();
-			if (solveState.IsCreated) solveState.Dispose();
-		}
 
 		/// <summary>Everything measured so far is gone with the map it was measured on; the track's nodes go back to where they were placed.</summary>
 		public void Clear()
@@ -312,7 +319,6 @@ namespace Anaglyph.XR.SharedSpaces
 			edgeHandle.Complete();
 			solveHandle.Complete();
 			edgeInFlight = false;
-			if (solving) DisposeSolve();
 			solving = false;
 			knots.Clear();
 			state.Clear();
@@ -338,6 +344,8 @@ namespace Anaglyph.XR.SharedSpaces
 			olderViews.Clear();
 			ClearPasses();
 			edgesSinceSolve = 0;
+			nextPair = nextSolve = 0;
+			tipIsStale = false;
 			track.ForgetKnots();
 		}
 
@@ -356,7 +364,6 @@ namespace Anaglyph.XR.SharedSpaces
 		{
 			if (owner == Owner || !forgottenOwners.Add(owner)) return;
 			solveHandle.Complete();
-			if (solving) DisposeSolve();
 			solving = false;
 
 			bool ByForgotten(ulong key) => KnotKeys.Owner(key) == owner;
@@ -372,6 +379,7 @@ namespace Anaglyph.XR.SharedSpaces
 				if (ByForgotten(keys[edges[e].knotA]) || ByForgotten(keys[edges[e].knotB]))
 					edges.RemoveAtSwapBack(e);
 
+			if (ByForgotten(keyB)) ClearPasses();
 			waitingEdges.RemoveAll(e => ByForgotten(e.keyA) || ByForgotten(e.keyB));
 			edgesToSend.RemoveAll(e => ByForgotten(e.keyA) || ByForgotten(e.keyB));
 			knotsToSend.RemoveAll(k => ByForgotten(k.key));
@@ -399,8 +407,18 @@ namespace Anaglyph.XR.SharedSpaces
 		public void OnEvicted(VisualKeyframe keyframe)
 		{
 			olderViews.Remove(keyframe);
+			if (keyframe == newerCamera) ClearPasses();
 			foreach (OlderPass pass in passes) pass.views.Remove(keyframe);
-			waiting.RemoveAll(w => w.keyframe == keyframe);
+			if (selectedViews.Contains(keyframe))
+			{
+				// A partially scored pass needs a fresh overlap total after an eviction.
+				pendingPasses.Peek().overlap = 0;
+				selectedViews.Clear();
+				nextView = 0;
+			}
+
+			for (int i = waiting.Count - 1; i >= 0; i--)
+				if (waiting[i].keyframe == keyframe) waiting.RemoveAt(i);
 		}
 
 		/// <summary>
@@ -501,15 +519,22 @@ namespace Anaglyph.XR.SharedSpaces
 			ClearPasses();
 		}
 
+		private void Recycle(OlderPass pass)
+		{
+			pass.views.Clear();
+			sparePasses.Push(pass);
+		}
+
 		private void ClearPasses()
 		{
-			foreach (OlderPass pass in passes)
-			{
-				pass.views.Clear();
-				sparePasses.Push(pass);
-			}
-
+			foreach (OlderPass pass in passes) Recycle(pass);
 			passes.Clear();
+			while (pendingPasses.TryDequeue(out OlderPass pending)) Recycle(pending);
+			selectedViews.Clear();
+			nextView = 0;
+			newerCamera = null;
+			candidates.Clear();
+			passByKey.Clear();
 		}
 
 		private int AddKnot(ulong key, float3 origin, float path, int previous, double4 transform, bool isFixed)
@@ -619,17 +644,18 @@ namespace Anaglyph.XR.SharedSpaces
 		private const uint WholeMagic = 0x47524756; // VGRG
 
 		/// <summary>Every knot and edge, as a joiner or a map file holds them.</summary>
-		public byte[] Encode()
+		public byte[] Encode(int prefixBytes = 0)
 		{
+			if (prefixBytes < 0) throw new ArgumentOutOfRangeException(nameof(prefixBytes));
 			int knotSize = SyncBytes.Size<KnotMessage>(), edgeSize = SyncBytes.Size<EdgeMessage>();
-			int offset = sizeof(uint) + 2 * sizeof(int);
+			int offset = checked(prefixBytes + sizeof(uint) + 2 * sizeof(int));
 			int knotsHeld = 0;
 			for (int k = 0; k < knots.Length; k++)
 				if (!IsForgotten(KnotKeys.Owner(keys[k]))) knotsHeld++;
-			byte[] bytes = new byte[offset + knotsHeld * knotSize + edges.Length * edgeSize];
-			SyncBytes.Write(bytes, 0, WholeMagic);
-			SyncBytes.Write(bytes, sizeof(uint), knotsHeld);
-			SyncBytes.Write(bytes, sizeof(uint) + sizeof(int), edges.Length);
+			byte[] bytes = new byte[checked(offset + knotsHeld * knotSize + edges.Length * edgeSize)];
+			SyncBytes.Write(bytes, prefixBytes, WholeMagic);
+			SyncBytes.Write(bytes, prefixBytes + sizeof(uint), knotsHeld);
+			SyncBytes.Write(bytes, prefixBytes + sizeof(uint) + sizeof(int), edges.Length);
 			for (int k = 0; k < knots.Length; k++)
 			{
 				if (IsForgotten(KnotKeys.Owner(keys[k]))) continue;
@@ -693,7 +719,7 @@ namespace Anaglyph.XR.SharedSpaces
 			knotsOut.AddRange(knotsToSend);
 			knotsToSend.Clear();
 			int edgeCount = math.min(edgesToSend.Count, maxEdges);
-			edgesOut.AddRange(edgesToSend.GetRange(0, edgeCount));
+			for (int i = 0; i < edgeCount; i++) edgesOut.Add(edgesToSend[i]);
 			edgesToSend.RemoveRange(0, edgeCount);
 		}
 
@@ -795,6 +821,7 @@ namespace Anaglyph.XR.SharedSpaces
 		/// </summary>
 		private void PlaceTipLocally()
 		{
+			using AndroidTrace trace = new("KeyframeGraph.PlaceTipLocally");
 			tipIsStale = false;
 			localTipKnot = -1;
 			if (!settings.enabled || lastOwnKnot < 0) return;
@@ -813,11 +840,12 @@ namespace Anaglyph.XR.SharedSpaces
 			NativeList<KeyframeEdgeWeight> placedWeights = new(64, Allocator.TempJob);
 			// a track's tie to the graph alone says nothing its alignment didn't
 			bool measured = false;
+			EdgeWeighting weighting = new(settings);
 			void Take(KeyframeEdge edge)
 			{
 				if (edge.knotA == edge.knotB || placedKnots[edge.knotA].isFixed && placedKnots[edge.knotB].isFixed) return;
 				placedEdges.Add(edge);
-				placedWeights.Add(WeightOf(edge));
+				placedWeights.Add(weighting.WeightOf(edge, knots[edge.knotB].origin, (float)state[edge.knotB].w));
 				measured |= edge.inliers != LinkInliers;
 			}
 
@@ -871,7 +899,6 @@ namespace Anaglyph.XR.SharedSpaces
 		/// <summary>Every pair tried since a test last took them: own older view, meters and degrees apart, landmarks in frame, A's and B's features, how it came out.</summary>
 		public readonly List<string> PairLog = new();
 		private string pairNote;
-		private VisualKeyframe newerCamera;
 
 		/// <summary>The graph as it stands, one JSON document, for tests to hold against the simulation's truth.</summary>
 		public string ToDebugJson()
@@ -976,8 +1003,13 @@ namespace Anaglyph.XR.SharedSpaces
 		public void Update()
 		{
 			if (!settings.enabled) return;
-			UpdatePairs();
-			if (solving || SyncBus.IsAuthority) UpdateSolve();
+			// Leave a worker free for frame-critical jobs while the graph catches up.
+			if (solving) UpdateSolve();
+			else if (pendingPasses.Count > 0) SelectOverlappingViews();
+			else if (!edgeInFlight && edgesSinceSolve >= settings.minNewEdges && Time.unscaledTime >= nextSolve && SyncBus.IsAuthority)
+				BeginSolve();
+			else if (edgeInFlight || passes.Count > 0 || waiting.Count > 0)
+				UpdatePairs();
 			// once for all the edges a frame brought: an upload can hold hundreds
 			if (tipIsStale) PlaceTipLocally();
 		}
@@ -986,6 +1018,7 @@ namespace Anaglyph.XR.SharedSpaces
 
 		private void UpdatePairs()
 		{
+			using AndroidTrace trace = new("KeyframeGraph.UpdatePairs");
 			if (edgeInFlight)
 			{
 				if (!edgeHandle.IsCompleted) return;
@@ -1010,16 +1043,22 @@ namespace Anaglyph.XR.SharedSpaces
 					edgeLagCount++;
 				}
 				else pairsLost[-edge.inliers]++;
+				return;
 			}
 
 			if (Time.unscaledTime < nextPair) return;
 
-			if (passes.Count == 0 && !BeginNextKeyframe()) return;
+			if (passes.Count == 0)
+			{
+				BeginNextKeyframe();
+				return;
+			}
+
 			OlderPass pass = passes[0];
 			passes.RemoveAt(0);
 			SchedulePass(pass);
-			pass.views.Clear();
-			sparePasses.Push(pass);
+			Recycle(pass);
+			if (passes.Count == 0) newerCamera = null;
 			nextPair = Time.unscaledTime + 1f / math.max(settings.pairsPerSecond, 0.1f);
 		}
 
@@ -1043,7 +1082,7 @@ namespace Anaglyph.XR.SharedSpaces
 		}
 
 		// the newest keyframe's own side, and which older passes it will try
-		private bool BeginNextKeyframe()
+		private void BeginNextKeyframe()
 		{
 			while (waiting.Count > 0)
 			{
@@ -1051,21 +1090,15 @@ namespace Anaglyph.XR.SharedSpaces
 				waiting.RemoveAt(waiting.Count - 1);
 				if (!LoadNewer(keyframe)) continue;
 				newerAt = at;
-#if UNITY_EDITOR
-				newerCamera = keyframe;
-#endif
 				SelectOlder(keyframe);
-				if (passes.Count > 0) return true;
+				return;
 			}
-
-			return false;
 		}
 
 		// the passes of its place with the views nearest it and most alike in heading, the likeliest first
 		private void SelectOlder(VisualKeyframe newer)
 		{
-			candidates.Clear();
-			passByKey.Clear();
+			using AndroidTrace trace = new("KeyframeGraph.SelectOlder");
 			VisualMap map = localizer.Map;
 			float maxCosine = math.cos(math.radians(settings.pairAngle));
 			Vector3 at = newer.camera.position, forward = newer.camera.forward;
@@ -1076,12 +1109,13 @@ namespace Anaglyph.XR.SharedSpaces
 				bool own = track.IsOwn(k.node);
 				// another headset's view: no walk or clock in common with this one, and it is
 				// matched against only what its owner can't have, what this headset hasn't shared
-				if (newerIsOwn ? own && (k.timestampNs >= newer.timestampNs || track.Walked(k.node, newer.node) < settings.pairMinWalk) : !own || k.shared) continue;
+				if (newerIsOwn ? own && k.timestampNs >= newer.timestampNs : !own || k.shared) continue;
 				Vector3 to = k.camera.position - at;
 				to.y = 0;
 				if (to.sqrMagnitude > settings.pairDistance * settings.pairDistance) continue;
 				float cosine = Vector3.Dot(k.camera.forward, forward);
 				if (cosine < maxCosine) continue;
+				if (newerIsOwn && own && track.Walked(k.node, newer.node) < settings.pairMinWalk) continue;
 				candidates.Add((to.magnitude + math.degrees(math.acos(math.saturate(cosine))) / 10f, k));
 			}
 
@@ -1089,7 +1123,7 @@ namespace Anaglyph.XR.SharedSpaces
 			long passNs = (long)(math.max(settings.passSeconds, 0.1f) * 1e9);
 			foreach ((float _, VisualKeyframe k) in candidates)
 			{
-				if (!TryKey(k.node, out ulong key) || !knotByKey.TryGetValue(key, out int knot)) continue;
+				if (!TryKey(k.node, out ulong key) || !knotByKey.TryGetValue(key, out int knot) || IsForgotten(KnotKeys.Owner(key))) continue;
 				// one stretch of tracking only: its views' landmarks share a raw frame, and another's don't
 				long passKey = ((long)walkOfKnot[knot] << 32) ^ (k.timestampNs / passNs);
 				if (!passByKey.TryGetValue(passKey, out OlderPass pass))
@@ -1097,49 +1131,83 @@ namespace Anaglyph.XR.SharedSpaces
 					pass = sparePasses.Count > 0 ? sparePasses.Pop() : new OlderPass();
 					pass.overlap = 0;
 					passByKey[passKey] = pass;
-					passes.Add(pass);
+					pendingPasses.Enqueue(pass);
 				}
 
-				if (pass.views.Count >= settings.viewsPerPass) continue;
-				// near and turned alike can still share nothing, and a view with a few landmarks in frame only costs time
-				int overlap = Overlap(newer, k);
-				if (overlap < settings.minInliers) continue;
 				pass.views.Add(k);
-				pass.overlap += overlap;
 			}
 
-			int kept = 0;
-			for (int i = 0; i < passes.Count; i++)
-			{
-				OlderPass candidate = passes[i];
-				if (kept < settings.passesPerKeyframe && candidate.overlap >= settings.minOverlap) passes[kept++] = candidate;
-				else
-				{
-					candidate.views.Clear();
-					sparePasses.Push(candidate);
-				}
-			}
-
-			passes.RemoveRange(kept, passes.Count - kept);
+			if (pendingPasses.Count > 0) newerCamera = newer;
+			candidates.Clear();
+			passByKey.Clear();
 		}
 
-		// how many of an older view's ranged landmarks fall in the newer view's image: drift is small against the room,
-		// and so are the depth refits made since the view was loaded
-		private int Overlap(VisualKeyframe newer, VisualKeyframe older)
+		// Finish the current view before yielding. A cold view may need to rebuild all of its ranged features.
+		private const double OverlapSecondsPerFrame = 0.00045;
+
+		private void SelectOverlappingViews()
 		{
-			float3[] points = LoadOlder(older, acceptOldDepths: true).points;
+			using AndroidTrace trace = new("KeyframeGraph.FilterViews");
+			double deadline = Time.realtimeSinceStartupAsDouble + OverlapSecondsPerFrame;
+			while (pendingPasses.Count > 0 && passes.Count < settings.passesPerKeyframe)
+			{
+				OlderPass pass = pendingPasses.Peek();
+				while (nextView < pass.views.Count && selectedViews.Count < settings.viewsPerPass)
+				{
+					VisualKeyframe view = pass.views[nextView++];
+					if (!localizer.Map.Holds(view)) continue;
+					int overlapLimit = math.max(settings.minInliers, settings.minOverlap - pass.overlap);
+					int overlap = Overlap(newerCamera, view, overlapLimit);
+					if (overlap >= settings.minInliers)
+					{
+						selectedViews.Add(view);
+						pass.overlap += overlap;
+					}
+
+					if (Time.realtimeSinceStartupAsDouble >= deadline) return;
+				}
+
+				pendingPasses.Dequeue();
+				if (pass.overlap >= settings.minOverlap && selectedViews.Count > 0)
+				{
+					pass.views.Clear();
+					pass.views.AddRange(selectedViews);
+					passes.Add(pass);
+				}
+				else Recycle(pass);
+
+				selectedViews.Clear();
+				nextView = 0;
+			}
+
+			while (pendingPasses.TryDequeue(out OlderPass unused)) Recycle(unused);
+			if (passes.Count == 0) newerCamera = null;
+		}
+
+		// Only the editor pair log needs an exact count beyond the view and pass thresholds.
+		private int Overlap(VisualKeyframe newer, VisualKeyframe older, int overlapLimit)
+		{
+			OlderView view = LoadOlder(older, acceptOldDepths: true);
+			if (view.count < settings.minInliers) return 0;
+#if UNITY_EDITOR
+			overlapLimit = int.MaxValue;
+#endif
 			PinholeCamera camera = newer.intrinsics;
 			float width = 2 * camera.cx, height = 2 * camera.cy;
 			Pose4 toOlder = PriorToOlder(older.node);
 			float3 center = toOlder.Apply(centerB);
 			quaternion toCamera = math.conjugate(math.mul(toOlder.Rotation, rotationB));
 			int count = 0;
-			for (int i = 0; i < points.Length; i++)
+			for (int i = 0; i < view.count; i++)
 			{
-				float3 p = math.mul(toCamera, points[i] - center);
+				float3 p = math.mul(toCamera, view.rows[i].point - center);
 				if (p.z < 0.1f) continue;
 				float x = camera.fx * p.x / p.z + camera.cx, y = camera.fy * p.y / p.z + camera.cy;
-				if (x >= 0 && y >= 0 && x < width && y < height) count++;
+				if (x >= 0 && y >= 0 && x < width && y < height)
+				{
+					count++;
+					if (count >= overlapLimit) break;
+				}
 			}
 
 			return count;
@@ -1165,13 +1233,6 @@ namespace Anaglyph.XR.SharedSpaces
 			return float.IsFinite(inverseDepthSigma) ? math.min(inverseDepthSigma * depth * depth, depth) : depth;
 		}
 
-		// a landmark's range doubt along its ray in raw tracking, for KeyframeEdgeJob.depthAxisA
-		private float3 RawDoubt(Landmark l)
-		{
-			float3 direction = Pose4.RotateY(math.mul(l.reference.rotation, l.bearing), -track.CorrectionOf(l.node).yaw);
-			return direction * DepthDoubt(l.inverseDepth, l.inverseDepthSigma);
-		}
-
 		// a landmark where the tracking that made it placed it: no graph in it
 		public float3 RawPoint(Landmark l)
 		{
@@ -1182,7 +1243,7 @@ namespace Anaglyph.XR.SharedSpaces
 		// its strongest features: only their rays and descriptors, which it has from the start
 		private bool LoadNewer(VisualKeyframe keyframe)
 		{
-			if (!TryKey(keyframe.node, out keyB)) return false;
+			if (!TryKey(keyframe.node, out keyB) || IsForgotten(KnotKeys.Owner(keyB))) return false;
 			FeatureSet features = keyframe.features;
 			int rows = math.min(features.Count, NewerFeatures);
 			NativeArray<half>.Copy(features.descriptors, 0, descriptorsB, 0, rows * FeatureSet.DescriptorSize);
@@ -1199,42 +1260,67 @@ namespace Anaglyph.XR.SharedSpaces
 
 		private OlderView LoadOlder(VisualKeyframe keyframe, bool acceptOldDepths = false)
 		{
-			if (olderViews.TryGetValue(keyframe, out OlderView view) && (acceptOldDepths || view.depthRevision == localizer.Map.DepthRevision)) return view;
-			olderFeatures.Clear();
-			olderLandmarks.Clear();
-			olderPoints.Clear();
-			olderDoubts.Clear();
 			VisualMap map = localizer.Map;
-			for (int j = 0; j < keyframe.features.Count && olderFeatures.Count < pointsA.Length; j++)
+			if (olderViews.TryGetValue(keyframe, out OlderView view) &&
+			    (view.depthRevision == map.DepthRevision || acceptOldDepths && !view.refreshBeforeOverlap)) return view;
+
+			int count = 0;
+			for (int j = 0; j < keyframe.features.Count && count < gatheredRows.Length; j++)
 			{
-				if (!map.TryGetLandmark(keyframe.landmarks[j], out Landmark l) || !IsRanged(l)) continue;
-				olderFeatures.Add(j);
-				olderLandmarks.Add(keyframe.landmarks[j]);
-				olderPoints.Add(RawPoint(l));
-				olderDoubts.Add(RawDoubt(l));
+				int id = keyframe.landmarks[j];
+				if (id < 0 || !map.TryGetLandmark(id, out Landmark l) || !IsRanged(l)) continue;
+				Pose4 correction = track.CorrectionOf(l.node);
+				float3 direction = math.mul(l.reference.rotation, l.bearing);
+				gatheredRows[count++] = new RangedFeature
+				{
+					feature = j, landmark = id,
+					point = correction.ApplyInverse((float3)l.reference.position + direction / l.inverseDepth),
+					doubt = Pose4.RotateY(direction, -correction.yaw) * DepthDoubt(l.inverseDepth, l.inverseDepthSigma)
+				};
 			}
 
-			view = new OlderView { features = olderFeatures.ToArray(), landmarks = olderLandmarks.ToArray(), points = olderPoints.ToArray(), doubts = olderDoubts.ToArray(), depthRevision = map.DepthRevision };
+			view.rows ??= Array.Empty<RangedFeature>();
+			if (count > view.rows.Length)
+				view.rows = new RangedFeature[math.min(gatheredRows.Length, math.max(count, view.rows.Length * 5 / 4))];
+			Array.Copy(gatheredRows, view.rows, count);
+			view.count = count;
+			view.depthRevision = map.DepthRevision;
+			view.refreshBeforeOverlap = false;
 			olderViews[keyframe] = view;
 			return view;
 		}
 
 		private void SchedulePass(OlderPass pass)
 		{
+			using AndroidTrace trace = new("KeyframeGraph.SchedulePass");
+			if (pass.views.Count == 0) return;
 			const int d = FeatureSet.DescriptorSize;
+			Span<half> descriptors = descriptorsA.AsSpan();
 			pooledLandmarks.Clear();
 			int rows = 0;
 			foreach (VisualKeyframe keyframe in pass.views)
 			{
-				if (!TryKey(keyframe.node, out ulong key) || key == keyB) continue;
-				OlderView view = LoadOlder(keyframe);
-				for (int i = 0; i < view.features.Length && rows < pointsA.Length; i++)
+				if (!TryKey(keyframe.node, out ulong key) || key == keyB || IsForgotten(KnotKeys.Owner(key))) continue;
+				if (rows == pointsA.Length)
 				{
-					if (!pooledLandmarks.Add(view.landmarks[i])) continue;
-					NativeArray<half>.Copy(keyframe.features.descriptors, view.features[i] * d, descriptorsA, rows * d, d);
-					pointsA[rows] = view.points[i];
-					depthAxisA[rows] = view.doubts[i];
-					landmarkOfRow[rows] = view.landmarks[i];
+					// A skipped view must see pending depth refits before its next overlap test.
+					if (olderViews.TryGetValue(keyframe, out OlderView skipped) && skipped.depthRevision != localizer.Map.DepthRevision)
+					{
+						skipped.refreshBeforeOverlap = true;
+						olderViews[keyframe] = skipped;
+					}
+					continue;
+				}
+
+				OlderView view = LoadOlder(keyframe);
+				for (int i = 0; i < view.count && rows < pointsA.Length; i++)
+				{
+					ref readonly RangedFeature row = ref view.rows[i];
+					if (!pooledLandmarks.Add(row.landmark)) continue;
+					keyframe.features.descriptors.AsSpan(row.feature * d, d).CopyTo(descriptors.Slice(rows * d, d));
+					pointsA[rows] = row.point;
+					depthAxisA[rows] = row.doubt;
+					landmarkOfRow[rows] = row.landmark;
 					keyOfRow[rows] = key;
 					rows++;
 				}
@@ -1242,7 +1328,12 @@ namespace Anaglyph.XR.SharedSpaces
 
 			if (rows < settings.minInliers) return;
 			priorToOlder = PriorToOlder(pass.views[0].node);
-			for (int j = 0; j < countB; j++) raysBToOlder[j] = Pose4.RotateY(raysB[j], priorToOlder.yaw);
+			math.sincos(priorToOlder.yaw, out float sine, out float cosine);
+			for (int j = 0; j < countB; j++)
+			{
+				float3 ray = raysB[j];
+				raysBToOlder[j] = new float3(cosine * ray.x + sine * ray.z, ray.y, -sine * ray.x + cosine * ray.z);
+			}
 			PairsTried++;
 			pairBegan = Time.realtimeSinceStartup;
 #if UNITY_EDITOR
@@ -1268,24 +1359,17 @@ namespace Anaglyph.XR.SharedSpaces
 
 		private void UpdateSolve()
 		{
-			if (solving)
+			if (!solveHandle.IsCompleted) return;
+			solveHandle.Complete();
+			if (discardSolve)
 			{
-				if (!solveHandle.IsCompleted) return;
-				solveHandle.Complete();
-				if (discardSolve)
-				{
-					EndSolve();
-					return;
-				}
-
-				solveIteration++;
-				if (solveIteration < settings.iterations && largestStep[0] > SettledStep) ScheduleStep();
-				else FinishSolve();
+				EndSolve();
 				return;
 			}
 
-			if (edgesSinceSolve < settings.minNewEdges || Time.unscaledTime < nextSolve) return;
-			BeginSolve();
+			solveIteration++;
+			if (solveIteration < settings.iterations && largestStep[0] > SettledStep) ScheduleStep();
+			else FinishSolve();
 		}
 
 		// a step under this, meters or radians, ends a solve: the next solve starts from where this one stopped
@@ -1300,10 +1384,10 @@ namespace Anaglyph.XR.SharedSpaces
 		// headsets, and moves with its group
 		private void GroupKnots()
 		{
-			if (groupOf.Length < solveKnotCount)
+			groupOf.ResizeUninitialized(solveKnotCount);
+			groupFirst.ResizeUninitialized(solveKnotCount);
+			if (groupSize.Length < solveKnotCount)
 			{
-				groupOf = new int[solveKnotCount * 2];
-				groupFirst = new int[solveKnotCount * 2];
 				groupSize = new int[solveKnotCount * 2];
 				groupWas = new double4[solveKnotCount * 2];
 			}
@@ -1328,87 +1412,133 @@ namespace Anaglyph.XR.SharedSpaces
 			}
 		}
 
-		// what an edge is worth: a pair of views' by its inliers and its line of sight, read afresh so a saved map's go by the same rule
-		private KeyframeEdgeWeight WeightOf(in KeyframeEdge edge)
-		{
-			if (edge.inliers <= MeasuredTie)
-				return new KeyframeEdgeWeight
-				{
-					sight = new float3(1, 0, 0),
-					along = edge.positionInformation, across = edge.positionInformation, height = edge.positionInformation,
-					yaw = edge.yawInformation,
-				};
-
-			return WeightOfPair(settings, edge.inliers, Pose4.RotateY(edge.pointB - knots[edge.knotB].origin, (float)state[edge.knotB].w));
-		}
-
 		/// <summary>What a pair of views' edge is worth, from its inliers and the way its point lies from the camera, in the map.</summary>
-		public static KeyframeEdgeWeight WeightOfPair(Settings settings, float inliers, float3 toPoint)
-		{
-			float reach = math.length(toPoint);
-			float rootInliers = math.sqrt(inliers);
-			toPoint.y = 0;
-			float Information(float sigma) => 1f / math.square(math.max(sigma, settings.edgeSigmaFloor));
-			return new KeyframeEdgeWeight
-			{
-				sight = math.normalizesafe(toPoint, new float3(1, 0, 0)),
-				along = Information(settings.edgeAlongSpread * reach / inliers),
-				across = Information(settings.edgeAcrossSpread * reach / rootInliers),
-				height = Information(settings.edgeHeightSpread * reach / rootInliers),
-				yaw = 1f / math.square(math.radians(math.max(settings.edgeYawSpread / rootInliers, settings.edgeYawFloorDegrees))),
-			};
-		}
+		public static KeyframeEdgeWeight WeightOfPair(Settings settings, float inliers, float3 toPoint) =>
+			new EdgeWeighting(settings).WeightOfPair(inliers, toPoint);
 
-		// an edge as its knots' groups see it: its points and yaw in the frame of each group's first knot
-		private KeyframeEdge InGroups(KeyframeEdge edge)
+		private readonly struct EdgeWeighting
 		{
-			int groupB = groupOf[edge.knotB];
-			float4 b = (float4)state[edge.knotB], firstB = (float4)state[groupFirst[groupB]];
-			edge.pointB = Pose4.RotateY(Pose4.RotateY(edge.pointB, b.w) + b.xyz - firstB.xyz, -firstB.w);
-			edge.yaw -= b.w - firstB.w;
-			edge.knotB = groupB;
-			int groupA = groupOf[edge.knotA];
-			float4 a = (float4)state[edge.knotA], firstA = (float4)state[groupFirst[groupA]];
-			edge.pointA = Pose4.RotateY(Pose4.RotateY(edge.pointA, a.w) + a.xyz - firstA.xyz, -firstA.w);
-			edge.yaw += a.w - firstA.w;
-			edge.knotA = groupA;
-			return edge;
-		}
+			private readonly float alongSpread, acrossSpread, heightSpread, sigmaFloor, yawSpread, yawFloorDegrees;
 
-		// a copy of the graph: the walk and the matches go on adding to it meanwhile
-		private void BeginSolve()
-		{
-			edgesSinceSolve = 0;
-			solveKnotCount = knots.Length;
-			solveEdgeCount = edges.Length;
-			GroupKnots();
-			solveKnots = new NativeArray<KeyframeGraphKnot>(solveGroupCount, Allocator.Persistent);
-			solveEdges = new NativeArray<KeyframeEdge>(solveEdgeCount, Allocator.Persistent);
-			solveWeights = new NativeArray<KeyframeEdgeWeight>(solveEdgeCount, Allocator.Persistent);
-			solveState = new NativeArray<double4>(solveGroupCount, Allocator.Persistent);
-			for (int g = 0; g < solveGroupCount; g++)
+			public EdgeWeighting(Settings settings)
 			{
-				KeyframeGraphKnot group = knots[groupFirst[g]];
-				group.previous = group.previous >= 0 ? groupOf[group.previous] : -1;
-				group.next = -1;
-				solveKnots[g] = group;
-				solveState[g] = state[groupFirst[g]];
+				alongSpread = settings.edgeAlongSpread;
+				acrossSpread = settings.edgeAcrossSpread;
+				heightSpread = settings.edgeHeightSpread;
+				sigmaFloor = settings.edgeSigmaFloor;
+				yawSpread = settings.edgeYawSpread;
+				yawFloorDegrees = settings.edgeYawFloorDegrees;
 			}
 
-			for (int k = 0; k < solveKnotCount; k++)
-				if (knots[k].isFixed && !solveKnots[groupOf[k]].isFixed)
+			public KeyframeEdgeWeight WeightOf(in KeyframeEdge edge, float3 origin, float yaw)
+			{
+				if (edge.inliers <= MeasuredTie)
+					return new KeyframeEdgeWeight
+					{
+						sight = new float3(1, 0, 0),
+						along = edge.positionInformation, across = edge.positionInformation, height = edge.positionInformation,
+						yaw = edge.yawInformation,
+					};
+
+				return WeightOfPair(edge.inliers, Pose4.RotateY(edge.pointB - origin, yaw));
+			}
+
+			private float Information(float sigma) => 1f / math.square(math.max(sigma, sigmaFloor));
+
+			public KeyframeEdgeWeight WeightOfPair(float inliers, float3 toPoint)
+			{
+				float reach = math.length(toPoint);
+				float rootInliers = math.sqrt(inliers);
+				toPoint.y = 0;
+				return new KeyframeEdgeWeight
 				{
-					KeyframeGraphKnot group = solveKnots[groupOf[k]];
-					group.isFixed = true;
-					solveKnots[groupOf[k]] = group;
+					sight = math.normalizesafe(toPoint, new float3(1, 0, 0)),
+					along = Information(alongSpread * reach / inliers),
+					across = Information(acrossSpread * reach / rootInliers),
+					height = Information(heightSpread * reach / rootInliers),
+					yaw = 1f / math.square(math.radians(math.max(yawSpread / rootInliers, yawFloorDegrees))),
+				};
+			}
+		}
+
+		[BurstCompile]
+		private struct PrepareSolveJob : IJob
+		{
+			public NativeArray<KeyframeGraphKnot> knots;
+			public NativeArray<double4> state;
+			public NativeArray<KeyframeEdge> edges;
+			[WriteOnly] public NativeArray<KeyframeEdgeWeight> weights;
+			[ReadOnly] public NativeArray<int> groupOf, groupFirst;
+			public EdgeWeighting weighting;
+
+			public void Execute()
+			{
+#if UNITY_ANDROID && !UNITY_EDITOR
+				FixedString64Bytes traceName = "KeyframeGraph.PrepareSolve";
+				using AndroidTrace trace = new(ref traceName.ElementAt(0));
+#endif
+				bool grouped = groupFirst.Length < knots.Length;
+				for (int e = 0; e < edges.Length; e++)
+				{
+					KeyframeEdge edge = edges[e];
+					weights[e] = weighting.WeightOf(edge, knots[edge.knotB].origin, (float)state[edge.knotB].w);
+					if (!grouped) continue;
+					edge.yaw -= MoveToGroup(ref edge.knotB, ref edge.pointB);
+					edge.yaw += MoveToGroup(ref edge.knotA, ref edge.pointA);
+					edges[e] = edge;
 				}
 
-			for (int e = 0; e < solveEdgeCount; e++)
+				if (!grouped) return;
+
+				// Groups are numbered by first occurrence, so compacting in order never overwrites a later knot.
+				for (int k = 0; k < knots.Length; k++)
+				{
+					int g = groupOf[k];
+					KeyframeGraphKnot knot = knots[k];
+					if (k == groupFirst[g])
+					{
+						if (knot.previous >= 0) knot.previous = groupOf[knot.previous];
+						knot.next = -1;
+						knots[g] = knot;
+						state[g] = state[k];
+					}
+					else if (knot.isFixed)
+					{
+						KeyframeGraphKnot group = knots[g];
+						group.isFixed = true;
+						knots[g] = group;
+					}
+				}
+			}
+
+			private float MoveToGroup(ref int index, ref float3 point)
+			{
+				int knot = index;
+				index = groupOf[knot];
+				int first = groupFirst[index];
+				if (first == knot) return 0;
+				float4 from = (float4)state[knot], to = (float4)state[first];
+				point = Pose4.RotateY(Pose4.RotateY(point, from.w) + from.xyz - to.xyz, -to.w);
+				return from.w - to.w;
+			}
+		}
+
+		private void BeginSolve()
+		{
+			using AndroidTrace trace = new("KeyframeGraph.BeginSolve");
+			edgesSinceSolve = 0;
+			solveKnotCount = knots.Length;
+			GroupKnots();
+
+			// Matching and network updates can keep changing the live graph during the solve.
+			solveKnots.CopyFrom(knots.AsArray().AsReadOnlySpan());
+			solveState.CopyFrom(state.AsArray().AsReadOnlySpan());
+			solveEdges.CopyFrom(edges.AsArray().AsReadOnlySpan());
+			solveWeights.ResizeUninitialized(edges.Length);
+			for (int e = 0; !ownEdgesSolved && e < edges.Length; e++)
 			{
 				KeyframeEdge edge = edges[e];
-				ownEdgesSolved |= KnotKeys.Owner(keys[edge.knotB]) == Owner || KnotKeys.Owner(keys[edge.knotA]) == Owner;
-				solveWeights[e] = WeightOf(edge);
-				solveEdges[e] = InGroups(edge);
+				ownEdgesSolved = KnotKeys.Owner(keys[edge.knotB]) == Owner || KnotKeys.Owner(keys[edge.knotA]) == Owner;
 			}
 
 			solving = true;
@@ -1420,7 +1550,23 @@ namespace Anaglyph.XR.SharedSpaces
 
 		private void ScheduleStep()
 		{
-			solveHandle = SolveStep(solveKnots, solveEdges, solveWeights, solveState, largestStep).Schedule();
+			KeyframeGraphSolveJob step = SolveStep(solveKnots.AsArray().GetSubArray(0, solveGroupCount), solveEdges.AsArray(),
+				solveWeights.AsArray(), solveState.AsArray().GetSubArray(0, solveGroupCount), largestStep);
+			JobHandle dependency = default;
+			if (solveIteration == 0)
+			{
+				dependency = new PrepareSolveJob
+				{
+					knots = solveKnots.AsArray(),
+					state = solveState.AsArray(),
+					edges = solveEdges.AsArray(),
+					weights = solveWeights.AsArray(),
+					groupOf = groupOf.AsArray(),
+					groupFirst = groupFirst.AsArray().GetSubArray(0, solveGroupCount),
+					weighting = new EdgeWeighting(settings)
+				}.Schedule();
+			}
+			solveHandle = step.Schedule(dependency);
 			JobHandle.ScheduleBatchedJobs();
 		}
 
@@ -1440,6 +1586,7 @@ namespace Anaglyph.XR.SharedSpaces
 
 		private void FinishSolve()
 		{
+			using AndroidTrace trace = new("KeyframeGraph.FinishSolve");
 			float moved = 0;
 			bool telling = SyncBus.Active;
 			for (int g = 0; g < solveGroupCount; g++) groupWas[g] = state[groupFirst[g]];
@@ -1447,12 +1594,15 @@ namespace Anaglyph.XR.SharedSpaces
 			{
 				float3 origin = knots[k].origin;
 				int group = groupOf[k];
-				double4 before = state[k], was = groupWas[group], solved = solveState[group];
-				// its group's move, about wherever its group was
-				double turned = solved.w - was.w;
-				math.sincos(turned, out double sine, out double cosine);
-				double3 offset = before.xyz - was.xyz;
-				double4 after = new(cosine * offset.x + sine * offset.z + solved.x, offset.y + solved.y, -sine * offset.x + cosine * offset.z + solved.z, before.w + turned);
+				double4 before = state[k], after = solveState[group];
+				if (k != groupFirst[group])
+				{
+					double4 was = groupWas[group];
+					double turned = after.w - was.w;
+					math.sincos(turned, out double sine, out double cosine);
+					double3 offset = before.xyz - was.xyz;
+					after = new double4(cosine * offset.x + sine * offset.z + after.x, offset.y + after.y, -sine * offset.x + cosine * offset.z + after.z, before.w + turned);
+				}
 				float4 now = (float4)after;
 				float3 placedNow = Pose4.RotateY(origin, now.w) + now.xyz;
 				moved = math.max(moved, math.distance(Pose4.RotateY(origin, (float)before.w) + (float3)before.xyz, placedNow));
@@ -1487,7 +1637,6 @@ namespace Anaglyph.XR.SharedSpaces
 
 		private void EndSolve()
 		{
-			DisposeSolve();
 			solving = false;
 			discardSolve = false;
 		}

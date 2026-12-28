@@ -55,6 +55,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		/// <summary>Everything is unknown again.</summary>
 		public void Clear()
 		{
+			using AndroidTrace trace = new("CoarseEnvMap.Clear");
 			cells.stops.AsSpan().Clear();
 			cells.passes.AsSpan().Clear();
 		}
@@ -67,6 +68,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		/// <param name="rayEnds">World position each ray ends at, w = 0 where the sensor had no reading.</param>
 		public void AddRays(float3 eye, NativeArray<float4> rayEnds, float nearestTrusted, float farthestTrusted)
 		{
+			using AndroidTrace trace = new("CoarseEnvMap.AddRays");
 			new AddRaysJob
 			{
 				cells = cells,
@@ -137,6 +139,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		/// <summary>How many cells are known to be empty and solid. Walks the whole grid: for diagnosis.</summary>
 		public void CountKnownCells(out int empty, out int solid)
 		{
+			using AndroidTrace trace = new("CoarseEnvMap.CountKnownCells");
 			empty = solid = 0;
 			for (int i = 0; i < cells.stops.Length; i++)
 			{

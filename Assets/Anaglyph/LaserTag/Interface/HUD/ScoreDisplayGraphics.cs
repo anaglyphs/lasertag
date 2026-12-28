@@ -37,6 +37,7 @@ namespace Anaglyph.LaserTag.Interface.HUD
 		private const float NeckHalfWidth = 26.25f;
 		private const float TopRimY = 5f, TopNeckY = 55f;
 		private const float BottomNeckY = 115f, BottomRimY = 165f;
+		private const int SandSteps = 256;
 
 		private float elapsedFraction;
 		private Color sandColor = Color.white;
@@ -50,8 +51,8 @@ namespace Anaglyph.LaserTag.Interface.HUD
 
 		public void SetElapsedFraction(float fraction)
 		{
-			fraction = Mathf.Clamp01(fraction);
-			if (Mathf.Approximately(fraction, elapsedFraction)) return;
+			fraction = Mathf.Round(Mathf.Clamp01(fraction) * SandSteps) / SandSteps;
+			if (fraction == elapsedFraction) return;
 
 			elapsedFraction = fraction;
 			MarkDirtyRepaint();
@@ -59,7 +60,7 @@ namespace Anaglyph.LaserTag.Interface.HUD
 
 		private void OnCustomStyleResolved(CustomStyleResolvedEvent evt)
 		{
-			if (!evt.customStyle.TryGetValue(SandColorProperty, out Color color)) return;
+			if (!evt.customStyle.TryGetValue(SandColorProperty, out Color color) || color == sandColor) return;
 
 			sandColor = color;
 			MarkDirtyRepaint();
@@ -128,15 +129,17 @@ namespace Anaglyph.LaserTag.Interface.HUD
 			generateVisualContent += Draw;
 		}
 
-		/// <summary>Call every frame; the line eases toward the given progress.</summary>
-		public void AnimateTowardProgress(byte team, float progress)
+		public bool SetProgress(byte team, float progress, bool animate)
 		{
 			progress = Mathf.Clamp01(progress);
 			float shown = shownProgress[team];
-			if (shown == progress) return;
+			if (shown == progress) return false;
 
-			shownProgress[team] = Mathf.MoveTowards(shown, progress, ProgressPerSecond * Time.deltaTime);
+			shownProgress[team] = animate
+				? Mathf.MoveTowards(shown, progress, ProgressPerSecond * Time.deltaTime)
+				: progress;
 			MarkDirtyRepaint();
+			return shownProgress[team] != progress;
 		}
 
 		private void Draw(MeshGenerationContext context)

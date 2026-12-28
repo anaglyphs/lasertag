@@ -82,13 +82,14 @@ namespace Anaglyph.XR.SharedSpaces
 		/// <summary>Call every frame.</summary>
 		public void Update()
 		{
+			using AndroidTrace trace = new("KeyframeGraphSync.Update");
 			if (!SyncBus.Active) return;
 
 			if (SyncBus.IsAuthority)
 			{
 				poses.Clear();
 				graph.TakeSolvedPoses(poses);
-				if (poses.Count > 0) posesEvent.Raise(EncodePoses(poses));
+				if (poses.Count > 0 && SyncBus.MayHaveRemotePeers) posesEvent.Raise(EncodePoses(poses));
 			}
 
 			if (Time.unscaledTime < nextUpload || holdUploads()) return;
@@ -96,7 +97,8 @@ namespace Anaglyph.XR.SharedSpaces
 			knots.Clear();
 			edges.Clear();
 			graph.TakeToSend(knots, edges, MaxUploadBytes / SyncBytes.Size<EdgeMessage>());
-			if (knots.Count == 0 && edges.Count == 0) return;
+			// Drain local changes even in solo play. A joiner gets the current graph in its snapshot.
+			if ((knots.Count == 0 && edges.Count == 0) || !SyncBus.MayHaveRemotePeers) return;
 			if (SyncBus.IsAuthority) toldEvent.Raise(Encode(ToldMagic, knots, edges));
 			else uploadEvent.Raise(Encode(UploadMagic, knots, edges));
 		}
@@ -125,6 +127,7 @@ namespace Anaglyph.XR.SharedSpaces
 
 		private bool TryDecode(byte[] message, uint magic)
 		{
+			using AndroidTrace trace = new("KeyframeGraphSync.Decode");
 			if (message.Length < sizeof(uint) + 2 * sizeof(ushort) || SyncBytes.Read<uint>(message, 0) != magic) return false;
 			int knotSize = SyncBytes.Size<KnotMessage>(), edgeSize = SyncBytes.Size<EdgeMessage>();
 			int knotCount = SyncBytes.Read<ushort>(message, sizeof(uint));

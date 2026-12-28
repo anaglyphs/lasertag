@@ -22,6 +22,7 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 		private (ulong owner, ushort id) key;
 		private Light groupLight;
 		private int groupSize;
+		private int litMembers;
 		private float intensityPerMember;
 		private float fullGroupRange;
 
@@ -54,6 +55,7 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 		{
 			key = groupKey;
 			groupSize = size;
+			litMembers = 0;
 			intensityPerMember = memberLight.intensity;
 			fullGroupRange = memberLight.range;
 			groupLight.color = memberLight.color;
@@ -79,6 +81,8 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 
 			int liveCount = liveMembers.Count;
 			transform.position = positionSum / liveCount;
+			if (litMembers == liveCount) return;
+			litMembers = liveCount;
 			groupLight.intensity = intensityPerMember * liveCount;
 			groupLight.range = fullGroupRange * liveCount / groupSize;
 		}

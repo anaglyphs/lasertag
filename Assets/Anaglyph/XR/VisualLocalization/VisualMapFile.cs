@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using Unity.Mathematics;
 using UnityEngine;
+using UnityEngine.Pool;
 
 namespace Anaglyph.XR.VisualLocalization
 {
@@ -101,25 +102,49 @@ namespace Anaglyph.XR.VisualLocalization
 		public static VisualMapData Snapshot(VisualMap map, Func<Pose, Pose> toStorage, Quaternion toStorageRotation,
 			IEnumerable<VisualKeyframe> only = null, Func<ulong, Pose, Pose> raw = null, Func<ulong, ulong> wireNode = null)
 		{
+			using AndroidTrace trace = new("VisualMap.Snapshot");
 			VisualMapData data = new();
-			if (only == null) data.landmarks.Capacity = map.LandmarkCount;
-			int[] snapshotIds = new int[map.LandmarkIdLimit];
-			Array.Fill(snapshotIds, LandmarkNotLookedUp);
-			int[] rows = new int[XFeatExtractor.MaxKeypoints], sights = new int[XFeatExtractor.MaxKeypoints];
+			if (only == null)
+			{
+				data.keyframes.Capacity = map.Count;
+				data.landmarks.Capacity = map.LandmarkCount;
+			}
+
+			// Live updates often send just one view, even after the map has retired many landmark ids.
+			using PooledObject<Dictionary<int, int>> lease = DictionaryPool<int, int>.Get(out Dictionary<int, int> selectedIds);
+			int[] snapshotIds = only == null ? new int[map.LandmarkIdLimit] : null;
+			if (only == null && raw != null)
+			{
+				// A full save visits every live landmark. Index their owner ids in one pass.
+				Array.Fill(snapshotIds, SightsNothing);
+				foreach (Landmark landmark in map.Landmarks)
+					if (landmark.references > 0 && landmark.IsUsable)
+						snapshotIds[landmark.id] = AddLandmark(data, map, landmark, toStorage, toStorageRotation, raw, wireNode);
+			}
+			else if (snapshotIds != null) Array.Fill(snapshotIds, LandmarkNotLookedUp);
+
+			int SnapshotId(int id)
+			{
+				if (id < 0) return SightsNothing;
+				if (snapshotIds != null && snapshotIds[id] != LandmarkNotLookedUp) return snapshotIds[id];
+				if (snapshotIds == null && selectedIds.TryGetValue(id, out int found)) return found;
+				int sighted = map.TryGetLandmark(id, out Landmark landmark) && landmark.IsUsable
+					? AddLandmark(data, map, landmark, toStorage, toStorageRotation, raw, wireNode)
+					: SightsNothing;
+				if (snapshotIds != null) snapshotIds[id] = sighted;
+				else selectedIds.Add(id, sighted);
+				return sighted;
+			}
+
+			Span<int> rows = stackalloc int[XFeatExtractor.MaxKeypoints];
+			Span<int> sights = stackalloc int[XFeatExtractor.MaxKeypoints];
 			foreach (VisualKeyframe k in only ?? map.Keyframes)
 			{
 				// the features that sight a usable landmark, and the strongest retrieval ranks by
 				int count = 0;
 				for (int j = 0; j < k.features.Count; j++)
 				{
-					int id = k.landmarks[j], sighted = SightsNothing;
-					if (id >= 0)
-					{
-						if (snapshotIds[id] == LandmarkNotLookedUp)
-							snapshotIds[id] = AddLandmark(data, map, id, toStorage, toStorageRotation, raw, wireNode);
-						sighted = snapshotIds[id];
-					}
-
+					int sighted = SnapshotId(k.landmarks[j]);
 					if (sighted == SightsNothing && j >= VisualMap.RetrievalFeatures) continue;
 					rows[count] = j;
 					sights[count++] = sighted;
@@ -134,22 +159,20 @@ namespace Anaglyph.XR.VisualLocalization
 					node = wireNode?.Invoke(k.node) ?? 0,
 					owner = k.owner,
 					count = count,
-					rows = rows.AsSpan(0, count).ToArray(),
+					rows = rows.Slice(0, count).ToArray(),
 					keypoints = k.features.keypoints,
 					scores = k.features.scores,
 					descriptors = k.features.descriptors,
-					landmarks = sights.AsSpan(0, count).ToArray(),
+					landmarks = sights.Slice(0, count).ToArray(),
 				});
 			}
 
 			return data;
 		}
 
-		// the id features name a usable landmark by in the snapshot, adding it; otherwise SightsNothing
-		private static int AddLandmark(VisualMapData data, VisualMap map, int id, Func<Pose, Pose> toStorage, Quaternion toStorageRotation,
+		private static int AddLandmark(VisualMapData data, VisualMap map, Landmark l, Func<Pose, Pose> toStorage, Quaternion toStorageRotation,
 			Func<ulong, Pose, Pose> raw, Func<ulong, ulong> wireNode)
 		{
-			if (!map.TryGetLandmark(id, out Landmark l) || !l.IsUsable) return SightsNothing;
 			if (raw != null)
 			{
 				if (!l.hasWire)
@@ -175,13 +198,13 @@ namespace Anaglyph.XR.VisualLocalization
 			if (l.TryPlace(map.Anchoring, out float3 origin, out float3 direction))
 				data.landmarks.Add(new VisualMapData.Landmark
 				{
-					id = id,
+					id = l.id,
 					origin = toStorage(new Pose(origin, Quaternion.identity)).position,
 					direction = toStorageRotation * (Vector3)direction,
 					inverseDepth = l.inverseDepth,
 					inverseDepthSigma = l.inverseDepthSigma,
 				});
-			return id;
+			return l.id;
 		}
 
 		// ---- writing -----------------------------------------------------------

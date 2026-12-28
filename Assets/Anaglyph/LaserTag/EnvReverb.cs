@@ -108,6 +108,7 @@ namespace Anaglyph.LaserTag
 
 		private void ProbeRoom()
 		{
+			using AndroidTrace trace = new("EnvReverb.ProbeRoom");
 			if (!listener || !listener.isActiveAndEnabled)
 				listener = FindAnyObjectByType<AudioListener>();
 			if (!listener) return;

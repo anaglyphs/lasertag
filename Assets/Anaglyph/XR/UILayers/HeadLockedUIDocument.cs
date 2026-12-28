@@ -22,34 +22,29 @@ namespace Anaglyph.XR.UILayers
 		private float textureScale = 1.5f;
 
 		private UIDocument document;
-		private PanelSettings worldSpacePanelSettings;
-		private PanelSettings layerPanelSettings;
+		private DirectLayerPanel panel;
 		private RenderTexture layerTexture;
 		private GameObject layerObject;
 
-		private bool IsOnLayer => layerObject != null && layerObject.activeSelf;
+		public bool HasContent { get; set; } = true;
 
 		private void Awake()
 		{
 			document = GetComponent<UIDocument>();
-			worldSpacePanelSettings = document.panelSettings;
 
 			if (document.worldSpaceSizeMode != WorldSpaceSizeMode.Fixed || document.pivot != Pivot.Center)
 				Debug.LogWarning($"{name}: {nameof(HeadLockedUIDocument)} expects a fixed-size, " +
 				                 "center-pivoted document; the layer will not match it.", this);
 		}
 
-		private void LateUpdate()
-		{
-			bool layerAvailable = HeadLockedLayersFeature.IsAvailable;
+		private void LateUpdate() => ShowOnLayer(HeadLockedLayersFeature.IsAvailable);
 
-			if (layerAvailable != IsOnLayer)
-				ShowOnLayer(layerAvailable);
-		}
+		private void OnDisable() => ShowOnLayer(false);
 
 		private void OnDestroy()
 		{
-			Destroy(layerPanelSettings);
+			panel?.Destroy();
+			if (layerObject != null) Destroy(layerObject);
 
 			if (layerTexture != null)
 				layerTexture.Release();
@@ -59,13 +54,15 @@ namespace Anaglyph.XR.UILayers
 
 		private void ShowOnLayer(bool onLayer)
 		{
-			if (onLayer && layerObject == null)
+			if (layerObject == null)
+			{
+				if (!onLayer || !HasContent || !document.isActiveAndEnabled || document.panelSettings.renderMode != PanelRenderMode.WorldSpace) return;
 				CreateLayer();
+			}
 
-			document.panelSettings = onLayer ? layerPanelSettings : worldSpacePanelSettings;
-
-			if (layerObject != null)
-				layerObject.SetActive(onLayer);
+			bool visible = panel.SetAttached(onLayer && HasContent && document.isActiveAndEnabled);
+			if (layerObject.activeSelf != visible)
+				layerObject.SetActive(visible);
 		}
 
 		private void CreateLayer()
@@ -81,14 +78,7 @@ namespace Anaglyph.XR.UILayers
 			};
 			layerTexture.Create();
 
-			layerPanelSettings = Instantiate(worldSpacePanelSettings);
-			layerPanelSettings.name = layerTexture.name;
-			layerPanelSettings.renderMode = PanelRenderMode.ScreenSpaceOverlay;
-			layerPanelSettings.targetTexture = layerTexture;
-			layerPanelSettings.scaleMode = PanelScaleMode.ConstantPixelSize;
-			layerPanelSettings.scale = textureScale;
-			layerPanelSettings.clearColor = true;
-			layerPanelSettings.colorClearValue = Color.clear;
+			panel = new DirectLayerPanel(document, layerTexture, textureScale);
 
 			// built inactive so the layer registers only once fully configured
 			layerObject = new GameObject(layerTexture.name);

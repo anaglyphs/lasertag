@@ -171,11 +171,11 @@ namespace Anaglyph.XR.VisualLocalization
 		// ---- decoding ------------------------------------------------------------
 
 		/// <summary>The map, or null when the bytes aren't one this build reads.</summary>
-		public static VisualMapData Decode(byte[] bytes)
+		public static VisualMapData Decode(byte[] bytes, int offset = 0)
 		{
 			try
 			{
-				return Read(bytes);
+				return Read(bytes, offset);
 			}
 			catch (Exception e) when (e is EndOfStreamException or InvalidDataException or ArgumentException or IndexOutOfRangeException)
 			{
@@ -183,10 +183,10 @@ namespace Anaglyph.XR.VisualLocalization
 			}
 		}
 
-		private static VisualMapData Read(byte[] bytes)
+		private static VisualMapData Read(byte[] bytes, int offset)
 		{
 			Basis b = LoadBasis();
-			using MemoryStream packed = new(bytes);
+			using MemoryStream packed = new(bytes, offset, bytes.Length - offset, false);
 			using BinaryReader header = new(packed);
 			if (header.ReadUInt32() != Magic || header.ReadByte() != Version) return null;
 			int length = header.ReadInt32();

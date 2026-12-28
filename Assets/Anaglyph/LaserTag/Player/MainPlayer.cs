@@ -14,7 +14,7 @@ namespace Anaglyph.LaserTag.Player
 	{
 		private const float MaxHealth = MatchSettings.MaxHealth;
 		private const float DesaturationLevels = 255;
-		private const float FlashRednessLevels = 16;
+		private const int FlashRednessLevels = 16;
 
 		// todo move this into another component. this really doesn't belong here
 		// private OVRPassthroughLayer passthroughLayer;
@@ -70,7 +70,13 @@ namespace Anaglyph.LaserTag.Player
 			// passthroughLayer = FindFirstObjectByType<OVRPassthroughLayer>();
 		}
 
-		private void Start() => MatchReferee.StateChanged += OnMatchStateChange;
+		private void Start()
+		{
+			MatchReferee.StateChanged += OnMatchStateChange;
+			if (PassthroughStylingFeature.IsColorLutSupported)
+				PassthroughStylingFeature.PrepareTintRampAsync(Color.white, Color.red, FlashRednessLevels,
+					destroyCancellationToken).RunUntilCancelled();
+		}
 
 		private void OnEnable()
 		{
@@ -107,14 +113,10 @@ namespace Anaglyph.LaserTag.Player
 				grayscaleAmount = Mathf.Round(grayscaleAmount * DesaturationLevels) / DesaturationLevels;
 				flashRedness = Mathf.Round(flashRedness * FlashRednessLevels) / FlashRednessLevels;
 
-				Color flashEdge = Color.red;
-				flashEdge.a = flash;
-
 				PassthroughStylingFeature.SetStyle(
 					tint: Color.Lerp(Color.white, Color.red, flashRedness),
 					tintAmount: grayscaleAmount,
-					newEdgeTint: flashEdge
-					);
+					newEdgeTint: new Color(1f, 0f, 0f, flash));
 
 				damageFlash = Mathf.MoveTowards(damageFlash, 0f,
 					Time.deltaTime / Mathf.Max(0.01f, damageFlashDuration));

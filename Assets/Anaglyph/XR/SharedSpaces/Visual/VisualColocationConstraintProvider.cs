@@ -372,6 +372,7 @@ namespace Anaglyph.XR.SharedSpaces
 
 		private void Update()
 		{
+			using AndroidTrace trace = new("VisualAlignment.Update");
 			track.Model = Colocator.Instance != null ? Colocator.Instance.DriftRates : DriftModel.Default;
 			// a joiner that took over as the authority is canon now
 			if (SyncBus.IsAuthority && watch.Watching) watch.End();
@@ -441,6 +442,7 @@ namespace Anaglyph.XR.SharedSpaces
 		/// <summary>Captures the current frame, localizes it and considers the result.</summary>
 		private async void Run(Purpose purpose)
 		{
+			using AndroidTrace.Latency latency = new("VisualAlignment.Query latency");
 			queryInFlight = true;
 			try
 			{
@@ -532,6 +534,7 @@ namespace Anaglyph.XR.SharedSpaces
 		/// </summary>
 		private void Consider(Pending p, GravityPnPResult pose, ulong anchor, string description)
 		{
+			using AndroidTrace trace = new("VisualAlignment.Consider");
 			if (!IsRunning) return;
 			log.About(p.query);
 
@@ -623,6 +626,7 @@ namespace Anaglyph.XR.SharedSpaces
 
 		private void ApplyAlignment(Pending p, in MeasurementGate.Agreed agreed, ulong anchor, string description, bool rough, float sigma)
 		{
+			using AndroidTrace trace = new("VisualAlignment.Apply");
 			if (!IsAvailable)
 			{
 				log.Outcome($"{p.purpose}: not applied, {agreed.correction} found while the rig or scanner is missing");

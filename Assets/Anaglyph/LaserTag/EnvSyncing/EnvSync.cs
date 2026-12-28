@@ -3,6 +3,7 @@ using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using System.Threading;
 using Anaglyph.LaserTag.Maps;
 using Anaglyph.Netcode;
 using Anaglyph.Netcode.SyncVariables;
@@ -85,16 +86,16 @@ namespace Anaglyph.LaserTag.EnvSyncing
 		// chunks encoded and sent per Unity frame while serving a joiner
 		[SerializeField] private int snapshotChunksPerFrame = 2;
 
-		// while a joiner is still registering, the authority's scan keeps growing; the
-		// reference it registers against must grow with it, so the snapshot is refreshed
-
 		private uint unsentChange;
 		// local frames integrated since the last send, folded into the next sent frame's weight
 		private int unsentFrames;
 		private long lastSentSlot = long.MinValue;
 		private double lastSentTime = double.NegativeInfinity;
 		private uint sentFrameIndex;
-		private readonly MemoryStream sendEncoding = new();
+		private readonly MemoryStream frameEncoding = new();
+		private byte[] sendCodes = Array.Empty<byte>();
+		private bool encodingFrame;
+		private int sendGeneration;
 
 		private NativeArray<byte> receivedCodes;
 		private NativeArray<byte> chunkEncoding;
@@ -110,8 +111,16 @@ namespace Anaglyph.LaserTag.EnvSyncing
 		private readonly Dictionary<string, int> statDrops = new();
 		private float nextStatReport;
 
+		// Two full bursts from a 20-player match. Older live frames lose value during a stall.
+		private const int MaxPendingFrames = 40;
 		private readonly Queue<ArraySegment<byte>> receivedFrames = new();
+		private FrameDecode[] receiveBatch = Array.Empty<FrameDecode>();
+		private bool decodingFrames;
+		private int lastIntegrationFrame = -1;
 
+		private readonly Queue<ArraySegment<byte>> receivedChunks = new();
+		private byte[] inflatedChunk;
+		private bool decodingChunk;
 		private bool snapshotServing;
 		private readonly Queue<(ulong client, SpaceFrame context)> snapshotQueue = new();
 		private readonly Dictionary<ulong, float> lastSnapshotRequest = new();
@@ -121,6 +130,8 @@ namespace Anaglyph.LaserTag.EnvSyncing
 		private static bool CanIntegrate => SpaceManager.Instance != null && SpaceManager.Instance.Space != null && ColocationManager.HoldsSharedFrame;
 		bool IEnvIntegrationGate.CanIntegrate => CanIntegrate;
 		private bool CanSendScan => CanShareScan && CanIntegrate;
+		private bool CanSendFrame => SyncBus.MayHaveRemotePeers && CanSendScan &&
+			ColocationManager.IsLocalized && !ColocationManager.AlignmentUnconfirmed;
 		private static SpaceFrame CurrentFrame => SpaceManager.Instance != null ? SpaceManager.Instance.Frame : default;
 		private static bool FrameMatches(SpaceFrame frame) => frame.IsSet && frame == CurrentFrame;
 
@@ -146,10 +157,29 @@ namespace Anaglyph.LaserTag.EnvSyncing
 			if (EnvScanner.Instance != null)
 			{
 				EnvScanner.Instance.Cleared += OnScanCleared;
-				EnvScanner.Instance.FrameCaptured += OnFrameCaptured;
 				EnvScanner.Instance.ScanRestored += OnScanRestored;
 				EnvScanner.Instance.IntegrationGate = this;
 			}
+
+			SubscribeFrameSender();
+		}
+
+		private void OnEnable()
+		{
+			if (didStart) SubscribeFrameSender();
+		}
+
+		private void SubscribeFrameSender()
+		{
+			SyncBus.PeersChanged += HandlePeersChanged;
+			HandlePeersChanged();
+		}
+
+		private void OnDisable()
+		{
+			ResetPendingSend();
+			SyncBus.PeersChanged -= HandlePeersChanged;
+			if (EnvScanner.Instance != null) EnvScanner.Instance.FrameCaptured -= OnFrameCaptured;
 		}
 
 		private void OnDestroy()
@@ -159,13 +189,12 @@ namespace Anaglyph.LaserTag.EnvSyncing
 			if (EnvScanner.Instance != null)
 			{
 				EnvScanner.Instance.Cleared -= OnScanCleared;
-				EnvScanner.Instance.FrameCaptured -= OnFrameCaptured;
 				EnvScanner.Instance.ScanRestored -= OnScanRestored;
 				EnvScanner.Instance.IntegrationGate = null;
 			}
 
 			syncGeneration++;
-			ClearReceivedFrames();
+			ClearIncoming();
 
 			if (receivedCodes.IsCreated) receivedCodes.Dispose();
 			if (chunkEncoding.IsCreated) chunkEncoding.Dispose();
@@ -181,20 +210,37 @@ namespace Anaglyph.LaserTag.EnvSyncing
 			ColocationManager.LocalizedChanged -= OnLocalizedChanged;
 		}
 
-		private void ClearReceivedFrames()
+		private void ClearIncoming()
 		{
-			while (receivedFrames.TryDequeue(out ArraySegment<byte> received))
-				ArrayPool<byte>.Shared.Return(received.Array);
+			while (receivedFrames.TryDequeue(out ArraySegment<byte> frame))
+				ArrayPool<byte>.Shared.Return(frame.Array);
+			while (receivedChunks.TryDequeue(out ArraySegment<byte> chunk))
+				ArrayPool<byte>.Shared.Return(chunk.Array);
+		}
+
+		private void ResetPendingSend()
+		{
+			sendGeneration++;
+			unsentChange = 0;
+			unsentFrames = 0;
+		}
+
+		private void HandlePeersChanged()
+		{
+			ResetPendingSend();
+			lastSentSlot = long.MinValue;
+			lastSentTime = double.NegativeInfinity;
+			EnvScanner scanner = EnvScanner.Instance;
+			if (scanner == null) return;
+			scanner.FrameCaptured -= OnFrameCaptured;
+			if (SyncBus.MayHaveRemotePeers) scanner.FrameCaptured += OnFrameCaptured;
 		}
 
 		private void ResetSendState()
 		{
-			unsentChange = 0;
-			unsentFrames = 0;
-			lastSentSlot = long.MinValue;
-			lastSentTime = double.NegativeInfinity;
+			if (didStart && isActiveAndEnabled) HandlePeersChanged();
 			requestedScan = default;
-			ClearReceivedFrames();
+			ClearIncoming();
 			snapshotQueue.Clear();
 			lastSnapshotRequest.Clear();
 		}
@@ -220,7 +266,12 @@ namespace Anaglyph.LaserTag.EnvSyncing
 				EnvScanner.Instance.Clear();
 		}
 
-		private void OnLocalizedChanged(bool isLocalized) => HandleScannerActivity();
+		private void OnLocalizedChanged(bool isLocalized)
+		{
+			if (!isLocalized) ResetPendingSend();
+			HandleScannerActivity();
+		}
+
 		private void OnNetcodeStateChanged(NetcodeState state) => HandleScannerActivity();
 
 		private void HandleScannerActivity()
@@ -268,11 +319,11 @@ namespace Anaglyph.LaserTag.EnvSyncing
 				Debug.Log($"[{nameof(EnvSync)}] requested a scan snapshot from the authority");
 			}
 
-			for (int i = 0; i < framesIntegratedPerUpdate && receivedFrames.TryDequeue(out ArraySegment<byte> received); i++)
-			{
-				IntegrateReceivedFrame(received);
-				ArrayPool<byte>.Shared.Return(received.Array);
-			}
+			if (!decodingFrames && receivedFrames.Count > 0 && framesIntegratedPerUpdate > 0)
+				DecodeFrames(syncGeneration).RunUntilCancelled();
+
+			if (!decodingChunk && receivedChunks.TryDequeue(out ArraySegment<byte> chunk))
+				ReceiveChunk(chunk, syncGeneration).RunUntilCancelled();
 
 			if (!snapshotServing && snapshotQueue.Count > 0)
 				ServeSnapshots(syncGeneration).RunUntilCancelled();
@@ -280,6 +331,7 @@ namespace Anaglyph.LaserTag.EnvSyncing
 			ReportStats();
 		}
 
+		[System.Diagnostics.Conditional("UNITY_EDITOR"), System.Diagnostics.Conditional("DEVELOPMENT_BUILD")]
 		private void Drop(string reason)
 		{
 			statDrops.TryGetValue(reason, out int n);
@@ -315,58 +367,88 @@ namespace Anaglyph.LaserTag.EnvSyncing
 		/// </summary>
 		private void OnFrameCaptured(EnvScanner.CapturedFrame captured)
 		{
-			if (!SyncBus.Active) { unsentChange = 0; unsentFrames = 0; return; }
-			if (!CanSendScan || !ColocationManager.IsLocalized || ColocationManager.AlignmentUnconfirmed)
+			if (!CanSendFrame)
 			{
-				unsentChange = 0;
-				unsentFrames = 0;
+				ResetPendingSend();
 				Drop("local frame: cannot send (not localized / not shareable / gate closed)");
 				return;
 			}
 
 			unsentChange += captured.change;
 			unsentFrames++;
-
-			// sends sit in per-player slots of the period, so headsets looking at the same
-			// surface tend to take turns rather than both sending the first frame they see
-			double period = Math.Max(minSecondsBetweenSends, 0.01f);
-			double phase = SyncBus.LocalClientId % 8 / 8.0 * period;
-			long slot = (long)Math.Floor((Time.unscaledTimeAsDouble - phase) / period);
-			if (slot == lastSentSlot) return;
+			if (encodingFrame || CurrentSendSlot() == lastSentSlot) return;
 
 			bool refreshDue = Time.unscaledTimeAsDouble - lastSentTime >= maxSecondsBetweenSends;
 			if (captured.change < frameChangeThreshold && unsentChange < unsentChangeThreshold && !refreshDue) { statHeld++; return; }
 
-			// peers integrate this frame once, with the weight of every local frame it stands
-			// for, so their voxels move and settle as far as ours did. capped at the settle
-			// count, beyond which extra weight changes nothing
+			using AndroidTrace trace = new("EnvSync.QueueFrame");
 			DepthFrameHeader header = captured.header;
 			header.weight = (ushort)Math.Clamp(unsentFrames, 1, MaxFrameWeight);
 
-			// encoded behind room for the payload header, into the stream kept for sends
-			sendEncoding.SetLength(FramePayloadHeaderBytes);
-			sendEncoding.Position = FramePayloadHeaderBytes;
-			DepthFrameCodec.Encode(header, captured.codes, compression, sendEncoding);
-			int payloadSize = (int)sendEncoding.Length;
+			// The scanner owns the readback only until this callback returns.
+			if (sendCodes.Length != captured.codes.Length) sendCodes = new byte[captured.codes.Length];
+			captured.codes.CopyTo(sendCodes);
+			SendFrame(header, compression, CurrentFrame, sendGeneration).RunUntilCancelled();
+		}
 
-			if (payloadSize > MaxFrameBytes)
+		private long CurrentSendSlot()
+		{
+			double period = Math.Max(minSecondsBetweenSends, 0.01f);
+			double phase = SyncBus.LocalClientId % 8 / 8.0 * period;
+			return (long)Math.Floor((Time.unscaledTimeAsDouble - phase) / period);
+		}
+
+		private async Awaitable SendFrame(DepthFrameHeader header, DepthFrameCompression format, SpaceFrame context, int generation)
+		{
+			CancellationToken cancellation = destroyCancellationToken;
+			uint change = unsentChange;
+			int frames = unsentFrames;
+			encodingFrame = true;
+			try
 			{
-				Debug.LogWarning($"[{nameof(EnvSync)}] Frame payload ({payloadSize}B) exceeds the unreliable cap ({MaxFrameBytes}B)");
-				return;
+				await Awaitable.BackgroundThreadAsync();
+				try
+				{
+					using AndroidTrace encode = new("EnvSync.EncodeFrame");
+					frameEncoding.SetLength(FramePayloadHeaderBytes);
+					frameEncoding.Position = FramePayloadHeaderBytes;
+					DepthFrameCodec.Encode(header, sendCodes.AsSpan(), format, frameEncoding);
+				}
+				finally
+				{
+					await Awaitable.MainThreadAsync();
+				}
+
+				cancellation.ThrowIfCancellationRequested();
+				if (generation != sendGeneration || !isActiveAndEnabled || !CanSendFrame || !FrameMatches(context)) return;
+
+				using AndroidTrace trace = new("EnvSync.SendFrame");
+				int payloadSize = (int)frameEncoding.Length;
+				if (payloadSize > MaxFrameBytes)
+				{
+					Debug.LogWarning($"[{nameof(EnvSync)}] Frame payload ({payloadSize}B) exceeds the unreliable cap ({MaxFrameBytes}B)");
+					return;
+				}
+
+				byte[] payload = frameEncoding.GetBuffer();
+				SyncBytes.Write(payload, 0, FramePayloadMagic);
+				WriteContext(payload, context);
+				SyncBytes.Write(payload, FrameIndexOffset, ++sentFrameIndex);
+				frameEvent.Raise(new ArraySegment<byte>(payload, 0, payloadSize));
+				statSent++;
+				statSentBytes += payloadSize;
+
+				// Readbacks that arrived during compression still count towards the next send.
+				if (generation != sendGeneration) return;
+				unsentChange -= change;
+				unsentFrames -= frames;
+				lastSentSlot = CurrentSendSlot();
+				lastSentTime = Time.unscaledTimeAsDouble;
 			}
-
-			byte[] payload = sendEncoding.GetBuffer();
-			SyncBytes.Write(payload, 0, FramePayloadMagic);
-			WriteContext(payload, CurrentFrame);
-			SyncBytes.Write(payload, FrameIndexOffset, ++sentFrameIndex);
-
-			frameEvent.Raise(new ArraySegment<byte>(payload, 0, payloadSize));
-			statSent++; statSentBytes += payloadSize;
-
-			lastSentSlot = slot;
-			lastSentTime = Time.unscaledTimeAsDouble;
-			unsentChange = 0;
-			unsentFrames = 0;
+			finally
+			{
+				encodingFrame = false;
+			}
 		}
 
 		// matches maxIntegCountSettle in EnvScanner.compute
@@ -378,43 +460,132 @@ namespace Anaglyph.LaserTag.EnvSyncing
 			// this frame was captured from
 			if (sender == SyncBus.LocalClientId) return;
 
-			// the payload is valid only now, and the frame waits for Update
-			byte[] kept = ArrayPool<byte>.Shared.Rent(payload.Count);
-			Buffer.BlockCopy(payload.Array, payload.Offset, kept, 0, payload.Count);
-			receivedFrames.Enqueue(new ArraySegment<byte>(kept, 0, payload.Count));
-		}
-
-		// checked when integrated, not when received: the context may change while it waits
-		private void IntegrateReceivedFrame(ArraySegment<byte> payload)
-		{
-			if (!CanShareScan) { Drop("frame: colocation method not shareable"); return; }
-			if (!EnvScanner.Instance) { Drop("frame: no scanner"); return; }
-			// a peer's frame is in the shared frame; until this headset is in it too, the
-			// frame would land in the wrong place
-			if (!ColocationManager.HoldsSharedFrame) { Drop("frame: not in the shared frame yet"); return; }
-
 			if (payload.Count < FramePayloadHeaderBytes || payload.Count > MaxFrameBytes) { Drop("frame: bad size"); return; }
 			if (SyncBytes.Read<uint>(payload, 0) != FramePayloadMagic) { Drop("frame: bad magic"); return; }
-			if (!FrameMatches(ReadContext(payload))) { Drop("frame: space/frame/scan context mismatch"); return; }
 
-			if (!DepthFrameCodec.TryReadHeader(payload, FramePayloadHeaderBytes, out DepthFrameHeader header)) { Drop("frame: bad header"); return; }
+			if (receivedFrames.Count >= MaxPendingFrames)
+			{
+				using AndroidTrace trace = new("EnvSync.FrameBacklog");
+				ArrayPool<byte>.Shared.Return(receivedFrames.Dequeue().Array);
+				Drop("frame: receive backlog");
+			}
 
-			if (!receivedCodes.IsCreated || receivedCodes.Length != header.PackedBytes)
+			receivedFrames.Enqueue(KeepPayload(payload));
+		}
+
+		private static ArraySegment<byte> KeepPayload(ArraySegment<byte> payload)
+		{
+			byte[] kept = ArrayPool<byte>.Shared.Rent(payload.Count);
+			Buffer.BlockCopy(payload.Array, payload.Offset, kept, 0, payload.Count);
+			return new ArraySegment<byte>(kept, 0, payload.Count);
+		}
+
+		private struct FrameDecode
+		{
+			public ArraySegment<byte> payload;
+			public DepthFrameHeader header;
+			public byte[] codes;
+			public bool decoded;
+
+			public void Decode()
+			{
+				using AndroidTrace trace = new("EnvSync.DecodeFrame");
+				if (codes == null || codes.Length < header.PackedBytes) codes = new byte[header.PackedBytes];
+				decoded = DepthFrameCodec.Decode(payload, FramePayloadHeaderBytes, header, codes.AsSpan(0, header.PackedBytes));
+			}
+		}
+
+		private int TakeFrameBatch()
+		{
+			int count = 0;
+			int limit = Math.Min(framesIntegratedPerUpdate, receivedFrames.Count);
+			if (receiveBatch.Length < limit) Array.Resize(ref receiveBatch, limit);
+			bool ready = CanShareScan && EnvScanner.Instance && ColocationManager.HoldsSharedFrame;
+			for (int i = 0; i < limit; i++)
+			{
+				ArraySegment<byte> payload = receivedFrames.Dequeue();
+				if (!ready || !FrameMatches(ReadContext(payload)))
+					Drop("frame: outside shared frame");
+				else if (!DepthFrameCodec.TryReadHeader(payload, FramePayloadHeaderBytes, out receiveBatch[count].header))
+					Drop("frame: bad header");
+				else
+				{
+					receiveBatch[count++].payload = payload;
+					continue;
+				}
+
+				ArrayPool<byte>.Shared.Return(payload.Array);
+			}
+
+			return count;
+		}
+
+		private async Awaitable DecodeBatch(int count)
+		{
+			await Awaitable.BackgroundThreadAsync();
+			try
+			{
+				for (int i = 0; i < count; i++) receiveBatch[i].Decode();
+			}
+			finally
+			{
+				await Awaitable.MainThreadAsync();
+			}
+		}
+
+		private async Awaitable DecodeFrames(int generation)
+		{
+			CancellationToken cancellation = destroyCancellationToken;
+			decodingFrames = true;
+			try
+			{
+				// Start the next batch as soon as this one lands, even when the worker returned after Update.
+				while (receivedFrames.Count > 0 && generation == syncGeneration)
+				{
+					int count = TakeFrameBatch();
+					if (count == 0) return;
+					try
+					{
+						await DecodeBatch(count);
+						cancellation.ThrowIfCancellationRequested();
+						if (lastIntegrationFrame == Time.frameCount) await Awaitable.NextFrameAsync(cancellation);
+						if (generation != syncGeneration || !isActiveAndEnabled || !CanShareScan || !EnvScanner.Instance || !ColocationManager.HoldsSharedFrame) return;
+						lastIntegrationFrame = Time.frameCount;
+						for (int i = 0; i < count; i++) IntegrateReceivedFrame(receiveBatch[i]);
+					}
+					finally
+					{
+						for (int i = 0; i < count; i++)
+						{
+							ArrayPool<byte>.Shared.Return(receiveBatch[i].payload.Array);
+							receiveBatch[i].payload = default;
+						}
+					}
+				}
+			}
+			finally
+			{
+				decodingFrames = false;
+			}
+		}
+
+		private void IntegrateReceivedFrame(in FrameDecode frame)
+		{
+			using AndroidTrace trace = new("EnvSync.IntegrateFrame");
+			if (!frame.decoded) { Drop("frame: decode failed"); return; }
+			if (!FrameMatches(ReadContext(frame.payload))) { Drop("frame: context mismatch"); return; }
+			int size = frame.header.PackedBytes;
+			if (!receivedCodes.IsCreated || receivedCodes.Length != size)
 			{
 				if (receivedCodes.IsCreated) receivedCodes.Dispose();
-				receivedCodes = new NativeArray<byte>(header.PackedBytes, Allocator.Persistent);
+				receivedCodes = new NativeArray<byte>(size, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
 			}
 
-			if (!DepthFrameCodec.Decode(payload, FramePayloadHeaderBytes, header, receivedCodes))
-			{
-				Drop("frame: decode failed");
-				return;
-			}
-
-			if (EnvScanner.Instance.IntegrateFrame(header, receivedCodes))
+			NativeArray<byte>.Copy(frame.codes, receivedCodes, size);
+			if (EnvScanner.Instance.IntegrateFrame(frame.header, receivedCodes))
 			{
 				statReceived++;
-				statReceivedBytes += payload.Count;
+				statReceivedBytes += frame.payload.Count;
 			}
 			else Drop("frame: scanner refused");
 		}
@@ -430,7 +601,7 @@ namespace Anaglyph.LaserTag.EnvSyncing
 		/// </summary>
 		private void OnScanRestored()
 		{
-			if (!SyncBus.Active || !SyncBus.IsAuthority || !CanShareScan || !CurrentFrame.IsSet) return;
+			if (!SyncBus.MayHaveRemotePeers || !SyncBus.IsAuthority || !CanShareScan || !CurrentFrame.IsSet) return;
 			snapshotQueue.Enqueue((EveryPeer, CurrentFrame));
 		}
 
@@ -447,75 +618,114 @@ namespace Anaglyph.LaserTag.EnvSyncing
 			snapshotQueue.Enqueue((sender, context));
 		}
 
-		/// <summary>
-		/// Reads back every chunk this headset holds and sends each to the requester,
-		/// a few per Unity frame so the GPU and the wire are never saturated
-		/// </summary>
+		private static int MaxEncodedBytes(int voxels) => voxels * EnvScanner.Voxel.stride + voxels / 64 + 64;
+
+		private bool CanServe(int generation, SpaceFrame context) =>
+			this && generation == syncGeneration && SyncBus.IsAuthority && SyncBus.MayHaveRemotePeers && FrameMatches(context);
+
+		private static bool HasRecipient(ulong client) => client == EveryPeer || SyncBus.MayHavePeer(client);
+
+		/// <summary>Joiners waiting for the same scan share one readback and compression per chunk.</summary>
 		private async Awaitable ServeSnapshots(int generation)
 		{
 			EnvScanner scanner = EnvScanner.Instance;
-			if (scanner == null)
+			if (scanner == null || !SyncBus.IsAuthority || !SyncBus.MayHaveRemotePeers)
 			{
 				snapshotQueue.Clear();
 				return;
 			}
 
+			CancellationToken cancellation = destroyCancellationToken;
+			using EnvScanner.ChunkReadbackBuffer readback = scanner.CreateChunkReadbackBuffer();
+			using NativeList<byte> encoding = new(MaxEncodedBytes(readback.data.Length), Allocator.Persistent);
+			using MemoryStream sendEncoding = new();
+			List<ulong> recipients = new();
 			snapshotServing = true;
-			EnvScanner.ChunkReadbackBuffer readback = scanner.CreateChunkReadbackBuffer();
-			NativeList<byte> encoding = new(Allocator.Persistent);
-
 			try
 			{
-				while (generation == syncGeneration && SyncBus.Active && snapshotQueue.TryDequeue(out (ulong client, SpaceFrame context) request))
+				while (generation == syncGeneration && snapshotQueue.Count > 0)
 				{
+					SpaceFrame context = CurrentFrame;
+					recipients.Clear();
+					while (snapshotQueue.TryDequeue(out (ulong client, SpaceFrame context) request))
+					{
+						if (request.context != context || !HasRecipient(request.client)) continue;
+						if (recipients.Contains(EveryPeer) || recipients.Contains(request.client)) continue;
+						if (request.client == EveryPeer) recipients.Clear();
+						recipients.Add(request.client);
+					}
+					if (recipients.Count == 0 || !CanServe(generation, context)) continue;
+
 					List<int> chunkIndices = await scanner.ReadbackStoredChunks();
-					if (!this || generation != syncGeneration) return;
+					if (!CanServe(generation, context)) return;
 					if (chunkIndices == null) continue;
 
+					ulong[] targets = new ulong[recipients.Count];
+					int sendFrame = -1;
 					int sentThisFrame = 0;
-
 					foreach (int chunkIndex in chunkIndices)
 					{
-						if (generation != syncGeneration || !SyncBus.Active || !FrameMatches(request.context)) break;
-
+						recipients.RemoveAll(static client => !HasRecipient(client));
+						if (recipients.Count == 0) break;
 						bool ok = await scanner.ReadbackChunkInto(chunkIndex, readback);
-						if (!this || generation != syncGeneration) return;
+						if (!CanServe(generation, context)) return;
 						if (!ok) continue;
 
-						VolumeRLE.EncodeChunkNow(readback.data, encoding);
+						using (new AndroidTrace("EnvSync.PackChunk"))
+							VolumeRLE.EncodeChunkNow(readback.data, encoding);
 
-						// a fully observed chunk's run-length data is ~64KB of near-identical
-						// pairs; deflated it is a few KB. Any size goes: the bus splits and paces it
-						sendEncoding.SetLength(ChunkPayloadHeaderBytes);
-						sendEncoding.Position = ChunkPayloadHeaderBytes;
-						DepthFrameCodec.Deflate(encoding.AsArray(), sendEncoding);
+						NativeArray<byte> packed = encoding.AsArray();
+						await Awaitable.BackgroundThreadAsync();
+						try
+						{
+							using AndroidTrace trace = new("EnvSync.CompressChunk");
+							sendEncoding.SetLength(ChunkPayloadHeaderBytes);
+							sendEncoding.Position = ChunkPayloadHeaderBytes;
+							DepthFrameCodec.Deflate(packed, sendEncoding);
+						}
+						finally
+						{
+							await Awaitable.MainThreadAsync();
+						}
 
+						if (!CanServe(generation, context)) return;
 						byte[] payload = sendEncoding.GetBuffer();
 						SyncBytes.Write(payload, 0, ChunkPayloadMagic);
-						WriteContext(payload, request.context);
+						WriteContext(payload, context);
 						SyncBytes.Write(payload, ChunkIndexOffset, chunkIndex);
-
 						ArraySegment<byte> chunk = new(payload, 0, (int)sendEncoding.Length);
-						if (request.client == EveryPeer) chunkEvent.Raise(chunk);
-						else chunkEvent.RaiseTo(request.client, chunk);
-						statChunksSent++;
-
-						if (++sentThisFrame >= snapshotChunksPerFrame)
+						if (sendFrame == Time.frameCount && sentThisFrame >= snapshotChunksPerFrame)
 						{
-							sentThisFrame = 0;
-							await Awaitable.NextFrameAsync();
+							await Awaitable.NextFrameAsync(cancellation);
+							if (!CanServe(generation, context)) return;
 						}
+						if (sendFrame != Time.frameCount)
+						{
+							sendFrame = Time.frameCount;
+							sentThisFrame = 0;
+						}
+
+						using AndroidTrace send = new("EnvSync.SendChunk");
+						if (recipients[0] == EveryPeer)
+						{
+							chunkEvent.Raise(chunk);
+							statChunksSent++;
+						}
+						else
+						{
+							int count = 0;
+							foreach (ulong client in recipients)
+								if (HasRecipient(client)) targets[count++] = client;
+							if (count == 0) break;
+							chunkEvent.RaiseToPeers(targets.AsSpan(0, count), chunk);
+							statChunksSent += count;
+						}
+						sentThisFrame++;
 					}
 				}
 			}
-			catch (Exception e)
-			{
-				Debug.LogException(e, this);
-			}
 			finally
 			{
-				readback.Dispose();
-				encoding.Dispose();
 				snapshotServing = false;
 			}
 		}
@@ -524,36 +734,66 @@ namespace Anaglyph.LaserTag.EnvSyncing
 		{
 			if (sender == SyncBus.LocalClientId) return;
 			if (!CanShareScan || !EnvScanner.Instance) { Drop("chunk: not shareable"); return; }
-
 			if (payload.Count < ChunkPayloadHeaderBytes) { Drop("chunk: bad size"); return; }
 			if (SyncBytes.Read<uint>(payload, 0) != ChunkPayloadMagic) { Drop("chunk: bad magic"); return; }
 			if (!FrameMatches(ReadContext(payload))) { Drop("chunk: context mismatch"); return; }
-
 			int chunkIndex = SyncBytes.Read<int>(payload, ChunkIndexOffset);
 			if (chunkIndex < 0 || chunkIndex >= EnvScanner.Instance.ChunkTableLength) { Drop("chunk: bad index"); return; }
 
-			EnvScanner scanner = EnvScanner.Instance;
-			int voxelCount = scanner.VoxPerChunkDim * scanner.VoxPerChunkDim * scanner.VoxPerChunkDim;
-			if (!receivedVoxels.IsCreated || receivedVoxels.Length != voxelCount)
+			receivedChunks.Enqueue(KeepPayload(payload));
+		}
+
+		private async Awaitable ReceiveChunk(ArraySegment<byte> payload, int generation)
+		{
+			CancellationToken cancellation = destroyCancellationToken;
+			decodingChunk = true;
+			try
 			{
-				if (receivedVoxels.IsCreated) receivedVoxels.Dispose();
-				receivedVoxels = new NativeArray<EnvScanner.Voxel>(voxelCount, Allocator.Persistent);
-			}
+				EnvScanner scanner = EnvScanner.Instance;
+				if (!scanner || !FrameMatches(ReadContext(payload))) return;
+				int side = scanner.VoxPerChunkDim;
+				int voxels = side * side * side;
+				int capacity = MaxEncodedBytes(voxels);
+				if (inflatedChunk == null || inflatedChunk.Length != capacity) inflatedChunk = new byte[capacity];
 
-			// worst case RLE: every voxel raw, plus a control byte per run
-			int maxRle = voxelCount * EnvScanner.Voxel.stride + voxelCount / 64 + 64;
-			if (!chunkEncoding.IsCreated || chunkEncoding.Length != maxRle)
+				int length;
+				bool valid;
+				await Awaitable.BackgroundThreadAsync();
+				try
+				{
+					using AndroidTrace trace = new("EnvSync.InflateChunk");
+					valid = DepthFrameCodec.TryInflate(payload, ChunkPayloadHeaderBytes, inflatedChunk, capacity, out length);
+				}
+				finally
+				{
+					await Awaitable.MainThreadAsync();
+				}
+
+				cancellation.ThrowIfCancellationRequested();
+				if (generation != syncGeneration || !scanner || !CanShareScan || !FrameMatches(ReadContext(payload))) return;
+				using AndroidTrace upload = new("EnvSync.ReceiveChunk");
+				if (!valid) { Drop("chunk: inflate failed"); return; }
+
+				if (!receivedVoxels.IsCreated || receivedVoxels.Length != voxels)
+				{
+					if (receivedVoxels.IsCreated) receivedVoxels.Dispose();
+					if (chunkEncoding.IsCreated) chunkEncoding.Dispose();
+					receivedVoxels = new NativeArray<EnvScanner.Voxel>(voxels, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
+					chunkEncoding = new NativeArray<byte>(capacity, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
+				}
+
+				NativeArray<byte>.Copy(inflatedChunk, chunkEncoding, length);
+				if (!VolumeRLE.DecodeChunkNow(chunkEncoding.GetSubArray(0, length), receivedVoxels)) { Drop("chunk: decode failed"); return; }
+
+				int chunkIndex = SyncBytes.Read<int>(payload, ChunkIndexOffset);
+				if (scanner.UploadChunk(chunkIndex, receivedVoxels)) statChunksReceived++;
+				else Drop("chunk: scanner refused");
+			}
+			finally
 			{
-				if (chunkEncoding.IsCreated) chunkEncoding.Dispose();
-				chunkEncoding = new NativeArray<byte>(maxRle, Allocator.Persistent);
+				ArrayPool<byte>.Shared.Return(payload.Array);
+				decodingChunk = false;
 			}
-
-			if (!DepthFrameCodec.TryInflate(payload, ChunkPayloadHeaderBytes, chunkEncoding, out int encodedLength)) { Drop("chunk: inflate failed"); return; }
-
-			if (!VolumeRLE.DecodeChunkNow(chunkEncoding.GetSubArray(0, encodedLength), receivedVoxels)) { Drop("chunk: decode failed"); return; }
-
-			if (scanner.UploadChunk(chunkIndex, receivedVoxels)) statChunksReceived++;
-			else Drop("chunk: scanner refused");
 		}
 
 		// ---- payload helpers ---------------------------------------------------

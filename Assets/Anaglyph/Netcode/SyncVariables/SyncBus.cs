@@ -1,7 +1,6 @@
 using System;
 using System.Buffers;
 using System.Collections.Generic;
-using System.Linq;
 using Unity.Netcode;
 using UnityEngine;
 
@@ -51,6 +50,26 @@ namespace Anaglyph.Netcode.SyncVariables
 		// bus and every endpoint is purely local.
 		public static bool Active => Current != null && Current.IsSpawned;
 
+		// Only the host can rule out a recipient. A client's roster can be incomplete.
+		public static bool MayHaveRemotePeers
+		{
+			get
+			{
+				if (!Active) return false;
+				NetworkManager manager = Current.NetworkManager;
+				if (manager == null || !manager.IsHost) return true;
+				IReadOnlyList<ulong> clients = manager.ConnectedClientsIds;
+				return clients == null || clients.Count != 1 || clients[0] != manager.LocalClientId;
+			}
+		}
+
+		public static bool MayHavePeer(ulong clientId)
+		{
+			if (!Active || clientId == LocalClientId) return false;
+			IReadOnlyList<ulong> clients = Current.NetworkManager != null ? Current.NetworkManager.ConnectedClientsIds : null;
+			return clients == null || Contains(clients, clientId);
+		}
+
 		// Whether the local peer may mutate endpoints directly. True when it owns the
 		// bus, or when there is no bus at all (offline / not yet connected).
 		public static bool IsAuthority => !Active || Current.HasAuthority;
@@ -63,6 +82,7 @@ namespace Anaglyph.Netcode.SyncVariables
 		// before any endpoint's Synced fires.
 		public static event Action Activated = delegate { };
 		public static event Action Deactivated = delegate { };
+		public static event Action PeersChanged = delegate { };
 
 		// The bus changed owner; argument is whether the local peer is now authority.
 		public static event Action<bool> AuthorityChanged = delegate { };
@@ -78,6 +98,7 @@ namespace Anaglyph.Netcode.SyncVariables
 			Current = null;
 			Activated = delegate { };
 			Deactivated = delegate { };
+			PeersChanged = delegate { };
 			AuthorityChanged = delegate { };
 		}
 
@@ -175,12 +196,14 @@ namespace Anaglyph.Netcode.SyncVariables
 		// Authority → everyone else: an already-applied change.
 		internal static void SendBroadcast(uint id, byte[] data)
 		{
+			using AndroidTrace trace = new("SyncBus.SendBroadcast");
 			if (Active) Current.BroadcastRpc(id, data);
 		}
 
 		// Any peer → authority: a proposed change or a via-authority event.
 		internal static void SendRequest(uint id, byte[] data)
 		{
+			using AndroidTrace trace = new("SyncBus.SendRequest");
 			if (Active) Current.RequestRpc(id, data);
 		}
 
@@ -189,6 +212,7 @@ namespace Anaglyph.Netcode.SyncVariables
 		// queued for everyone else (see "large messages").
 		internal static void SendDirect(uint id, ArraySegment<byte> data)
 		{
+			using AndroidTrace trace = new("SyncBus.SendDirect");
 			if (!Active) return;
 			if (data.Count <= ReliablePieceBytes && !outgoing.ContainsKey((id, Everyone)))
 			{
@@ -198,7 +222,7 @@ namespace Anaglyph.Netcode.SyncVariables
 
 			if (endpoints.TryGetValue(id, out SyncEndpoint endpoint))
 				endpoint.ApplyDirectBorrowed(LocalClientId, data);
-			Enqueue(id, Everyone, data);
+			Enqueue(id, stackalloc ulong[] { Everyone }, data);
 		}
 
 		// Any peer → everyone else, unreliable: split into pieces that each fit NGO's
@@ -206,6 +230,7 @@ namespace Anaglyph.Netcode.SyncVariables
 		// list). Does not invoke locally.
 		internal static void SendDirectUnreliable(uint id, ArraySegment<byte> data)
 		{
+			using AndroidTrace trace = new("SyncBus.SendUnreliable");
 			if (!Active) return;
 
 			int count = Mathf.Max(1, (data.Count + UnreliablePieceBytes - 1) / UnreliablePieceBytes);
@@ -230,6 +255,7 @@ namespace Anaglyph.Netcode.SyncVariables
 		// snapshot for a joiner), relayed like any other RPC. Does not invoke locally.
 		internal static void SendDirectTo(uint id, ulong target, ArraySegment<byte> data)
 		{
+			using AndroidTrace trace = new("SyncBus.SendDirectTo");
 			if (!Active) return;
 			if (data.Count <= ReliablePieceBytes && !outgoing.ContainsKey((id, target)))
 			{
@@ -237,7 +263,20 @@ namespace Anaglyph.Netcode.SyncVariables
 				return;
 			}
 
-			Enqueue(id, target, data);
+			Enqueue(id, stackalloc ulong[] { target }, data);
+		}
+
+		internal static void SendDirectToPeers(uint id, ReadOnlySpan<ulong> peers, ArraySegment<byte> data)
+		{
+			if (!Active || peers.IsEmpty) return;
+			if (peers.Length == 1)
+			{
+				SendDirectTo(id, peers[0], data);
+				return;
+			}
+
+			using AndroidTrace trace = new("SyncBus.SendDirectToPeers");
+			Enqueue(id, peers, data);
 		}
 
 		// ---- RPCs --------------------------------------------------------------
@@ -245,6 +284,7 @@ namespace Anaglyph.Netcode.SyncVariables
 		[Rpc(SendTo.NotMe, InvokePermission = RpcInvokePermission.Owner)]
 		private void BroadcastRpc(uint id, byte[] data)
 		{
+			using AndroidTrace trace = new("SyncBus.ReceiveBroadcast");
 			if (endpoints.TryGetValue(id, out SyncEndpoint endpoint))
 				endpoint.ApplyBroadcast(data);
 		}
@@ -252,6 +292,7 @@ namespace Anaglyph.Netcode.SyncVariables
 		[Rpc(SendTo.Authority)]
 		private void RequestRpc(uint id, byte[] data, RpcParams rpc = default)
 		{
+			using AndroidTrace trace = new("SyncBus.ReceiveRequest");
 			if (!HasAuthority)
 			{
 				// Authority moved while this request was in flight; the sender's
@@ -267,6 +308,7 @@ namespace Anaglyph.Netcode.SyncVariables
 		[Rpc(SendTo.Everyone)]
 		private void RaiseDirectRpc(uint id, BusBytes data, RpcParams rpc = default)
 		{
+			using AndroidTrace trace = new("SyncBus.ReceiveDirect");
 			if (endpoints.TryGetValue(id, out SyncEndpoint endpoint))
 				endpoint.ApplyDirectBorrowed(rpc.Receive.SenderClientId, data.Bytes);
 			data.ReturnToPool();
@@ -275,6 +317,7 @@ namespace Anaglyph.Netcode.SyncVariables
 		[Rpc(SendTo.SpecifiedInParams)]
 		private void RaiseDirectToRpc(uint id, BusBytes data, RpcParams rpc = default)
 		{
+			using AndroidTrace trace = new("SyncBus.ReceiveDirectTo");
 			if (endpoints.TryGetValue(id, out SyncEndpoint endpoint))
 				endpoint.ApplyDirectBorrowed(rpc.Receive.SenderClientId, data.Bytes);
 			data.ReturnToPool();
@@ -347,6 +390,7 @@ namespace Anaglyph.Netcode.SyncVariables
 
 		private static void ReceivePiece(ulong sender, uint id, ushort sequence, byte index, byte count, ArraySegment<byte> piece)
 		{
+			using AndroidTrace trace = new("SyncBus.ReceivePiece");
 			if (count == 0 || index >= count || piece.Count > UnreliablePieceBytes) return;
 			if (!endpoints.TryGetValue(id, out SyncEndpoint endpoint)) return;
 
@@ -441,17 +485,37 @@ namespace Anaglyph.Netcode.SyncVariables
 		// leaver as ClientDisconnected, everyone else as PeerDisconnected.
 		private static void OnConnectionEvent(NetworkManager manager, ConnectionEventData connection)
 		{
+			PeersChanged.Invoke();
 			if (connection.EventType is not (ConnectionEvent.ClientDisconnected or ConnectionEvent.PeerDisconnected))
 				return;
 
 			ulong left = connection.ClientId;
-			foreach (var key in incoming.Keys.Where(pending => pending.sender == left).ToList())
-				incoming.Remove(key);
-			foreach (var key in partialPayloads.Keys.Where(pending => pending.sender == left).ToList())
-				partialPayloads.Remove(key);
+			foreach ((uint id, ulong target) key in outgoingOrder)
+				if (key.target == left) outgoing[key].Clear();
+
+			List<(ulong, uint, uint)> messages = null;
+			foreach ((ulong sender, uint id, uint message) key in incoming.Keys)
+				if (key.sender == left) (messages ??= new()).Add(key);
+			if (messages != null)
+				foreach ((ulong, uint, uint) key in messages) incoming.Remove(key);
+
+			List<(ulong, uint)> streams = null;
+			foreach ((ulong sender, uint id) key in partialPayloads.Keys)
+				if (key.sender == left) (streams ??= new()).Add(key);
+			if (streams != null)
+				foreach ((ulong, uint) key in streams) partialPayloads.Remove(key);
 		}
 
-		private static void Enqueue(uint id, ulong target, ArraySegment<byte> data)
+		private static Queue<OutgoingPiece> QueueFor(uint id, ulong target)
+		{
+			(uint, ulong) key = (id, target);
+			if (outgoing.TryGetValue(key, out Queue<OutgoingPiece> queue)) return queue;
+			outgoing[key] = queue = new Queue<OutgoingPiece>();
+			outgoingOrder.Add(key);
+			return queue;
+		}
+
+		private static void Enqueue(uint id, ReadOnlySpan<ulong> targets, ArraySegment<byte> data)
 		{
 			int count = Mathf.Max(1, (data.Count + ReliablePieceBytes - 1) / ReliablePieceBytes);
 			if (count > ushort.MaxValue)
@@ -460,20 +524,17 @@ namespace Anaglyph.Netcode.SyncVariables
 				return;
 			}
 
-			var key = (id, target);
-			if (!outgoing.TryGetValue(key, out Queue<OutgoingPiece> queue))
-			{
-				outgoing[key] = queue = new Queue<OutgoingPiece>();
-				outgoingOrder.Add(key);
-			}
-
 			uint message = nextMessage++;
+			Queue<OutgoingPiece> first = QueueFor(id, targets[0]);
 			for (int i = 0; i < count; i++)
 			{
 				int offset = i * ReliablePieceBytes;
 				byte[] piece = new byte[Mathf.Min(ReliablePieceBytes, data.Count - offset)];
 				Buffer.BlockCopy(data.Array, data.Offset + offset, piece, 0, piece.Length);
-				queue.Enqueue(new OutgoingPiece { message = message, index = (ushort)i, count = (ushort)count, data = piece });
+				// Peers have independent queues but send identical immutable pieces.
+				OutgoingPiece part = new() { message = message, index = (ushort)i, count = (ushort)count, data = piece };
+				first.Enqueue(part);
+				for (int t = 1; t < targets.Length; t++) QueueFor(id, targets[t]).Enqueue(part);
 			}
 		}
 
@@ -481,6 +542,7 @@ namespace Anaglyph.Netcode.SyncVariables
 		{
 			if (!IsSpawned || outgoing.Count == 0) return;
 
+			using AndroidTrace trace = new("SyncBus.SendQueued");
 			sendBudget = Mathf.Min(sendBudget + ReliableBytesPerSecond * Time.unscaledDeltaTime, 2f * ReliablePieceBytes);
 			IReadOnlyList<ulong> connected = NetworkManager != null ? NetworkManager.ConnectedClientsIds : null;
 
@@ -543,6 +605,7 @@ namespace Anaglyph.Netcode.SyncVariables
 		// targets interleave: each is kept apart by its number.
 		private static byte[] Reassemble(ulong sender, uint id, uint message, ushort index, ushort count, byte[] data)
 		{
+			using AndroidTrace trace = new("SyncBus.Reassemble");
 			if (count == 0 || index >= count) return null;
 			if (count == 1) return data;
 
@@ -575,6 +638,7 @@ namespace Anaglyph.Netcode.SyncVariables
 		[Rpc(SendTo.Authority)]
 		private void RequestSyncRpc(RpcParams rpc = default)
 		{
+			using AndroidTrace trace = new("SyncBus.BuildSnapshot");
 			if (!HasAuthority) return;
 
 			List<(uint id, byte[] snapshot)> snapshots = new();
@@ -646,6 +710,7 @@ namespace Anaglyph.Netcode.SyncVariables
 
 		private static void ApplyCombinedSnapshot(byte[] combined)
 		{
+			using AndroidTrace trace = new("SyncBus.ApplySnapshot");
 			// Apply every snapshot silently, then flush change events, then fire
 			// Synced — so no handler can observe partially-applied cross-endpoint
 			// state, and Synced handlers see everything post-snapshot.

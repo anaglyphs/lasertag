@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Unity.Mathematics;
 using UnityEngine;
@@ -189,17 +190,16 @@ namespace Anaglyph.XR.VisualLocalization
 		}
 
 		/// <summary>The fit of these sightings. Reads nothing else of the landmark that changes: safe on a worker.</summary>
-		public Fitted Fit(Observation[] sightings, IKeyframeAnchoring anchoring, float outlierSigmas = 3f)
+		public Fitted Fit(ReadOnlySpan<Observation> sightings, IKeyframeAnchoring anchoring, float outlierSigmas = 3f)
 		{
 			List<Observation> dropped = null;
 			if (!TryPlace(anchoring, out float3 origin, out float3 direction)) return default;
 
-			List<Observation> kept = new(sightings);
-			int count = kept.Count;
-			Pose[] cameras = new Pose[count];
-			bool[] placed = new bool[count];
-			for (int k = 1; k < count; k++)
-				placed[k] = TryCamera(anchoring, kept[k].node, kept[k].cameraInNode, out cameras[k]);
+			// Sighting zero is the reference camera. Only the other sightings constrain depth.
+			int count = math.max(0, sightings.Length - 1);
+			Span<FitView> views = count <= 16 ? stackalloc FitView[count] : new FitView[count];
+			for (int k = 0; k < count; k++)
+				views[k] = new FitView(k + 1, sightings[k + 1], anchoring, origin);
 
 			float fitted = inverseDepth, fittedSigma = inverseDepthSigma;
 			float sensed = sensedInverseDepth, sensedSigma = sensedInverseDepthSigma;
@@ -208,11 +208,11 @@ namespace Anaglyph.XR.VisualLocalization
 			{
 				// a coarse sweep picks the basin: the sensor's reading is one of the places to start
 				float rho = 0;
-				float best = Cost(kept, rho, origin, direction, cameras, placed) + SensedCost(rho, sensed, sensedSigma);
+				float best = Cost(views, rho, direction) + SensedCost(rho, sensed, sensedSigma);
 				for (int s = sensedSigma > 0 ? -1 : 0; s < Seeds.Length; s++)
 				{
 					float seed = s < 0 ? sensed : Seeds[s];
-					float cost = Cost(kept, seed, origin, direction, cameras, placed) + SensedCost(seed, sensed, sensedSigma);
+					float cost = Cost(views, seed, direction) + SensedCost(seed, sensed, sensedSigma);
 					if (cost >= best) continue;
 					best = cost;
 					rho = seed;
@@ -230,10 +230,10 @@ namespace Anaglyph.XR.VisualLocalization
 						hessian += h;
 					}
 					float step = 1e-4f + 1e-3f * rho;
-					for (int k = 1; k < count; k++)
+					for (int k = 0; k < views.Length; k++)
 					{
-						if (!placed[k] || !AngularResidual(kept[k], rho, origin, direction, cameras[k], out float2 r)) continue;
-						if (!AngularResidual(kept[k], rho + step, origin, direction, cameras[k], out float2 r1)) continue;
+						if (!views[k].Residual(rho, direction, out float2 r)) continue;
+						if (!views[k].Residual(rho + step, direction, out float2 r1)) continue;
 						float2 j = (r1 - r) / step;
 						hessian += math.dot(j, j);
 						g += math.dot(j, r);
@@ -251,9 +251,9 @@ namespace Anaglyph.XR.VisualLocalization
 				// the worst sighting past the gate goes, and the fit is redone without it
 				int worst = -1;
 				float worstError = outlierSigmas * outlierSigmas * 2;
-				for (int k = 1; k < count; k++)
+				for (int k = 0; k < views.Length; k++)
 				{
-					float e = placed[k] && AngularResidual(kept[k], rho, origin, direction, cameras[k], out float2 r) ? math.lengthsq(r) : float.MaxValue;
+					float e = views[k].Residual(rho, direction, out float2 r) ? math.lengthsq(r) : float.MaxValue;
 					if (e <= worstError) continue;
 					worstError = e;
 					worst = k;
@@ -270,11 +270,9 @@ namespace Anaglyph.XR.VisualLocalization
 				}
 
 				if (worst < 0) break;
-				(dropped ??= new()).Add(kept[worst]);
-				kept.RemoveAt(worst);
-				count--;
-				cameras = RemoveAt(cameras, worst);
-				placed = RemoveAt(placed, worst);
+				(dropped ??= new()).Add(sightings[views[worst].index]);
+				views.Slice(worst + 1).CopyTo(views.Slice(worst));
+				views = views.Slice(0, views.Length - 1);
 			}
 
 			return new Fitted(fitted, fittedSigma, dropped, sensedRangeDropped);
@@ -300,10 +298,14 @@ namespace Anaglyph.XR.VisualLocalization
 			List<Observation> removed = new(fit.dropped.Count);
 			foreach (Observation o in fit.dropped)
 			{
-				int at = observations.FindIndex(held => held.node == o.node && held.feature == o.feature && math.all(held.ray == o.ray));
-				if (at < 0) continue;
-				removed.Add(observations[at]);
-				observations.RemoveAt(at);
+				for (int at = 0; at < observations.Count; at++)
+				{
+					Observation held = observations[at];
+					if (held.node != o.node || held.feature != o.feature || !math.all(held.ray == o.ray)) continue;
+					removed.Add(held);
+					observations.RemoveAt(at);
+					break;
+				}
 			}
 
 			return removed;
@@ -311,7 +313,7 @@ namespace Anaglyph.XR.VisualLocalization
 
 		// 1/0.2 m: nearer than the headset can focus a feature from is a bad fit
 		private const float MaxInverseDepth = 5f;
-		private static readonly float[] Seeds = { 0f, 0.03f, 0.1f, 0.2f, 0.33f, 0.5f, 1f, 2f };
+		private static readonly float[] Seeds = { 0.03f, 0.1f, 0.2f, 0.33f, 0.5f, 1f, 2f };
 		// weak pull toward 5 m keeps ρ defined from a single sighting; far weaker than any real one
 		private const float WeakPrior = 0.2f, WeakPriorSigma = 5f;
 
@@ -322,37 +324,47 @@ namespace Anaglyph.XR.VisualLocalization
 			return h;
 		}
 
-		private static float Cost(List<Observation> sightings, float rho, float3 origin, float3 direction, Pose[] cameras, bool[] placed)
+		private static float Cost(ReadOnlySpan<FitView> views, float rho, float3 direction)
 		{
 			float cost = 0;
-			for (int k = 1; k < cameras.Length; k++)
-				cost += placed[k] && AngularResidual(sightings[k], rho, origin, direction, cameras[k], out float2 r) ? math.min(math.lengthsq(r), 100) : 100;
+			for (int k = 0; k < views.Length; k++)
+				cost += views[k].Residual(rho, direction, out float2 r) ? math.min(math.lengthsq(r), 100) : 100;
 			return cost;
 		}
 
-		/// <summary>The landmark's predicted direction against a sighting's ray, in its noise sigmas.</summary>
-		private static bool AngularResidual(in Observation o, float rho, float3 origin, float3 direction, Pose camera, out float2 residual)
+		// The pose and the axes across a sighting are constant through the seed sweep and all fit iterations.
+		private readonly struct FitView
 		{
-			float3 h = math.mul(math.conjugate(camera.rotation), rho * (origin - (float3)camera.position) + direction);
-			residual = 0;
-			float length = math.length(h);
-			if (length < 1e-6f) return false;
-			float3 predicted = h / length;
-			if (math.dot(predicted, o.ray) <= 0) return false;
+			public readonly int index;
+			private readonly bool placed;
+			private readonly quaternion rotation;
+			private readonly float3 offset, ray, u, v;
+			private readonly float angularSigma;
 
-			// two axes across the observed ray
-			float3 u = math.normalize(math.cross(o.ray, math.abs(o.ray.y) < 0.9f ? new float3(0, 1, 0) : new float3(1, 0, 0)));
-			float3 v = math.cross(o.ray, u);
-			residual = new float2(math.dot(predicted, u), math.dot(predicted, v)) / o.angularSigma;
-			return true;
-		}
+			public FitView(int index, in Observation observation, IKeyframeAnchoring anchoring, float3 origin)
+			{
+				this.index = index;
+				placed = TryCamera(anchoring, observation.node, observation.cameraInNode, out Pose camera);
+				rotation = math.conjugate(camera.rotation);
+				offset = origin - (float3)camera.position;
+				ray = observation.ray;
+				u = math.normalize(math.cross(ray, math.abs(ray.y) < 0.9f ? new float3(0, 1, 0) : new float3(1, 0, 0)));
+				v = math.cross(ray, u);
+				angularSigma = observation.angularSigma;
+			}
 
-		private static T[] RemoveAt<T>(T[] array, int index)
-		{
-			T[] result = new T[array.Length - 1];
-			for (int i = 0, j = 0; i < array.Length; i++)
-				if (i != index) result[j++] = array[i];
-			return result;
+			public bool Residual(float rho, float3 direction, out float2 residual)
+			{
+				residual = 0;
+				if (!placed) return false;
+				float3 h = math.mul(rotation, rho * offset + direction);
+				float length = math.length(h);
+				if (length < 1e-6f) return false;
+				float3 predicted = h / length;
+				if (math.dot(predicted, ray) <= 0) return false;
+				residual = new float2(math.dot(predicted, u), math.dot(predicted, v)) / angularSigma;
+				return true;
+			}
 		}
 	}
 }

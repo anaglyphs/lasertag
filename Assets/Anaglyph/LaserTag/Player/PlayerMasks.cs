@@ -122,6 +122,7 @@ namespace Anaglyph.LaserTag.Player
 
 		private void Clear()
 		{
+			using AndroidTrace trace = new("PlayerMasks.Clear");
 			SaveTrial();
 			DepthKitEnvironmentOcclusionFeature.ClearPlanes(view);
 			planes.Clear();
@@ -140,10 +141,16 @@ namespace Anaglyph.LaserTag.Player
 
 		private void Update()
 		{
+			using AndroidTrace update = new("PlayerMasks.Update");
 			targets.Clear();
 			hitFrame = -1;
-			if (!AppFocus.IsFocused || !PlayerHeadsetStatus.LocalViewAligned || PassthroughFrames.UsesCamera2(cameraManager))
+			bool focused = AppFocus.IsFocused;
+			bool aligned = focused && PlayerHeadsetStatus.LocalViewAligned;
+			if (!aligned || PassthroughFrames.UsesCamera2(cameraManager))
 			{
+				using AndroidTrace paused = new(!focused ? "PlayerMasks.Unfocused" :
+					!aligned ? "PlayerMasks.Unaligned" : "PlayerMasks.Camera2");
+				update.Counter("PlayerMasks.Eligible", 0);
 				if (players.Count != 0) Clear();
 				return;
 			}
@@ -170,8 +177,10 @@ namespace Anaglyph.LaserTag.Player
 				player.Record(now);
 			}
 
+			update.Counter("PlayerMasks.Eligible", players.Count);
 			if (model.Ready)
 			{
+				using AndroidTrace trace = new("PlayerMasks.Publish");
 				model.Complete();
 				long completed = HeadPoseHistory.MonotonicNs();
 				for (int slot = 0; slot < pendingCount; slot++)
@@ -183,6 +192,8 @@ namespace Anaglyph.LaserTag.Player
 					bool expired = age < 0 || age > PlayerMask.LifetimeNs;
 					PersonSegmenter.Observation result = expired ? PersonSegmenter.Observation.Rejected
 						: request.player.Publish(model, slot, request.crop);
+					trace.Counter("PlayerMasks.ResultAgeUs", age / 1000);
+					trace.Counter("PlayerMasks.Observation", expired ? -1 : (int)result);
 					if (AnaglyphDebugging.DebugMode) CountCrop(result, age, expired);
 				}
 				pendingCount = 0;
@@ -199,6 +210,7 @@ namespace Anaglyph.LaserTag.Player
 
 		private void LateUpdate()
 		{
+			using AndroidTrace trace = new("PlayerMasks.LateUpdate");
 			planes.Clear();
 			long now = HeadPoseHistory.MonotonicNs();
 			foreach (PlayerMask player in players)
@@ -208,13 +220,20 @@ namespace Anaglyph.LaserTag.Player
 				planes.Add(player.material);
 			}
 			DepthKitEnvironmentOcclusionFeature.SetPlanes(view, planes);
+			trace.Counter("PlayerMasks.Planes", planes.Count);
 		}
 
 		private void Capture(long now)
 		{
-			if (!PassthroughFrames.TryAcquire(cameraManager, out PassthroughFrame frame)) return;
+			using AndroidTrace trace = new("PlayerMasks.Capture");
+			PassthroughFrame frame;
+			using (new AndroidTrace("PlayerMasks.Acquire"))
+			{
+				if (!PassthroughFrames.TryAcquire(cameraManager, out frame)) return;
+			}
 			using XRCpuImage image = frame.image;
 			long time = frame.timestampNs;
+			trace.Counter("PlayerMasks.InputAgeUs", time > 0 ? (now - time) / 1000 : -1);
 			if (time > 0 && time < lastExposure || lens.HasValue && (lens != frame.lensPosition ||
 			    image.dimensions != imageSize || frame.lensInHead.HasValue != suppliedPose))
 			{
@@ -254,6 +273,7 @@ namespace Anaglyph.LaserTag.Player
 
 			// One render tick can see the same exposure as the last. Only unserved players remain eligible.
 			int count = Mathf.Min(PersonSegmenter.MaxBatch, candidates.Count);
+			trace.Counter("PlayerMasks.Candidates", candidates.Count);
 			if (count == 0) return;
 			int priority = time > lastExposure ? NearestAim() : -1;
 			for (int slot = 0; slot < count; slot++)

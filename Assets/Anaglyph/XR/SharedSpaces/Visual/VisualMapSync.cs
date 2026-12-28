@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using Anaglyph.Netcode.SyncVariables;
 using Anaglyph.XR.DepthKit.EnvScanning.Registration;
 using Anaglyph.XR.VisualLocalization;
@@ -59,6 +60,9 @@ namespace Anaglyph.XR.SharedSpaces
 		// a joiner says it is still there this often, and is forgotten after this long without
 		private const float KeepAliveSeconds = 10f, ForgetSeconds = 30f;
 		private const int MaxEarlyMessages = 256;
+		private const int ViewsPerMessage = 4;
+		private const double SnapshotSelectionSeconds = 0.00045;
+		private int session;
 
 		private readonly SyncEventBytes requestEvent = new("vmap.request", EventRoute.ToAuthority);
 		private readonly SyncEventBytes mapEvent = new("vmap.map", EventRoute.Direct);
@@ -92,6 +96,9 @@ namespace Anaglyph.XR.SharedSpaces
 
 		public void Dispose()
 		{
+			session++;
+			subscribers.Clear();
+			arrived.Clear();
 			requestEvent.Received -= OnRequest;
 			requestEvent.Unregister();
 			mapEvent.Received -= OnMap;
@@ -112,15 +119,19 @@ namespace Anaglyph.XR.SharedSpaces
 		/// <summary>Call every frame. <paramref name="wanted"/>: whether this headset is aligning visually at all.</summary>
 		public void Update(bool wanted)
 		{
+			using AndroidTrace trace = new("VisualMapSync.Update");
 			if (IsHost) UpdateHost();
 			else if (IsJoiner && wanted) UpdateJoiner();
 		}
 
 		private void Reset()
 		{
+			session++;
+			resync = false;
 			subscribers.Clear();
 			settling.Clear();
 			HasHostMap = false;
+			nextSnapshotPart = 0;
 			arrived.Clear();
 			early.Clear();
 			earlyDepths.Clear();
@@ -187,8 +198,9 @@ namespace Anaglyph.XR.SharedSpaces
 		{
 			float cosine = math.cos(math.radians(CoverAngle));
 			Vector3 at = view.camera.position, forward = view.camera.forward;
+			float radiusSquared = math.square(math.max(0, CoverDistance));
 			foreach (VisualKeyframe k in localizer.Map.Keyframes)
-				if (k.shared && Vector3.Distance(k.camera.position, at) < CoverDistance && Vector3.Dot(k.camera.forward, forward) > cosine)
+				if (k.shared && (k.camera.position - at).sqrMagnitude < radiusSquared && Vector3.Dot(k.camera.forward, forward) > cosine)
 					return false;
 			return true;
 		}
@@ -197,12 +209,12 @@ namespace Anaglyph.XR.SharedSpaces
 		{
 			int sighted = 0;
 			foreach (int id in view.landmarks)
-				if (localizer.Map.TryGetLandmark(id, out Landmark l) && l.IsUsable && ++sighted >= MinLandmarks)
+				if (id >= 0 && localizer.Map.TryGetLandmark(id, out Landmark l) && l.IsUsable && ++sighted >= MinLandmarks)
 					return true;
 			return false;
 		}
 
-		private async void SendSettledViews()
+		private void SendSettledViews()
 		{
 			if (settling.Count == 0 || holdViews() || Time.unscaledTime < nextSettledCheck) return;
 			nextSettledCheck = Time.unscaledTime + SettledCheckInterval;
@@ -220,13 +232,18 @@ namespace Anaglyph.XR.SharedSpaces
 				if (!ready || !AddsCoverage(view)) continue;
 				view.shared = true;
 				(settled ??= new()).Add(view);
+				if (settled.Count >= ViewsPerMessage) break;
 			}
 
-			if (settled == null) return;
+			if (settled != null) SendViews(settled).RunUntilCancelled();
+		}
 
+		private async Awaitable SendViews(List<VisualKeyframe> settled)
+		{
+			int sentSession = session;
 			ushort sentEpoch = CurrentEpoch;
 			byte[] message = await BuildAsync(KindViews, 0, 1, graph.Owner, settled);
-			if (sentEpoch == CurrentEpoch) mapEvent.Raise(message);
+			if (sentSession == session && sentEpoch == CurrentEpoch && SyncBus.Active) mapEvent.Raise(message);
 		}
 
 		// the views' poses as their node has them, not as the graph does: the knots' place goes with them
@@ -253,32 +270,30 @@ namespace Anaglyph.XR.SharedSpaces
 			foreach (VisualMapData.Keyframe k in data.keyframes) Name(k.node);
 			foreach (VisualMapData.Landmark l in data.landmarks) Name(l.node);
 
-			byte[] bytes;
 			await Awaitable.BackgroundThreadAsync();
 			try
 			{
-				bytes = VisualMapCodec.Encode(data);
+				using AndroidTrace trace = new("VisualMapSync.Encode");
+				byte[] bytes = VisualMapCodec.Encode(data);
+				int knotSize = SyncBytes.Size<PoseMessage>();
+				byte[] message = new byte[HeaderBytes + knots.Count * knotSize + bytes.Length];
+				SyncBytes.Write(message, 0, Magic);
+				SyncBytes.Write(message, sizeof(uint), sentEpoch);
+				message[KindOffset] = kind;
+				SyncBytes.Write(message, PartOffset, (ushort)part);
+				SyncBytes.Write(message, PartsOffset, (ushort)parts);
+				SyncBytes.Write(message, OwnerOffset, owner);
+				SyncBytes.Write(message, KnotsOffset, (ushort)knots.Count);
+				for (int i = 0; i < knots.Count; i++) SyncBytes.Write(message, HeaderBytes + i * knotSize, knots[i]);
+				Buffer.BlockCopy(bytes, 0, message, HeaderBytes + knots.Count * knotSize, bytes.Length);
+				return message;
 			}
 			finally
 			{
 				await Awaitable.MainThreadAsync();
 			}
-
-			int knotSize = SyncBytes.Size<PoseMessage>();
-			byte[] message = new byte[HeaderBytes + knots.Count * knotSize + bytes.Length];
-			SyncBytes.Write(message, 0, Magic);
-			SyncBytes.Write(message, sizeof(uint), sentEpoch);
-			message[KindOffset] = kind;
-			SyncBytes.Write(message, PartOffset, (ushort)part);
-			SyncBytes.Write(message, PartsOffset, (ushort)parts);
-			SyncBytes.Write(message, OwnerOffset, owner);
-			SyncBytes.Write(message, KnotsOffset, (ushort)knots.Count);
-			for (int i = 0; i < knots.Count; i++) SyncBytes.Write(message, HeaderBytes + i * knotSize, knots[i]);
-			Buffer.BlockCopy(bytes, 0, message, HeaderBytes + knots.Count * knotSize, bytes.Length);
-			return message;
 		}
 
-		// other headsets' and a saved map's are held as they came
 		private Pose Raw(ulong node, Pose inNode) => track.Raw(node, inNode);
 
 		// ---- refined depths --------------------------------------------------------
@@ -336,11 +351,12 @@ namespace Anaglyph.XR.SharedSpaces
 			mapEvent.Raise(message);
 		}
 
-		private void ApplyDepths(byte[] message)
+		private void ApplyDepths(byte[] message, bool snapshotComplete = false)
 		{
+			using AndroidTrace trace = new("VisualMapSync.ApplyDepths");
 			if (!localizer || !SyncBus.Active) return;
 			// they may name landmarks of the map still on its way: applied after it
-			if (IsJoiner && !HasHostMap)
+			if (IsJoiner && !HasHostMap && !snapshotComplete)
 			{
 				if (earlyDepths.Count < MaxEarlyMessages) earlyDepths.Add(message);
 				return;
@@ -363,9 +379,9 @@ namespace Anaglyph.XR.SharedSpaces
 
 		private sealed class Subscriber
 		{
+			public ulong client;
 			public float heardAt;
-			// the snapshot being encoded for it: only the latest asked for is sent
-			public int snapshot;
+			public bool needsSnapshot;
 		}
 
 		private readonly Dictionary<ulong, Subscriber> subscribers = new();
@@ -377,6 +393,7 @@ namespace Anaglyph.XR.SharedSpaces
 		/// <summary>The joiners the authority shares its map with: those matching views by camera, heard from lately.</summary>
 		public IEnumerable<ulong> Subscribers => subscribers.Keys;
 		private bool resync;
+		private bool buildingSnapshot;
 
 		private void OnRequest(ulong sender, byte[] payload)
 		{
@@ -395,10 +412,10 @@ namespace Anaglyph.XR.SharedSpaces
 			}
 
 			bool known = subscribers.TryGetValue(sender, out Subscriber s);
-			if (!known) subscribers[sender] = s = new Subscriber();
+			if (!known) subscribers[sender] = s = new Subscriber { client = sender };
 			s.heardAt = Time.unscaledTime;
 			if (payload.Length > 0 && payload[0] == RequestKeepAlive && known) return;
-			SendSnapshot(sender, s);
+			s.needsSnapshot = true;
 		}
 
 		private void OnMapCleared()
@@ -416,7 +433,10 @@ namespace Anaglyph.XR.SharedSpaces
 			else if (!applying)
 			{
 				// a joiner's map is gone (searching again, its scan cleared): ask for the authority's anew
+				session++;
+				arrived.Clear();
 				HasHostMap = false;
+				nextSnapshotPart = 0;
 				settling.Clear();
 				refined.Clear();
 				early.Clear();
@@ -429,61 +449,111 @@ namespace Anaglyph.XR.SharedSpaces
 
 		private void UpdateHost()
 		{
-			// joiners not heard from in a while are gone
 			List<ulong> gone = null;
+			List<Subscriber> waiting = null;
 			foreach ((ulong client, Subscriber s) in subscribers)
-				if (Time.unscaledTime - s.heardAt > ForgetSeconds) (gone ??= new()).Add(client);
-			if (gone != null) foreach (ulong client in gone) subscribers.Remove(client);
-
-			if (resync)
 			{
-				resync = false;
-				foreach ((ulong client, Subscriber s) in subscribers) SendSnapshot(client, s);
+				if (Time.unscaledTime - s.heardAt > ForgetSeconds)
+				{
+					(gone ??= new()).Add(client);
+					continue;
+				}
+
+				s.needsSnapshot |= resync;
+				if (!s.needsSnapshot || buildingSnapshot) continue;
+				s.needsSnapshot = false;
+				(waiting ??= new()).Add(s);
 			}
+			resync = false;
+			if (gone != null) foreach (ulong client in gone) subscribers.Remove(client);
+			if (waiting != null) SendSnapshot(waiting, epoch, session).RunUntilCancelled();
 
 			SendSettledViews();
 			SendRefinedDepths();
 		}
 
-		// one message per owner: a landmark's id means something only within its owner's
-		private async void SendSnapshot(ulong client, Subscriber s)
+		// Each part belongs to one owner. Landmark ids remain valid across parts from that owner.
+		private async Awaitable SendSnapshot(List<Subscriber> recipients, ushort sentEpoch, int sentSession)
 		{
-			int version = ++s.snapshot;
-			ushort sentEpoch = epoch;
-
-			Dictionary<uint, List<VisualKeyframe>> byOwner = new() { [graph.Owner] = new() };
-			List<VisualKeyframe> held = new(localizer.Map.Keyframes);
-			held.Sort((a, b) => a.timestampNs.CompareTo(b.timestampNs));
-			foreach (VisualKeyframe k in held)
+			CancellationToken cancellation = localizer.destroyCancellationToken;
+			bool Current() => sentSession == session && sentEpoch == epoch && IsHost && localizer;
+			ulong[] targets = new ulong[recipients.Count];
+			void SendPart(byte[] message)
 			{
-				if (!k.shared && !MarkIfAdding(k)) continue;
-				if (!byOwner.TryGetValue(k.owner, out List<VisualKeyframe> list)) byOwner[k.owner] = list = new();
-				list.Add(k);
+				for (int i = recipients.Count - 1; i >= 0; i--)
+				{
+					Subscriber target = recipients[i];
+					if (target.needsSnapshot || !subscribers.TryGetValue(target.client, out Subscriber current) ||
+					    current != target || !SyncBus.MayHavePeer(target.client))
+						recipients.RemoveAt(i);
+				}
+
+				for (int i = 0; i < recipients.Count; i++) targets[i] = recipients[i].client;
+				mapEvent.RaiseToPeers(targets.AsSpan(0, recipients.Count), message);
 			}
 
-			int part = 0, bytes = 0, viewCount = 0;
-			foreach ((uint owner, List<VisualKeyframe> list) in byOwner)
+			buildingSnapshot = true;
+			try
 			{
-				byte[] message = await BuildAsync(KindSnapshot, part++, byOwner.Count, owner, list);
-				if (!subscribers.TryGetValue(client, out Subscriber now) || now != s || version != s.snapshot || sentEpoch != epoch) return;
-				mapEvent.RaiseTo(client, message);
-				bytes += message.Length;
-				viewCount += list.Count;
+				Dictionary<uint, List<VisualKeyframe>> byOwner = new() { [graph.Owner] = new() };
+				List<VisualKeyframe> held = new(localizer.Map.Keyframes);
+				held.Sort((a, b) => a.timestampNs.CompareTo(b.timestampNs));
+				double deadline = Time.realtimeSinceStartupAsDouble + SnapshotSelectionSeconds;
+				foreach (VisualKeyframe k in held)
+				{
+					if (localizer.Map.Holds(k) && (k.shared || MarkIfAdding(k)))
+					{
+						if (!byOwner.TryGetValue(k.owner, out List<VisualKeyframe> list)) byOwner[k.owner] = list = new();
+						list.Add(k);
+					}
+
+					if (Time.realtimeSinceStartupAsDouble < deadline) continue;
+					await Awaitable.NextFrameAsync(cancellation);
+					if (!Current()) return;
+					deadline = Time.realtimeSinceStartupAsDouble + SnapshotSelectionSeconds;
+				}
+
+				// Even an empty map needs part zero to replace the joiner's previous map.
+				int parts = 0;
+				foreach (List<VisualKeyframe> viewsForOwner in byOwner.Values)
+					parts += math.max(1, (viewsForOwner.Count + ViewsPerMessage - 1) / ViewsPerMessage);
+
+				int part = 0, bytes = 0, viewCount = 0;
+				List<VisualKeyframe> sending = new(ViewsPerMessage);
+				foreach ((uint owner, List<VisualKeyframe> list) in byOwner)
+				{
+					for (int start = 0; start < math.max(1, list.Count); start += ViewsPerMessage)
+					{
+						sending.Clear();
+						for (int i = start; i < math.min(start + ViewsPerMessage, list.Count); i++)
+							if (localizer.Map.Holds(list[i])) sending.Add(list[i]);
+
+						byte[] message = await BuildAsync(KindSnapshot, part++, parts, owner, sending);
+						if (!Current()) return;
+						SendPart(message);
+						if (!Current() || recipients.Count == 0) return;
+						bytes += message.Length;
+						viewCount += sending.Count;
+					}
+				}
+
+				// The final graph makes the snapshot available to alignment.
+				await Awaitable.NextFrameAsync(cancellation);
+				if (!Current()) return;
+				byte[] graphMessage = graph.Encode(HeaderBytes);
+				SyncBytes.Write(graphMessage, 0, Magic);
+				SyncBytes.Write(graphMessage, sizeof(uint), sentEpoch);
+				graphMessage[KindOffset] = KindGraph;
+				SyncBytes.Write(graphMessage, PartsOffset, (ushort)parts);
+				SyncBytes.Write(graphMessage, OwnerOffset, graph.Owner);
+				SendPart(graphMessage);
+				if (Current() && recipients.Count > 0)
+					outcome($"MapSync: sending {recipients.Count} clients the map, {viewCount} views from {byOwner.Count} headsets and {graph.KnotCount} knots, {graph.EdgeCount} edges in {(bytes + graphMessage.Length) / 1024} KB");
 			}
-
-			// last, so nothing it names is missing when it lands: the views' knots came with them until then
-			byte[] whole = graph.Encode();
-			byte[] graphMessage = new byte[HeaderBytes + whole.Length];
-			SyncBytes.Write(graphMessage, 0, Magic);
-			SyncBytes.Write(graphMessage, sizeof(uint), sentEpoch);
-			graphMessage[KindOffset] = KindGraph;
-			SyncBytes.Write(graphMessage, PartsOffset, (ushort)part);
-			SyncBytes.Write(graphMessage, OwnerOffset, graph.Owner);
-			Buffer.BlockCopy(whole, 0, graphMessage, HeaderBytes, whole.Length);
-			mapEvent.RaiseTo(client, graphMessage);
-			bytes += graphMessage.Length;
-
-			outcome($"MapSync: sending client {client} the map, {viewCount} views from {byOwner.Count} headsets and {graph.KnotCount} knots, {graph.EdgeCount} edges in {bytes / 1024} KB");
+			finally
+			{
+				buildingSnapshot = false;
+			}
 		}
 
 		// ---- a joiner --------------------------------------------------------------
@@ -495,6 +565,8 @@ namespace Anaglyph.XR.SharedSpaces
 		public event Action HostMapReceived = delegate { };
 
 		private ushort hostEpoch;
+		private int nextSnapshotPart;
+		private int snapshotParts;
 
 		/// <summary>The <see cref="Epoch"/> of the authority's map this joiner holds or is receiving.</summary>
 		public ushort HostEpoch => hostEpoch;
@@ -538,7 +610,7 @@ namespace Anaglyph.XR.SharedSpaces
 			// a joiner that never asked for the map (it has no camera to match with) holds nothing these add to
 			if (IsJoiner && !asked && message[KindOffset] is KindViews or KindDepths) return;
 			arrived.Enqueue(message);
-			if (!decoding) DecodeArrived();
+			if (!decoding) DecodeArrived().RunUntilCancelled();
 		}
 
 		// messages waiting to decode: one at a time, in the order they came, so a few views
@@ -549,7 +621,7 @@ namespace Anaglyph.XR.SharedSpaces
 		private readonly List<(ushort epoch, uint owner, VisualMapData data)> early = new();
 		private readonly List<byte[]> earlyDepths = new();
 
-		private async void DecodeArrived()
+		private async Awaitable DecodeArrived()
 		{
 			decoding = true;
 			try
@@ -559,7 +631,7 @@ namespace Anaglyph.XR.SharedSpaces
 					byte[] message = arrived.Dequeue();
 					if (message[KindOffset] == KindGraph)
 					{
-						ApplyGraph(message);
+						if (ApplyGraph(message)) await FinishSnapshot(session);
 						continue;
 					}
 
@@ -575,25 +647,41 @@ namespace Anaglyph.XR.SharedSpaces
 						continue;
 					}
 
+					bool snapshot = message[KindOffset] == KindSnapshot;
+					if (snapshot)
+					{
+						if (!IsJoiner) continue;
+						// A failed transfer can leave later parts queued ahead of the retry.
+						if (nextSnapshotPart == 0 && SyncBytes.Read<ushort>(message, PartOffset) != 0)
+						{
+							if (HasHostMap && SyncBytes.Read<ushort>(message, sizeof(uint)) != hostEpoch) RetrySnapshot();
+							continue;
+						}
+					}
+
 					int knotSize = SyncBytes.Size<PoseMessage>();
 					int knotCount = SyncBytes.Read<ushort>(message, KnotsOffset);
 					int headerEnd = HeaderBytes + knotCount * knotSize;
-					if (message.Length < headerEnd) continue;
-					byte[] bytes = new byte[message.Length - headerEnd];
-					Buffer.BlockCopy(message, headerEnd, bytes, 0, bytes.Length);
+					if (message.Length < headerEnd)
+					{
+						if (snapshot) RetrySnapshot();
+						continue;
+					}
+					int receivedSession = session;
 
 					VisualMapData data;
 					await Awaitable.BackgroundThreadAsync();
 					try
 					{
-						data = VisualMapCodec.Decode(bytes);
+						using AndroidTrace trace = new("VisualMapSync.Decode");
+						data = VisualMapCodec.Decode(message, headerEnd);
 					}
 					finally
 					{
 						await Awaitable.MainThreadAsync();
 					}
 
-					Apply(message, data, knotCount);
+					if (receivedSession == session) Apply(message, data, knotCount);
 				}
 			}
 			finally
@@ -604,6 +692,7 @@ namespace Anaglyph.XR.SharedSpaces
 
 		private void Apply(byte[] message, VisualMapData data, int knotCount)
 		{
+			using AndroidTrace trace = new("VisualMapSync.Apply");
 			if (!localizer || !SyncBus.Active) return;
 			ushort messageEpoch = SyncBytes.Read<ushort>(message, sizeof(uint));
 			byte kind = message[KindOffset];
@@ -611,20 +700,22 @@ namespace Anaglyph.XR.SharedSpaces
 			if (data == null)
 			{
 				Debug.LogWarning($"{logTag} a map message didn't decode ({message.Length} bytes)");
-				if (kind == KindSnapshot && IsJoiner)
-				{
-					HasHostMap = false;
-					nextRequest = 0;
-				}
+				if (kind == KindSnapshot) RetrySnapshot();
 				return;
 			}
 
 			if (kind == KindSnapshot)
 			{
-				if (!IsJoiner) return;
+				int part = SyncBytes.Read<ushort>(message, PartOffset);
+				int parts = SyncBytes.Read<ushort>(message, PartsOffset);
+				if (part >= parts)
+				{
+					RetrySnapshot();
+					return;
+				}
+
 				// still arriving: it isn't asked for again meanwhile
 				nextRequest = Time.unscaledTime + RequestRetry;
-				int part = SyncBytes.Read<ushort>(message, PartOffset);
 				if (part == 0)
 				{
 					// whatever was held is replaced, and this one isn't whole until its graph lands
@@ -642,47 +733,81 @@ namespace Anaglyph.XR.SharedSpaces
 					idsByOwner.Clear();
 					views.Clear();
 					hostEpoch = messageEpoch;
+					snapshotParts = parts;
+					nextSnapshotPart = 0;
+				}
+
+				if (part != nextSnapshotPart || parts != snapshotParts || messageEpoch != hostEpoch)
+				{
+					RetrySnapshot();
+					return;
 				}
 
 				ApplyKnots(message, knotCount);
 				Merge(owner, data, false);
+				nextSnapshotPart++;
 				return;
 			}
 
-			ApplyKnots(message, knotCount);
-
 			if (IsJoiner && !HasHostMap)
 			{
+				ApplyKnots(message, knotCount);
 				if (early.Count < MaxEarlyMessages) early.Add((messageEpoch, owner, data));
 				return;
 			}
 
 			// views of a map that has since been replaced: its snapshot is on the way
 			if (messageEpoch != CurrentEpoch) return;
+			ApplyKnots(message, knotCount);
 			Merge(owner, data, true);
 		}
 
-		// the authority's graph, the end of its map
-		private void ApplyGraph(byte[] message)
+		private void RetrySnapshot()
 		{
-			if (!localizer || !IsJoiner || SyncBytes.Read<ushort>(message, sizeof(uint)) != hostEpoch) return;
-			if (!graph.Decode(message, HeaderBytes))
+			HasHostMap = false;
+			nextSnapshotPart = 0;
+			nextRequest = 0;
+		}
+
+		// The graph closes the snapshot only after all the views arrived in order.
+		private bool ApplyGraph(byte[] message)
+		{
+			using AndroidTrace trace = new("VisualMapSync.ApplyGraph");
+			if (!localizer || !IsJoiner || nextSnapshotPart == 0 || SyncBytes.Read<ushort>(message, sizeof(uint)) != hostEpoch) return false;
+			int parts = SyncBytes.Read<ushort>(message, PartsOffset);
+			if (parts != snapshotParts || parts != nextSnapshotPart || !graph.Decode(message, HeaderBytes))
 			{
-				Debug.LogWarning($"{logTag} the authority's graph didn't decode ({message.Length} bytes)");
-				HasHostMap = false;
-				nextRequest = 0;
-				return;
+				Debug.LogWarning($"{logTag} incomplete map ({nextSnapshotPart}/{parts} parts) or invalid graph");
+				RetrySnapshot();
+				return false;
 			}
 
 			localizer.Map.RefreshPlacement();
-			HasHostMap = true;
-			outcome($"MapSync: received the authority's map from {SyncBytes.Read<ushort>(message, PartsOffset)} headsets, {graph.KnotCount} knots and {graph.EdgeCount} edges ({localizer.Quality})");
-			foreach ((ushort epochThen, uint ownerThen, VisualMapData dataThen) in early)
-				if (epochThen == hostEpoch)
-					Merge(ownerThen, dataThen, true);
+			outcome($"MapSync: received {localizer.Map.Count} views in {parts} parts, {graph.KnotCount} knots and {graph.EdgeCount} edges");
+			return true;
+		}
+
+		private async Awaitable FinishSnapshot(int receivedSession)
+		{
+			CancellationToken cancellation = localizer.destroyCancellationToken;
+			for (int i = 0; i < early.Count; i++)
+			{
+				await Awaitable.NextFrameAsync(cancellation);
+				if (receivedSession != session || nextSnapshotPart == 0 || !IsJoiner) return;
+				(ushort epochThen, uint ownerThen, VisualMapData dataThen) = early[i];
+				if (epochThen == hostEpoch) Merge(ownerThen, dataThen, true);
+			}
 			early.Clear();
-			foreach (byte[] depths in earlyDepths) ApplyDepths(depths);
+
+			for (int i = 0; i < earlyDepths.Count; i++)
+			{
+				if (i % ViewsPerMessage == 0) await Awaitable.NextFrameAsync(cancellation);
+				if (receivedSession != session || nextSnapshotPart == 0 || !IsJoiner) return;
+				ApplyDepths(earlyDepths[i], true);
+			}
 			earlyDepths.Clear();
+			nextSnapshotPart = 0;
+			HasHostMap = true;
 			HostMapReceived.Invoke();
 		}
 
@@ -706,7 +831,7 @@ namespace Anaglyph.XR.SharedSpaces
 			data.keyframes.RemoveAll(k => !views.Add((owner, k.timestampNs)));
 			if (!idsByOwner.TryGetValue(owner, out Dictionary<int, int> ids)) idsByOwner[owner] = ids = new();
 			List<VisualKeyframe> added = localizer.Map.Merge(data, pose => pose, Quaternion.identity, localizer.PixelSigma, ids, true);
-			localizer.Map.RefreshPlacement();
+			localizer.Map.RefreshPlacement(added);
 			if (!matchAgainstOwn) return;
 			foreach (VisualKeyframe view in added) graph.AddReceived(view);
 		}

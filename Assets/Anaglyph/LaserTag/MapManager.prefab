@@ -123,7 +123,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Anaglyph.XR.VisualLocalization::Anaglyph.XR.VisualLocalization.VisualLocalizer
   mapperSettings:
     mappingInterval: 0.2
-    mappingRetry: 0
+    mappingRetry: 0.02
     calmAngularSpeed: 15
     notNovelRetry: 0.1
     fewFeaturesRetry: 0.5
@@ -149,8 +149,9 @@ MonoBehaviour:
     trackMinCosine: 0.82
   inferenceSettings:
     extractorBackend: 512
+    questGpuMapping: 1
     matcherBackend: 256
-    framesPerRun: 6
+    framesPerRun: 12
     urgentFramesPerRun: 2
     matcherFramesPerRun: 30
     urgentMatcherFramesPerRun: 10

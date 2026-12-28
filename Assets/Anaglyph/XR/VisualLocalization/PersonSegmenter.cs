@@ -61,6 +61,7 @@ namespace Anaglyph.XR.VisualLocalization
 		private NativeArray<byte> binary;
 		private NativeArray<Result> results;
 		private Tensor<float> logits, checks;
+		private AndroidTrace.Latency pendingInference;
 		private int2 lastPixel;
 		private int count;
 
@@ -103,6 +104,8 @@ namespace Anaglyph.XR.VisualLocalization
 
 		public void Dispose()
 		{
+			pendingInference.Dispose();
+			pendingInference = default;
 			worker.Dispose();
 			imageInput.Dispose();
 			deviceInput.Dispose();
@@ -162,6 +165,8 @@ namespace Anaglyph.XR.VisualLocalization
 		public void Schedule(XRCpuImage image, int batch)
 		{
 			if (Busy || batch < 1 || batch > MaxBatch) throw new InvalidOperationException();
+			using AndroidTrace trace = new("PersonSegmenter.Schedule");
+			trace.Counter("PersonSegmenter.BatchSize", batch);
 			using ProfilerMarker.AutoScope marker = ScheduleMarker.Auto();
 			XRCpuImage.Plane y = image.GetPlane(0);
 			XRCpuImage.Plane u = image.GetPlane(1);
@@ -170,33 +175,47 @@ namespace Anaglyph.XR.VisualLocalization
 			count = batch;
 
 			// Finish all reads from borrowed camera memory before returning it to the provider.
-			new CropJob
+			using (new AndroidTrace("PersonSegmenter.PrepareCrops"))
 			{
-				luma = y.data, blue = u.data, red = v.data,
-				row = new int3(y.rowStride, u.rowStride, v.rowStride),
-				step = new int3(y.pixelStride, u.pixelStride, v.pixelStride),
-				lastPixel = lastPixel, windows = windows, guides = guides, rgb = rgb, maps = maps
-			}.Schedule(batch, 1).Complete();
+				new CropJob
+				{
+					luma = y.data, blue = u.data, red = v.data,
+					row = new int3(y.rowStride, u.rowStride, v.rowStride),
+					step = new int3(y.pixelStride, u.pixelStride, v.pixelStride),
+					lastPixel = lastPixel, windows = windows, guides = guides, rgb = rgb, maps = maps
+				}.Schedule(batch, 1).Complete();
+			}
 
-			imageInput.Reshape(new TensorShape(batch, 3, InputSize, InputSize));
-			deviceInput.Reshape(new TensorShape(batch, Channels, MapSize, MapSize));
-			imageInput.Upload(rgb.GetSubArray(0, imageInput.shape.length));
-			deviceInput.Upload(maps.GetSubArray(0, deviceInput.shape.length));
-			worker.SetInput(0, imageInput);
-			worker.SetInput(1, deviceInput);
-			worker.Schedule();
+			using (new AndroidTrace("PersonSegmenter.UploadInputs"))
+			{
+				imageInput.Reshape(new TensorShape(batch, 3, InputSize, InputSize));
+				deviceInput.Reshape(new TensorShape(batch, Channels, MapSize, MapSize));
+				imageInput.Upload(rgb.GetSubArray(0, imageInput.shape.length));
+				deviceInput.Upload(maps.GetSubArray(0, deviceInput.shape.length));
+				worker.SetInput(0, imageInput);
+				worker.SetInput(1, deviceInput);
+			}
+			using (new AndroidTrace("PersonSegmenter.ScheduleNetwork"))
+				worker.Schedule();
 			logits = (Tensor<float>)worker.PeekOutput("logit");
 			checks = (Tensor<float>)worker.PeekOutput("checks");
 			if (logits.shape.length != batch * InputPixels || checks.shape.length != batch * 2)
 				throw new InvalidOperationException("Unexpected person segmentation output shape.");
+			pendingInference = new("PersonSegmenter.Pending latency");
 			JobHandle.ScheduleBatchedJobs();
 		}
 
 		public void Complete()
 		{
+			pendingInference.Dispose();
+			pendingInference = default;
+			using AndroidTrace trace = new("PersonSegmenter.Complete");
 			using ProfilerMarker.AutoScope marker = CompleteMarker.Auto();
-			logits.CompleteAllPendingOperations();
-			checks.CompleteAllPendingOperations();
+			using (new AndroidTrace("PersonSegmenter.FinishOutputs"))
+			{
+				logits.CompleteAllPendingOperations();
+				checks.CompleteAllPendingOperations();
+			}
 			new MaskJob
 			{
 				logits = logits.AsReadOnlyNativeArray(), checks = checks.AsReadOnlyNativeArray(),
@@ -238,6 +257,10 @@ namespace Anaglyph.XR.VisualLocalization
 
 			public void Execute(int slot)
 			{
+#if UNITY_ANDROID && !UNITY_EDITOR
+				FixedString64Bytes traceName = "PersonSegmenter.CropJob";
+				using AndroidTrace trace = new(ref traceName.ElementAt(0));
+#endif
 				Window window = windows[slot];
 				for (int y = 0; y < InputSize; y++)
 				for (int x = 0; x < InputSize; x++)
@@ -318,6 +341,10 @@ namespace Anaglyph.XR.VisualLocalization
 
 			public void Execute()
 			{
+#if UNITY_ANDROID && !UNITY_EDITOR
+				FixedString64Bytes traceName = "PersonSegmenter.MaskJob";
+				using AndroidTrace trace = new(ref traceName.ElementAt(0));
+#endif
 				for (int slot = 0; slot < count; slot++) results[slot] = Measure(slot);
 			}
 

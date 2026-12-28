@@ -98,6 +98,7 @@ namespace Anaglyph.LaserTag.Player
 
 		private HeadsetReadiness SampleReadiness()
 		{
+			SpaceFrame frame = SpaceManager.Instance != null ? SpaceManager.Instance.Frame : default;
 			return new HeadsetReadiness
 			{
 				isOperator = HeadsetConfiguration.IsOperatorDevice,
@@ -105,8 +106,8 @@ namespace Anaglyph.LaserTag.Player
 				isFocused = focused && !paused,
 				aligned = SessionFrameReady && ColocationManager.IsLocalized,
 				mapId = currentMapId,
-				spaceId = SpaceManager.Instance != null ? SpaceManager.Instance.Frame.spaceId : Guid.Empty,
-				frameId = SpaceManager.Instance != null ? SpaceManager.Instance.Frame.frameId : Guid.Empty
+				spaceId = frame.spaceId,
+				frameId = frame.frameId
 			};
 		}
 

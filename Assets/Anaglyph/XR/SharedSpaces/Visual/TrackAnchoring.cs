@@ -68,7 +68,7 @@ namespace Anaglyph.XR.SharedSpaces
 			TryGet(segment, out Segment s) ? s.world : others.TryGetValue(segment, out (Pose4 world, Pose pose) other) ? other.world : Pose4.Identity;
 
 		/// <summary>Whether this is a segment of this headset's own track.</summary>
-		public bool IsOwn(ulong node) => TryGet(node, out _);
+		public bool IsOwn(ulong node) => node >= firstId && node - firstId < (ulong)segments.Count;
 
 		/// <summary>Where the graph has another headset's node.</summary>
 		public void SetOtherWorld(ulong node, Pose4 world) => others[node] = (world, world.AsPose);
@@ -83,10 +83,9 @@ namespace Anaglyph.XR.SharedSpaces
 
 		private bool TryGet(ulong id, out Segment segment)
 		{
-			ulong index = id - firstId;
-			if (id >= firstId && index < (ulong)segments.Count)
+			if (IsOwn(id))
 			{
-				segment = segments[(int)index];
+				segment = segments[(int)(id - firstId)];
 				return true;
 			}
 
@@ -131,6 +130,7 @@ namespace Anaglyph.XR.SharedSpaces
 		/// <summary>Moves every segment to where a solve has it.</summary>
 		public void ApplyGraph(KeyframeGraph graph)
 		{
+			using AndroidTrace trace = new("TrackAnchoring.ApplyGraph");
 			for (int i = 0; i < segments.Count; i++)
 			{
 				Segment s = segments[i];

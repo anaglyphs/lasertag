@@ -20,6 +20,7 @@ namespace Anaglyph.LaserTag.Interface.HUD
 		/// </summary>
 		private const float DesignWidth = 200f;
 		private const float DesignHeight = 130f;
+		private const int IdleRefreshMilliseconds = 50;
 
 		public static readonly string ussClassName = "score-display";
 		public static readonly string contentUssClassName = "score-display__content";
@@ -55,6 +56,10 @@ namespace Anaglyph.LaserTag.Interface.HUD
 		private int shownNumRounds;
 
 		private readonly IVisualElementScheduledItem refreshTick;
+		private bool hasLayout;
+		private bool? timerVisible;
+		private bool? scoreVisible;
+		private bool? roundVisible;
 
 		public ScoreDisplay()
 		{
@@ -79,7 +84,7 @@ namespace Anaglyph.LaserTag.Interface.HUD
 
 			InvalidateShownValues();
 
-			refreshTick = schedule.Execute(Refresh).Every(0);
+			refreshTick = schedule.Execute(() => Refresh(animate: true)).Every(IdleRefreshMilliseconds);
 			refreshTick.Pause();
 
 			RegisterCallback<GeometryChangedEvent>(FitContentToBox);
@@ -152,28 +157,53 @@ namespace Anaglyph.LaserTag.Interface.HUD
 
 			float width = evt.newRect.width;
 			float height = evt.newRect.height;
-			if (width <= 0f || height <= 0f) return;
+			// UI Toolkit sends an empty rect when an ancestor switches to display: none.
+			if (width <= 0f || height <= 0f)
+			{
+				hasLayout = false;
+				refreshTick.Pause();
+				return;
+			}
 
 			float fit = Mathf.Min(width / DesignWidth, height / DesignHeight);
 			content.style.scale = new Scale(Vector2.one * fit);
+			if (hasLayout) return;
+
+			hasLayout = true;
+			Refresh(animate: false);
+			refreshTick.Resume();
 		}
 
 		private void OnAttachToPanel(AttachToPanelEvent evt)
 		{
 			InvalidateShownValues();
 			MatchReferee.TimerTextChanged += SetTimerText;
+			MatchReferee.TeamScored += HandleTeamScored;
+			MatchReferee.StateChanged += HandleStateChanged;
 			MenuCopy.Changed += InvalidateShownValues;
-			refreshTick.Resume();
+			if (hasLayout) refreshTick.ExecuteLater(0);
 		}
 
 		private void OnDetachFromPanel(DetachFromPanelEvent evt)
 		{
 			MatchReferee.TimerTextChanged -= SetTimerText;
+			MatchReferee.TeamScored -= HandleTeamScored;
+			MatchReferee.StateChanged -= HandleStateChanged;
 			MenuCopy.Changed -= InvalidateShownValues;
 			refreshTick.Pause();
 		}
 
-		private void Refresh()
+		private void HandleTeamScored(byte team, int delta)
+		{
+			if (hasLayout) refreshTick.ExecuteLater(0);
+		}
+
+		private void HandleStateChanged(MatchState state)
+		{
+			if (hasLayout) refreshTick.ExecuteLater(0);
+		}
+
+		private void Refresh(bool animate)
 		{
 			MatchSettings settings = MatchReferee.Settings;
 			bool playing = MatchReferee.State != MatchState.NotPlaying;
@@ -182,9 +212,10 @@ namespace Anaglyph.LaserTag.Interface.HUD
 			// wins when a mode is won by time and score together
 			bool showTimer = playing && settings.CheckWinByTimer();
 			bool showScoreGoal = playing && !showTimer && settings.CheckWinByScore();
+			bool animating = false;
 
-			HUDElement.SetDisplayed(timerMode, showTimer);
-			HUDElement.SetDisplayed(scoreMode, showScoreGoal);
+			SetDisplayed(timerMode, ref timerVisible, showTimer);
+			SetDisplayed(scoreMode, ref scoreVisible, showScoreGoal);
 
 			if (showTimer)
 			{
@@ -204,12 +235,13 @@ namespace Anaglyph.LaserTag.Interface.HUD
 					int score = MatchReferee.GetTeamScore(team);
 					SetInt(goalScores[team], ref shownGoalScores[team], score);
 
-					mountainClimb.AnimateTowardProgress(team,
-						settings.scoreTarget > 0 ? (float)score / settings.scoreTarget : 0f);
+					animating |= mountainClimb.SetProgress(team,
+						settings.scoreTarget > 0 ? (float)score / settings.scoreTarget : 0f, animate);
 				}
 			}
 
 			RefreshRoundLabel(playing, settings.GetNumRounds());
+			refreshTick.Every(animating ? 0 : IdleRefreshMilliseconds);
 		}
 
 		private static float GetRoundTimeElapsedFraction(MatchSettings settings)
@@ -223,7 +255,7 @@ namespace Anaglyph.LaserTag.Interface.HUD
 		private void RefreshRoundLabel(bool playing, int numRounds)
 		{
 			bool show = playing && numRounds > 1;
-			HUDElement.SetDisplayed(roundLabel, show);
+			SetDisplayed(roundLabel, ref roundVisible, show);
 
 			if (!show) return;
 
@@ -251,6 +283,13 @@ namespace Anaglyph.LaserTag.Interface.HUD
 			shownScoreTarget = int.MinValue;
 			shownRound = 0;
 			shownNumRounds = 0;
+		}
+
+		private static void SetDisplayed(VisualElement element, ref bool? shown, bool value)
+		{
+			if (shown == value) return;
+			shown = value;
+			HUDElement.SetDisplayed(element, value);
 		}
 
 		private static void SetInt(Label label, ref int shown, int value)

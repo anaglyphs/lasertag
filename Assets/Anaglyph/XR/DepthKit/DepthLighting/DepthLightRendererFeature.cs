@@ -65,6 +65,7 @@ namespace Anaglyph.LaserTag.Shaders
 			if (renderingData.cameraData.cameraType != CameraType.Game ||
 			    renderingData.cameraData.renderType != CameraRenderType.Base ||
 			    renderingData.cameraData.targetTexture != null) return;
+			if (!AnyLightReachesEnvironment(renderingData.lightData)) return;
 
 			irradiancePass.renderingLayers = renderingLayers.value;
 			irradiancePass.maxLights = maxLights;
@@ -76,6 +77,19 @@ namespace Anaglyph.LaserTag.Shaders
 			    background.backgroundRenderingEnabled)
 				renderer.EnqueuePass(passthroughAlphaPass);
 			renderer.EnqueuePass(compositePass);
+		}
+
+		// Clusters ignore rendering layers, so the shader still checks each light's layers.
+		private bool AnyLightReachesEnvironment(LightData lights)
+		{
+			if (lights.additionalLightsCount == 0) return false;
+			foreach (VisibleLight light in lights.visibleLights)
+			{
+				if (light.lightType is not (LightType.Point or LightType.Spot)) continue;
+				if (!lights.supportsLightLayers || light.light == null ||
+				    (light.light.GetUniversalAdditionalLightData().renderingLayers & renderingLayers.value) != 0) return true;
+			}
+			return false;
 		}
 
 		protected override void Dispose(bool disposing)
@@ -159,10 +173,6 @@ namespace Anaglyph.LaserTag.Shaders
 			{
 				DepthKitDriver source = DepthKitDriver.Instance;
 				if (source == null || source.DepthTex is not RenderTexture depth || source.NormTex == null) return;
-
-				UniversalLightData lights = frameData.Get<UniversalLightData>();
-				if (lights.additionalLightsCount == 0) return;
-				if (!AnyLightReachesEnvironment(lights)) return;
 
 				UpdateHandle(ref depthHandle, depth);
 				UpdateHandle(ref normalHandle, source.NormTex);
@@ -267,19 +277,6 @@ namespace Anaglyph.LaserTag.Shaders
 					context.cmd.DrawProcedural(Matrix4x4.identity, data.material, CoverageShaderPass,
 						MeshTopology.Triangles, 3, 1, data.properties);
 				});
-			}
-
-			// the clusters ignore rendering layers, so this skips the pass when no light could
-			// light the environment; the shader still checks each light's layers
-			private bool AnyLightReachesEnvironment(UniversalLightData lights)
-			{
-				foreach (VisibleLight light in lights.visibleLights)
-				{
-					if (light.lightType is not (LightType.Point or LightType.Spot)) continue;
-					if (!lights.supportsLightLayers || light.light == null ||
-					    (light.light.GetUniversalAdditionalLightData().renderingLayers & renderingLayers) != 0) return true;
-				}
-				return false;
 			}
 
 			private static void UpdateHandle(ref RTHandle handle, RenderTexture texture)

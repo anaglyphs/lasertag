@@ -12,13 +12,16 @@ using UnityEngine.XR.OpenXR.CompositionLayers;
 namespace Anaglyph.XR.UILayers
 {
 	/// <summary>
-	/// Mirrors a world-space document into an XR quad without changing its input surface.
+	/// Displays a document on an XR quad, preserving world-space input when using a mirror camera.
 	/// Transparent overlays blend above the scene. Depth-tested underlays use a hole in the eye buffer.
 	/// </summary>
 	[RequireComponent(typeof(UIDocument))]
 	public class UnderlaidUIDocument : MonoBehaviour
 	{
 		private const float MirrorCameraDistance = 0.05f;
+
+		[SerializeField, Tooltip("Render directly to the quad texture for documents without world-space input.")]
+		private bool renderDirectly;
 
 		[SerializeField, Tooltip("Unity layer that the main camera does not render.")]
 		private string mirroredUnityLayerName = "Composited UI";
@@ -51,6 +54,7 @@ namespace Anaglyph.XR.UILayers
 		private GameObject layerRoot;
 		private CompositionLayer compositionLayer;
 		private Camera mirrorCamera;
+		private DirectLayerPanel panel;
 		private RenderTexture layerTexture;
 		private Material holeMaterial;
 
@@ -97,7 +101,7 @@ namespace Anaglyph.XR.UILayers
 			displayedUnityLayer = gameObject.layer;
 			mirroredUnityLayer = LayerMask.NameToLayer(mirroredUnityLayerName);
 
-			if (mirroredUnityLayer < 0)
+			if (!renderDirectly && mirroredUnityLayer < 0)
 				Debug.LogError($"{name}: Unity layer '{mirroredUnityLayerName}' does not exist.", this);
 
 			if (document.worldSpaceSizeMode != WorldSpaceSizeMode.Fixed)
@@ -106,6 +110,7 @@ namespace Anaglyph.XR.UILayers
 
 		private void OnDisable()
 		{
+			panel?.SetAttached(false);
 			gameObject.layer = displayedUnityLayer;
 			if (layerRoot != null) layerRoot.SetActive(false);
 			documentsShowingLayers.Remove(this);
@@ -113,6 +118,8 @@ namespace Anaglyph.XR.UILayers
 
 		private void OnDestroy()
 		{
+			panel?.Destroy();
+			if (layerRoot != null) Destroy(layerRoot);
 			Destroy(holeMaterial);
 
 			if (layerTexture != null)
@@ -123,16 +130,26 @@ namespace Anaglyph.XR.UILayers
 
 		private void LateUpdate()
 		{
-			bool composited = mirroredUnityLayer >= 0 && OpenXRLayerProvider.isStarted;
-			gameObject.layer = composited ? mirroredUnityLayer : displayedUnityLayer;
+			bool composited = (renderDirectly || mirroredUnityLayer >= 0) && OpenXRLayerProvider.isStarted;
+			if (!renderDirectly)
+			{
+				int layer = composited ? mirroredUnityLayer : displayedUnityLayer;
+				if (gameObject.layer != layer) gameObject.layer = layer;
+			}
 
-			bool showLayer = composited && IsDocumentDisplayed && IsViewedFromFront;
+			bool displayed = composited && document.isActiveAndEnabled && IsDocumentDisplayed;
+			bool showLayer = displayed && IsViewedFromFront;
 
 			if (showLayer && layerRoot == null)
+			{
+				if (renderDirectly && document.panelSettings.renderMode != PanelRenderMode.WorldSpace) return;
 				CreateLayer();
+			}
 
 			if (layerRoot == null)
 				return;
+
+			if (panel != null && !panel.SetAttached(displayed)) showLayer = false;
 
 			if (layerRoot.activeSelf != showLayer)
 			{
@@ -145,7 +162,7 @@ namespace Anaglyph.XR.UILayers
 			if (!showLayer)
 				return;
 
-			PlaceMirrorCamera();
+			if (!renderDirectly) PlaceMirrorCamera();
 			if (!drawOverScene) KeepPassthroughBehindUnderlays();
 		}
 
@@ -178,7 +195,7 @@ namespace Anaglyph.XR.UILayers
 			layerTexture = new RenderTexture(
 				Mathf.CeilToInt(document.worldSpaceSize.x * textureScale),
 				Mathf.CeilToInt(document.worldSpaceSize.y * textureScale),
-				16, RenderTextureFormat.ARGB32)
+				renderDirectly ? 0 : 16, RenderTextureFormat.ARGB32)
 			{
 				name = $"{name} UI Layer",
 			};
@@ -204,7 +221,10 @@ namespace Anaglyph.XR.UILayers
 			textures.LeftTexture = layerTexture;
 
 			if (!drawOverScene) CreateHole(panelSize);
-			CreateMirrorCamera();
+			if (renderDirectly)
+				panel = new DirectLayerPanel(document, layerTexture, textureScale);
+			else
+				CreateMirrorCamera();
 
 			layerRoot.SetActive(true);
 			documentsShowingLayers.Add(this);

@@ -193,14 +193,15 @@ namespace Anaglyph.LaserTag.Player
 				return;
 
 			RefreshParticipation();
-			RefreshBaseState();
+			Vector3 head = headTransform.position;
+			RefreshBaseState(head);
 
-			bodyTransform.position = headTransform.position - new Vector3(0, 0.85f, 0);
-			
+			Vector3 body = head - new Vector3(0, 0.85f, 0);
 			Vector3 flatForw = headTransform.forward;
 			flatForw.y = 0;
 			if (flatForw.sqrMagnitude > 1e-6f)
-				bodyTransform.rotation = Quaternion.LookRotation(flatForw.normalized, Vector3.up);
+				bodyTransform.SetPositionAndRotation(body, Quaternion.LookRotation(flatForw.normalized, Vector3.up));
+			else bodyTransform.position = body;
 		}
 
 		internal void RefreshParticipation()
@@ -230,15 +231,15 @@ namespace Anaglyph.LaserTag.Player
 			SpatialPresenceChanged.Invoke(present);
 		}
 
-		private void RefreshBaseState()
+		private void RefreshBaseState(Vector3 head)
 		{
 			bool inFriendly = false;
 			Base occupied = null;
 
 			foreach (Base b in Base.AllBases)
 			{
-				if (!HasSpatialPresence) break;
-				if (!b.Contains(headTransform.position))
+				if (!hadSpatialPresence) break;
+				if (!b.Contains(head))
 					continue;
 
 				if (b.Team == Team)

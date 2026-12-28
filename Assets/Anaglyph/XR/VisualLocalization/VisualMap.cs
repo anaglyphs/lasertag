@@ -39,6 +39,8 @@ namespace Anaglyph.XR.VisualLocalization
 		/// <summary>Sent to the other headsets, or come from one: they hold it too.</summary>
 		public bool shared;
 		internal int slot;
+		// Imported views whose sightings are all established keep the same score until a link changes.
+		internal int stableSightings = -1;
 	}
 
 	public readonly struct VisualMapQuality
@@ -89,6 +91,7 @@ namespace Anaglyph.XR.VisualLocalization
 		private int nextLandmarkId;
 		private NativeArray<half> retrieval;
 		private NativeArray<int> retrievalCounts;
+		private readonly float[] candidateLikeness;
 
 		public IReadOnlyList<VisualKeyframe> Keyframes => keyframes;
 		public IEnumerable<Landmark> Landmarks => landmarks.Values;
@@ -115,6 +118,7 @@ namespace Anaglyph.XR.VisualLocalization
 		public VisualMap(int capacity = 192)
 		{
 			this.capacity = capacity;
+			candidateLikeness = new float[capacity];
 			retrieval = new NativeArray<half>(capacity * RetrievalFeatures * D, Allocator.Persistent);
 			retrievalCounts = new NativeArray<int>(capacity, Allocator.Persistent);
 		}
@@ -149,11 +153,12 @@ namespace Anaglyph.XR.VisualLocalization
 		/// <summary>Whether this keyframe is in the map still: not evicted, not cleared away.</summary>
 		public bool Holds(VisualKeyframe keyframe) => keyframe.slot >= 0 && keyframe.slot < keyframes.Count && keyframes[keyframe.slot] == keyframe;
 
-		/// <summary>Moves every keyframe's world camera to where its node now is.</summary>
-		public void RefreshPlacement()
+		/// <summary>Moves the given cameras, or every camera, to their nodes' current poses.</summary>
+		public void RefreshPlacement(List<VisualKeyframe> changed = null)
 		{
 			if (Anchoring == null) return;
-			foreach (VisualKeyframe k in keyframes)
+			using AndroidTrace trace = new("VisualMap.RefreshPlacement");
+			foreach (VisualKeyframe k in changed ?? keyframes)
 				if (Landmark.TryCamera(Anchoring, k.node, k.cameraInNode, out Pose camera))
 					k.camera = camera;
 		}
@@ -174,12 +179,25 @@ namespace Anaglyph.XR.VisualLocalization
 		/// for its own stretch of tracking, and the graph ties it to the old one.
 		/// </summary>
 		public bool IsNovel(Pose camera, ulong node, float trustDrift, float minDistance, float minAngleDegrees)
+			=> IsNovel(camera, node, trustDrift, minDistance, minAngleDegrees, out _);
+
+		internal bool IsNovel(Pose camera, ulong node, float trustDrift, float minDistance, float minAngleDegrees, out bool original)
 		{
+			original = true;
+			if (Anchoring == null) return true;
+			Vector3 forward = camera.forward;
 			foreach (VisualKeyframe k in keyframes)
-				if (IsTrusted(k, node, trustDrift) &&
-				    Vector3.Distance(k.camera.position, camera.position) < minDistance &&
-				    Vector3.Angle(k.camera.forward, camera.forward) < minAngleDegrees)
-					return false;
+			{
+				if (Vector3.Distance(k.camera.position, camera.position) < minDistance &&
+				    Vector3.Angle(k.camera.forward, forward) < minAngleDegrees)
+				{
+					float drift = Anchoring.WalkDrift(node, k.node);
+					if (float.IsNaN(drift)) continue;
+					original = false;
+					if (drift <= trustDrift) return false;
+				}
+			}
+
 			return true;
 		}
 
@@ -207,6 +225,7 @@ namespace Anaglyph.XR.VisualLocalization
 			int existing = keyframe.landmarks[feature];
 			if (existing == landmark.id) return !(landmark.established && freezeEstablished) || refining;
 			if (existing >= 0) return false;
+			keyframe.stableSightings = -1;
 
 			// the keyframe sights it, which lets localization use it from there, but adds nothing to its fit
 			if (landmark.established && freezeEstablished && !refining)
@@ -239,6 +258,7 @@ namespace Anaglyph.XR.VisualLocalization
 			VisualKeyframe k = observation.keyframe;
 			if (k == null || !landmarks.TryGetValue(k.landmarks[observation.feature], out Landmark landmark)) return;
 			k.landmarks[observation.feature] = -1;
+			k.stableSightings = -1;
 			Release(landmark);
 		}
 
@@ -250,6 +270,7 @@ namespace Anaglyph.XR.VisualLocalization
 		/// <param name="trustDrift">The drift window keyframes count as one stretch of tracking within.</param>
 		public void Add(VisualKeyframe keyframe)
 		{
+			using AndroidTrace trace = new("VisualMap.Add");
 			int slot = keyframes.Count;
 			Revision++;
 			if (slot >= capacity)
@@ -271,6 +292,7 @@ namespace Anaglyph.XR.VisualLocalization
 		private void FlushWrites()
 		{
 			if (pendingWrites.Count == 0 || !retrievalInFlight.IsCompleted) return;
+			using AndroidTrace trace = new("VisualMap.FlushWrites");
 			retrievalInFlight.Complete();
 			foreach ((int slot, half[] descriptors, int count) in pendingWrites)
 			{
@@ -293,8 +315,8 @@ namespace Anaglyph.XR.VisualLocalization
 		/// <param name="shared">Whether every other headset holds these views too.</param>
 		public List<VisualKeyframe> Merge(VisualMapData data, Func<Pose, Pose> toWorld, Quaternion toWorldRotation, float pixelSigma, Dictionary<int, int> ids, bool shared)
 		{
+			using AndroidTrace trace = new("VisualMap.Merge");
 			// the sender's landmark ids as this map's, allocated the first time one is seen
-			HashSet<int> arrived = new();
 			foreach (VisualMapData.Landmark l in data.landmarks)
 			{
 				if (!ids.TryGetValue(l.id, out int id))
@@ -315,20 +337,30 @@ namespace Anaglyph.XR.VisualLocalization
 				landmark.bearing = toWorldRotation * (Vector3)l.direction;
 				landmark.inverseDepth = l.inverseDepth;
 				landmark.inverseDepthSigma = l.inverseDepthSigma;
-				arrived.Add(id);
 			}
 
-			List<VisualKeyframe> restored = new();
+			List<VisualKeyframe> restored = new(data.keyframes.Count);
 			foreach (VisualMapData.Keyframe k in data.keyframes)
 			{
 				if (k.node == 0 || k.count < LighterGlueMatcher.MinKeypoints) continue;
 				int[] sighted = new int[k.count];
 				for (int i = 0; i < k.count; i++)
 					sighted[i] = k.landmarks[i] >= 0 && ids.TryGetValue(k.landmarks[i], out int id) ? id : -1;
-				FeatureSet features = new(k.count);
-				Array.Copy(k.keypoints, features.keypoints, k.count);
-				Array.Copy(k.scores, features.scores, k.count);
-				Array.Copy(k.descriptors, features.descriptors, k.count * D);
+				// Decoded arrays hold exactly this view. A snapshot can select nonconsecutive rows.
+				FeatureSet features;
+				if (k.rows == null && k.keypoints.Length == k.count)
+					features = new FeatureSet(k.keypoints, k.scores, k.descriptors);
+				else
+				{
+					features = new FeatureSet(k.count);
+					for (int i = 0; i < k.count; i++)
+					{
+						int row = k.Row(i);
+						features.keypoints[i] = k.keypoints[row];
+						features.scores[i] = k.scores[row];
+						Array.Copy(k.descriptors, row * D, features.descriptors, i * D, D);
+					}
+				}
 				Pose camera = toWorld(k.camera);
 				VisualKeyframe keyframe = new()
 				{
@@ -349,6 +381,9 @@ namespace Anaglyph.XR.VisualLocalization
 			// the sightings, from the keyframes' side: counted before any view goes in, so a view
 			// evicted to make room releases only the landmarks nothing arriving sights
 			foreach (VisualKeyframe k in restored)
+			{
+				int sightings = 0;
+				bool stable = true;
 				for (int i = 0; i < k.features.Count; i++)
 				{
 					int id = k.landmarks[i];
@@ -360,6 +395,8 @@ namespace Anaglyph.XR.VisualLocalization
 					}
 
 					landmark.references++;
+					sightings++;
+					stable &= landmark.established;
 					if (DropsEstablishedSightings) continue;
 					landmark.observations.Add(new Observation
 					{
@@ -371,16 +408,19 @@ namespace Anaglyph.XR.VisualLocalization
 						angularSigma = pixelSigma / k.intrinsics.fx,
 					});
 				}
+				if (stable) k.stableSightings = sightings;
+			}
 
 			foreach (VisualKeyframe k in restored) Add(k);
 			// past capacity, one of these may have made room for another
 			restored.RemoveAll(k => !Holds(k));
 
 			// a landmark no saved view sights is nothing
-			List<int> orphans = new();
-			foreach (Landmark l in landmarks.Values)
-				if (l.references == 0 && arrived.Contains(l.id)) orphans.Add(l.id);
-			foreach (int id in orphans) landmarks.Remove(id);
+			foreach (VisualMapData.Landmark l in data.landmarks)
+			{
+				int id = ids[l.id];
+				if (landmarks.TryGetValue(id, out Landmark orphan) && orphan.references == 0) landmarks.Remove(id);
+			}
 			Revision++;
 			return restored;
 		}
@@ -480,7 +520,7 @@ namespace Anaglyph.XR.VisualLocalization
 						crowded = bucket;
 
 				if (crowded != null) return LeastUseful(crowded);
-				if (CoverageCellSize >= 64f && CoverageHeadingBins == 1) return LeastUseful(new List<int>(System.Linq.Enumerable.Range(0, keyframes.Count)));
+				if (CoverageCellSize >= 64f && CoverageHeadingBins == 1) return LeastUseful();
 
 				CoverageLevel++;
 				Debug.Log($"[{nameof(VisualMap)}] every place and heading is down to one keyframe: coverage coarsened to {CoverageCellSize:F0} m cells, {CoverageHeadingBins} headings");
@@ -523,16 +563,26 @@ namespace Anaglyph.XR.VisualLocalization
 			}
 		}
 
-		private int LeastUseful(List<int> candidates)
+		private int LeastUseful(List<int> candidates = null)
 		{
-			int victim = candidates[0], fewest = int.MaxValue;
-			foreach (int i in candidates)
+			int count = candidates?.Count ?? keyframes.Count;
+			int victim = candidates == null ? 0 : candidates[0];
+			if (count == 1) return victim;
+			int fewest = int.MaxValue;
+			for (int index = 0; index < count; index++)
 			{
+				int i = candidates == null ? index : candidates[index];
 				VisualKeyframe k = keyframes[i];
-				int usable = 0;
-				foreach (int id in k.landmarks)
-					if (landmarks.TryGetValue(id, out Landmark l) && l.IsUsable)
-						usable++;
+				int usable = k.stableSightings;
+				if (usable < 0)
+				{
+					usable = 0;
+					foreach (int id in k.landmarks)
+					{
+						if (id < 0 || !landmarks.TryGetValue(id, out Landmark l) || !l.IsUsable) continue;
+						if (++usable > fewest) break;
+					}
+				}
 
 				if (usable > fewest || (usable == fewest && k.timestampNs <= keyframes[victim].timestampNs)) continue;
 				fewest = usable;
@@ -565,8 +615,11 @@ namespace Anaglyph.XR.VisualLocalization
 
 			foreach (VisualKeyframe k in keyframes)
 				for (int f = 0; f < k.landmarks.Length; f++)
-					if (landmarks.TryGetValue(k.landmarks[f], out Landmark landmark) && landmark.owner == owner)
+					if (k.landmarks[f] >= 0 && landmarks.TryGetValue(k.landmarks[f], out Landmark landmark) && landmark.owner == owner)
+					{
 						k.landmarks[f] = -1;
+						k.stableSightings = -1;
+					}
 
 			List<int> ownerLandmarks = new();
 			foreach (Landmark landmark in landmarks.Values)
@@ -584,7 +637,7 @@ namespace Anaglyph.XR.VisualLocalization
 		{
 			for (int f = 0; f < keyframe.landmarks.Length; f++)
 			{
-				if (!landmarks.TryGetValue(keyframe.landmarks[f], out Landmark landmark)) continue;
+				if (keyframe.landmarks[f] < 0 || !landmarks.TryGetValue(keyframe.landmarks[f], out Landmark landmark)) continue;
 				for (int o = 0; o < landmark.observations.Count; o++)
 				{
 					if (landmark.observations[o].keyframe != keyframe) continue;
@@ -613,6 +666,7 @@ namespace Anaglyph.XR.VisualLocalization
 			Func<VisualKeyframe, bool> filter = null, Pose? near = null, float nearDistance = 4f, int maxCandidates = MaxRetrievalCandidates,
 			int candidatesPerFrame = DefaultCandidatesPerFrame, bool scoreOnlyToChoose = false)
 		{
+			using AndroidTrace.Latency latency = new("VisualMap.Retrieve latency");
 			List<(VisualKeyframe, int)> result = new();
 			if (keyframes.Count == 0 || query == null || query.Count == 0) return result;
 
@@ -620,8 +674,8 @@ namespace Anaglyph.XR.VisualLocalization
 			List<int> candidates = new(keyframes.Count);
 			for (int i = 0; i < keyframes.Count; i++)
 			{
-				if (filter != null && !filter(keyframes[i])) continue;
 				if (near.HasValue && Vector3.Distance(near.Value.position, keyframes[i].camera.position) > nearDistance) continue;
+				if (filter != null && !filter(keyframes[i])) continue;
 				candidates.Add(i);
 			}
 
@@ -638,23 +692,29 @@ namespace Anaglyph.XR.VisualLocalization
 			if (near.HasValue && maxCandidates > 0 && candidates.Count > maxCandidates)
 			{
 				Pose at = near.Value;
-				float Likeness(int i) => Vector3.Distance(at.position, keyframes[i].camera.position) +
-				                        Vector3.Angle(at.forward, keyframes[i].camera.forward) / 30f;
-				candidates.Sort((a, b) => Likeness(a).CompareTo(Likeness(b)));
+				Vector3 forward = at.forward;
+				foreach (int i in candidates)
+					candidateLikeness[i] = Vector3.Distance(at.position, keyframes[i].camera.position) +
+					                       Vector3.Angle(forward, keyframes[i].camera.forward) / 30f;
+				candidates.Sort((a, b) => candidateLikeness[a].CompareTo(candidateLikeness[b]));
 				candidates.RemoveRange(maxCandidates, candidates.Count - maxCandidates);
 			}
 
 			// slots are reused while the slices run: a view evicted meanwhile is told by the view itself
 			VisualKeyframe[] scored = new VisualKeyframe[candidates.Count];
-			for (int c = 0; c < scored.Length; c++) scored[c] = keyframes[candidates[c]];
 
 			int queryCount = math.min(RetrievalFeatures, query.Count);
 			// persistent: the job may outlive the four frames a TempJob allocation is allowed
-			NativeArray<half> queryDesc = new(queryCount * D, Allocator.Persistent);
-			NativeArray<int> slots = new(candidates.ToArray(), Allocator.Persistent);
-			NativeArray<int> scores = new(candidates.Count, Allocator.Persistent);
+			NativeArray<half> queryDesc = new(queryCount * D, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
+			NativeArray<int> slots = new(candidates.Count, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
+			NativeArray<int> scores = new(candidates.Count, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
 			try
 			{
+				for (int c = 0; c < scored.Length; c++)
+				{
+					slots[c] = candidates[c];
+					scored[c] = keyframes[candidates[c]];
+				}
 				NativeArray<half>.Copy(query.descriptors, queryDesc, queryCount * D);
 				// a few keyframes a frame, each a few million multiply-adds: one job holding a
 				// worker for tens of milliseconds holds up the engine's own jobs, and the frame
@@ -731,20 +791,24 @@ namespace Anaglyph.XR.VisualLocalization
 
 			public void Execute(int job)
 			{
+#if UNITY_ANDROID && !UNITY_EDITOR
+				FixedString64Bytes traceName = "VisualMap.ScoreCandidate";
+				using AndroidTrace trace = new(ref traceName.ElementAt(0));
+#endif
 				int index = job + offset;
 				int k = slots[index];
 				int m = mapCounts[k];
 				int baseIndex = k * RetrievalFeatures * D;
 				NativeArray<int> bestForMap = new(m, Allocator.Temp);
-				NativeArray<float> bestForMapSim = new(m, Allocator.Temp);
-				NativeArray<int> bestForQuery = new(queryCount, Allocator.Temp);
+				NativeArray<float> bestForMapSim = new(m, Allocator.Temp, NativeArrayOptions.UninitializedMemory);
+				NativeArray<int> bestForQuery = new(queryCount, Allocator.Temp, NativeArrayOptions.UninitializedMemory);
 				for (int j = 0; j < m; j++) bestForMapSim[j] = -2;
-				NativeArray<float4> row = new(D / 4, Allocator.Temp);
+				NativeArray<float4> row = new(D / 4, Allocator.Temp, NativeArrayOptions.UninitializedMemory);
 
 				// the keyframe's descriptors widened once, not once per query row: a conversion
 				// per multiply-add before
 				const int W = D / 4;
-				NativeArray<float4> rows = new(m * W, Allocator.Temp);
+				NativeArray<float4> rows = new(m * W, Allocator.Temp, NativeArrayOptions.UninitializedMemory);
 				for (int j = 0; j < m; j++)
 				{
 					int mj = baseIndex + j * D;

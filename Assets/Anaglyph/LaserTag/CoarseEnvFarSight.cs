@@ -72,6 +72,7 @@ namespace Anaglyph.LaserTag
 			ReadOnlySpan<float> skyShare, ReadOnlySpan<float> logNearness, int cellsPerSide,
 			Pose camera, PinholeCamera intrinsics, float4 content)
 		{
+			using AndroidTrace trace = new("CoarseEnvFarSight.AddLook");
 			int cellCount = cellsPerSide * cellsPerSide;
 			if (sorted == null || sorted.Length != cellCount)
 			{

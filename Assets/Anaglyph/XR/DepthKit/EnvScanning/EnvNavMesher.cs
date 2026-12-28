@@ -223,6 +223,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 
 			try
 			{
+				using AndroidTrace.Latency latency = new("EnvNavMesher.Bake latency");
 				AsyncOperation bake = NavMeshBuilder.UpdateNavMeshDataAsync(Data, settings, sources, bounds);
 
 				// do NOT cancel until the bake is done — Data is destroyed on cancellation
@@ -272,6 +273,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		/// </summary>
 		private bool TryTakeDirtyBounds(NavMeshBuildSettings settings, out Bounds bounds)
 		{
+			using AndroidTrace trace = new("EnvNavMesher.CollectDirtyBounds");
 			float tileWorldSize = settings.tileSize * settings.voxelSize;
 
 			bounds = default;

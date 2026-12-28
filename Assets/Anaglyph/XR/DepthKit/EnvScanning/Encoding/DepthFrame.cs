@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.IO;
 using System.IO.Compression;
 using System.Runtime.InteropServices;
@@ -114,207 +115,190 @@ namespace Anaglyph.XR.DepthKit.EnvScanning.Encoding
 
 	/// <summary>
 	/// Wire format of a depth frame: <see cref="DepthFrameHeader"/> followed by the
-	/// (possibly compressed) codes. Small enough to run synchronously.
+	/// (possibly compressed) codes. Each call owns its buffers so sends and receives can overlap.
 	/// </summary>
 	public static class DepthFrameCodec
 	{
 		public static readonly int HeaderSize = UnsafeUtility.SizeOf<DepthFrameHeader>();
 
-		// kept between calls, so frames and chunks allocate only their deflate streams.
-		// The codec is main-thread only
-		private static readonly byte[] headerScratch = new byte[HeaderSize];
-		private static byte[] codeScratch = Array.Empty<byte>();
+		public static void Encode(DepthFrameHeader header, NativeArray<byte> codes, DepthFrameCompression compression, MemoryStream output) =>
+			Encode(header, codes.AsReadOnlySpan(), compression, output);
 
-		/// <summary>
-		/// Writes the wire frame into <paramref name="output"/> at its position, so a caller
-		/// reusing one stream can put its own header in front without another copy
-		/// </summary>
-		public static void Encode(DepthFrameHeader header, NativeArray<byte> codes, DepthFrameCompression compression, MemoryStream output)
+		/// <summary>Writes a frame at the stream's current position, after any transport header.</summary>
+		public static void Encode(DepthFrameHeader header, ReadOnlySpan<byte> codes, DepthFrameCompression compression, MemoryStream output)
 		{
 			if (codes.Length != header.PackedBytes)
 				throw new ArgumentException("code buffer does not match the header's dimensions and code width");
+			if (compression != DepthFrameCompression.Raw && compression != DepthFrameCompression.PredictedDeflate)
+				throw new ArgumentOutOfRangeException(nameof(compression));
 
 			header.version = DepthFrameHeader.CurrentVersion;
 			header.compression = (byte)compression;
+			Span<byte> headerBytes = stackalloc byte[HeaderSize];
+			MemoryMarshal.Write(headerBytes, ref header);
+			output.Write(headerBytes);
 
-			if (codeScratch.Length < codes.Length) codeScratch = new byte[codes.Length];
-
-			switch (compression)
+			if (compression == DepthFrameCompression.Raw)
 			{
-				case DepthFrameCompression.Raw:
-					WriteHeader(headerScratch, 0, header);
-					output.Write(headerScratch, 0, HeaderSize);
-					NativeArray<byte>.Copy(codes, codeScratch, codes.Length);
-					output.Write(codeScratch, 0, codes.Length);
-					break;
+				output.Write(codes);
+				return;
+			}
 
-				case DepthFrameCompression.PredictedDeflate:
-					WriteHeader(headerScratch, 0, header);
-					output.Write(headerScratch, 0, HeaderSize);
-					if (header.CodeBytes == 1) Predict8(codes, header.width, codeScratch);
-					else Predict16(codes, header.width, codeScratch);
-					using (DeflateStream deflate = new(output, System.IO.Compression.CompressionLevel.Fastest, true))
-						deflate.Write(codeScratch, 0, codes.Length);
-					break;
-
-				default:
-					throw new ArgumentOutOfRangeException(nameof(compression));
+			byte[] residuals = ArrayPool<byte>.Shared.Rent(codes.Length);
+			try
+			{
+				if (header.CodeBytes == 1) Predict8(codes, header.width, residuals);
+				else Predict16(MemoryMarshal.Cast<byte, ushort>(codes), header.width, residuals);
+				using DeflateStream deflate = new(output, System.IO.Compression.CompressionLevel.Fastest, true);
+				deflate.Write(residuals, 0, codes.Length);
+			}
+			finally
+			{
+				ArrayPool<byte>.Shared.Return(residuals);
 			}
 		}
 
 		/// <summary>
-		/// Reads the header alone, so a receiver can size <paramref name="codes"/> for
-		/// <see cref="Decode"/> and reject frames before touching the payload
+		/// Reads the header alone so a receiver can size its buffer and reject frames before decoding.
 		/// </summary>
 		public static bool TryReadHeader(ArraySegment<byte> wire, int offset, out DepthFrameHeader header)
 		{
 			header = default;
-			if (wire.Array == null || wire.Count < offset + HeaderSize) return false;
-			header = ReadHeader(wire.Array, wire.Offset + offset);
+			if (wire.Array == null || offset < 0 || offset > wire.Count - HeaderSize) return false;
+			header = MemoryMarshal.Read<DepthFrameHeader>(wire.Array.AsSpan(wire.Offset + offset, HeaderSize));
 			return header.IsSane;
 		}
 
-		public static bool Decode(ArraySegment<byte> wire, int offset, in DepthFrameHeader header, NativeArray<byte> codes)
+		public static bool Decode(ArraySegment<byte> wire, int offset, in DepthFrameHeader header, NativeArray<byte> codes) =>
+			Decode(wire, offset, header, codes.AsSpan());
+
+		public static bool Decode(ArraySegment<byte> wire, int offset, in DepthFrameHeader header, Span<byte> codes)
 		{
-			if (codes.Length != header.PackedBytes) return false;
+			if (codes.Length != header.PackedBytes || offset < 0 || offset > wire.Count - HeaderSize) return false;
 
-			int bodyOffset = wire.Offset + offset + HeaderSize;
-			int bodyLength = wire.Count - offset - HeaderSize;
-			if (bodyLength < 0) return false;
-
-			switch ((DepthFrameCompression)header.compression)
+			int bodyOffset = offset + HeaderSize;
+			if ((DepthFrameCompression)header.compression == DepthFrameCompression.Raw)
 			{
-				case DepthFrameCompression.Raw:
-					if (bodyLength != codes.Length) return false;
-					NativeArray<byte>.Copy(wire.Array, bodyOffset, codes, 0, codes.Length);
-					return true;
+				if (wire.Count - bodyOffset != codes.Length) return false;
+				wire.Array.AsSpan(wire.Offset + bodyOffset, codes.Length).CopyTo(codes);
+				return true;
+			}
 
-				case DepthFrameCompression.PredictedDeflate:
-					if (codeScratch.Length < codes.Length) codeScratch = new byte[codes.Length];
-					try
-					{
-						using MemoryStream stream = new(wire.Array, bodyOffset, bodyLength, false);
-						using DeflateStream deflate = new(stream, CompressionMode.Decompress);
-						int read = 0;
-						while (read < codes.Length)
-						{
-							int n = deflate.Read(codeScratch, read, codes.Length - read);
-							if (n <= 0) break;
-							read += n;
-						}
-
-						if (read != codes.Length) return false;
-					}
-					catch (Exception corrupt) when (corrupt is InvalidDataException or IOException)
-					{
-						return false;
-					}
-
-					if (header.CodeBytes == 1) Unpredict8(codeScratch, header.width, codes);
-					else Unpredict16(codeScratch, header.width, codes);
-					return true;
-
-				default:
-					return false;
+			if ((DepthFrameCompression)header.compression != DepthFrameCompression.PredictedDeflate) return false;
+			byte[] residuals = ArrayPool<byte>.Shared.Rent(codes.Length);
+			try
+			{
+				if (!TryInflate(wire, bodyOffset, residuals, codes.Length, out int length) || length != codes.Length) return false;
+				if (header.CodeBytes == 1) Unpredict8(residuals, header.width, codes);
+				else Unpredict16(residuals, header.width, MemoryMarshal.Cast<byte, ushort>(codes));
+				return true;
+			}
+			finally
+			{
+				ArrayPool<byte>.Shared.Return(residuals);
 			}
 		}
 
 		/// <summary>Deflates <paramref name="source"/> into <paramref name="output"/> at its position.</summary>
 		public static void Deflate(NativeArray<byte> source, MemoryStream output)
 		{
-			if (codeScratch.Length < source.Length) codeScratch = new byte[source.Length];
-			NativeArray<byte>.Copy(source, codeScratch, source.Length);
 			using DeflateStream deflate = new(output, System.IO.Compression.CompressionLevel.Fastest, true);
-			deflate.Write(codeScratch, 0, source.Length);
+			deflate.Write(source.AsReadOnlySpan());
 		}
 
-		/// <summary>
-		/// Inflates what follows <paramref name="offset"/> into <paramref name="output"/>, refusing
-		/// more than it holds so a hostile or corrupt payload cannot balloon.
-		/// </summary>
 		public static bool TryInflate(ArraySegment<byte> source, int offset, NativeArray<byte> output, out int length)
 		{
-			length = 0;
-			// one byte over, to tell a payload that fills the output from one that overflows it
-			int capacity = output.Length + 1;
-			if (codeScratch.Length < capacity) codeScratch = new byte[capacity];
+			byte[] bytes = ArrayPool<byte>.Shared.Rent(output.Length);
+			try
+			{
+				if (!TryInflate(source, offset, bytes, output.Length, out length)) return false;
+				NativeArray<byte>.Copy(bytes, 0, output, 0, length);
+				return true;
+			}
+			finally
+			{
+				ArrayPool<byte>.Shared.Return(bytes);
+			}
+		}
 
+		public static bool TryInflate(ArraySegment<byte> source, int offset, byte[] output, int capacity, out int length)
+		{
+			length = 0;
+			if (offset < 0 || offset > source.Count || capacity < 0 || capacity > output.Length) return false;
 			try
 			{
 				using MemoryStream input = new(source.Array, source.Offset + offset, source.Count - offset, false);
 				using DeflateStream inflate = new(input, CompressionMode.Decompress);
 				int read;
-				while (length < capacity && (read = inflate.Read(codeScratch, length, capacity - length)) > 0)
+				while (length < capacity && (read = inflate.Read(output, length, capacity - length)) > 0)
 					length += read;
+
+				// A pooled buffer may have extra space. The wire limit is the requested capacity.
+				if (length < capacity) return true;
+				return capacity > 0 ? inflate.Read(output, 0, 1) == 0 : inflate.ReadByte() == -1;
 			}
 			catch (Exception corrupt) when (corrupt is InvalidDataException or IOException)
 			{
 				return false;
 			}
-
-			if (length > output.Length) return false;
-			NativeArray<byte>.Copy(codeScratch, 0, output, 0, length);
-			return true;
 		}
 
-		private static void Predict8(NativeArray<byte> codes, int width, byte[] residuals)
+		private static void Predict8(ReadOnlySpan<byte> codes, int width, byte[] residuals)
 		{
-			for (int i = 0; i < codes.Length; i++)
+			for (int row = 0; row < codes.Length; row += width)
 			{
-				int x = i % width;
-				byte prediction = x > 0 ? codes[i - 1] : i >= width ? codes[i - width] : (byte)0;
-				residuals[i] = unchecked((byte)(codes[i] - prediction));
+				byte prediction = row == 0 ? (byte)0 : codes[row - width];
+				for (int i = row; i < row + width; i++)
+				{
+					byte value = codes[i];
+					residuals[i] = unchecked((byte)(value - prediction));
+					prediction = value;
+				}
 			}
 		}
 
-		private static void Unpredict8(byte[] residuals, int width, NativeArray<byte> codes)
+		private static void Unpredict8(byte[] residuals, int width, Span<byte> codes)
 		{
-			for (int i = 0; i < codes.Length; i++)
+			for (int row = 0; row < codes.Length; row += width)
 			{
-				int x = i % width;
-				byte prediction = x > 0 ? codes[i - 1] : i >= width ? codes[i - width] : (byte)0;
-				codes[i] = unchecked((byte)(residuals[i] + prediction));
+				byte prediction = row == 0 ? (byte)0 : codes[row - width];
+				for (int i = row; i < row + width; i++)
+				{
+					prediction = unchecked((byte)(residuals[i] + prediction));
+					codes[i] = prediction;
+				}
 			}
 		}
 
-		// 16-bit containers: residuals are split into a low-byte plane and a high-byte
-		// plane so Deflate sees the nearly constant high bytes as one long run
-		private static void Predict16(NativeArray<byte> codes, int width, byte[] residuals)
+		// Separate low and high bytes so Deflate sees the nearly constant high bytes together.
+		private static void Predict16(ReadOnlySpan<ushort> values, int width, byte[] residuals)
 		{
-			NativeArray<ushort> values = codes.Reinterpret<ushort>(1);
-			int count = values.Length;
-			for (int i = 0; i < count; i++)
+			for (int row = 0; row < values.Length; row += width)
 			{
-				int x = i % width;
-				ushort prediction = x > 0 ? values[i - 1] : i >= width ? values[i - width] : (ushort)0;
-				ushort residual = unchecked((ushort)(values[i] - prediction));
-				residuals[i] = (byte)(residual & 0xFF);
-				residuals[count + i] = (byte)(residual >> 8);
+				ushort prediction = row == 0 ? (ushort)0 : values[row - width];
+				for (int i = row; i < row + width; i++)
+				{
+					ushort value = values[i];
+					ushort residual = unchecked((ushort)(value - prediction));
+					residuals[i] = (byte)(residual & 0xFF);
+					residuals[values.Length + i] = (byte)(residual >> 8);
+					prediction = value;
+				}
 			}
 		}
 
-		private static void Unpredict16(byte[] residuals, int width, NativeArray<byte> codes)
+		private static void Unpredict16(byte[] residuals, int width, Span<ushort> values)
 		{
-			NativeArray<ushort> values = codes.Reinterpret<ushort>(1);
-			int count = values.Length;
-			for (int i = 0; i < count; i++)
+			for (int row = 0; row < values.Length; row += width)
 			{
-				int x = i % width;
-				ushort prediction = x > 0 ? values[i - 1] : i >= width ? values[i - width] : (ushort)0;
-				ushort residual = (ushort)(residuals[i] | (residuals[count + i] << 8));
-				values[i] = unchecked((ushort)(residual + prediction));
+				ushort prediction = row == 0 ? (ushort)0 : values[row - width];
+				for (int i = row; i < row + width; i++)
+				{
+					int residual = residuals[i] | (residuals[values.Length + i] << 8);
+					prediction = unchecked((ushort)(residual + prediction));
+					values[i] = prediction;
+				}
 			}
-		}
-
-		private static void WriteHeader(byte[] dst, int offset, in DepthFrameHeader header)
-		{
-			DepthFrameHeader copy = header;
-			MemoryMarshal.Write(dst.AsSpan(offset, HeaderSize), ref copy);
-		}
-
-		private static DepthFrameHeader ReadHeader(byte[] src, int offset)
-		{
-			return MemoryMarshal.Read<DepthFrameHeader>(src.AsSpan(offset, HeaderSize));
 		}
 	}
 }

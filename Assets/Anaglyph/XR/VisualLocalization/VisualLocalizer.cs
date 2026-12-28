@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using Unity.Mathematics;
 using UnityEngine;
 using UnityEngine.XR.ARFoundation;
@@ -84,6 +85,8 @@ namespace Anaglyph.XR.VisualLocalization
 
 		/// <summary>A keyframe is being tried, or a query holds the extractor mapping would need.</summary>
 		public bool IsMappingOrExtracting => mapper.IsBusy || queue.ExtractorBusy;
+
+		internal bool CanReadBackgroundFrame => isActiveAndEnabled && !queue.Urgent && queue.CanStartMapping;
 
 		/// <inheritdoc cref="InferenceQueue.HoldCapture"/>
 		public bool HoldCapture
@@ -253,6 +256,24 @@ namespace Anaglyph.XR.VisualLocalization
 			}
 		}
 
+		internal async Awaitable<bool> ReadFrameAsync(CapturedImage into, float maxAngularSpeed, CancellationToken cancellation)
+		{
+			if (!CanReadBackgroundFrame || !await queue.AcquireExtractor()) return false;
+			try
+			{
+				if (queue.AcquireFrame(into, maxAngularSpeed, out PassthroughCapture.Exposure exposure) != FrameAcquisition.Captured) return false;
+				using (exposure)
+					if (!queue.TrySchedulePixels(exposure, into)) return false;
+
+				await queue.FinishPixelsAsync(cancellation);
+				return this && isActiveAndEnabled && queue.IsAvailable && !queue.Urgent && !queue.HoldCapture && AppFocus.IsFocused;
+			}
+			finally
+			{
+				queue.ReleaseExtractor();
+			}
+		}
+
 		// what a query's features were matched to, before the solve
 		private sealed class Matching
 		{
@@ -267,6 +288,7 @@ namespace Anaglyph.XR.VisualLocalization
 		/// </summary>
 		public async Awaitable<VisualLocalizationResult> LocalizeAsync(VisualQuery query, LocalizeOptions options = default)
 		{
+			using AndroidTrace.Latency latency = new("VisualLocalizer.Localize latency");
 			VisualLocalizationResult result = default;
 			if (!queue.IsAvailable || query?.features == null || Anchoring == null)
 			{
@@ -313,6 +335,7 @@ namespace Anaglyph.XR.VisualLocalization
 				await Awaitable.BackgroundThreadAsync();
 				try
 				{
+					using AndroidTrace trace = new("VisualLocalizer.GravityPnP");
 					result.pose = GravityPnP.Solve(correspondences, intrinsics, cameras, settings, seed);
 					// plus the matched views' own placement error, which all their landmarks share
 					GravityPnP.AddViewUncertainty(ref result.pose, settings, views);
@@ -392,6 +415,7 @@ namespace Anaglyph.XR.VisualLocalization
 
 				(int[] matches, float[] confidence) = await queue.MatchAsync(query.features, keyframe.features, sighting, urgent);
 				if (matches == null || !this) continue;
+				using AndroidTrace trace = new("VisualLocalizer.Correspondences");
 				m.keyframesMatched++;
 
 				for (int i = 0; i < matches.Length; i++)
@@ -441,6 +465,7 @@ namespace Anaglyph.XR.VisualLocalization
 		/// </summary>
 		private List<Correspondence> Consistent(List<Correspondence> correspondences, IKeyframeAnchoring anchoring, out ulong anchor)
 		{
+			using AndroidTrace trace = new("VisualLocalizer.Consistent");
 			Dictionary<ulong, int> votes = new();
 			foreach (Correspondence c in correspondences)
 			{

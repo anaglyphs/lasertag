@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using System.Threading;
 using UnityEngine;
 using UnityEngine.XR.OpenXR;
 using UnityEngine.XR.OpenXR.Features;
@@ -112,6 +113,8 @@ namespace Anaglyph.XR
 				passthroughTintAmount = 0f;
 				edgeTint = Color.clear;
 				styleIsOnAllLayers = false;
+				tintRampVersion++;
+				preparedTints = Array.Empty<(Color, byte[])>();
 				PublishStyleToCameraBackgroundShaders();
 				if (layers.Count != 0)
 					ApplyStyleToAllLayers();
@@ -348,11 +351,7 @@ namespace Anaglyph.XR
 				lock (sync)
 				{
 					layers[layer] = new LayerState(layerCreateInfo.passthrough);
-					float tintAmount = ActiveTintAmount;
-					// Prime the color LUT at layer creation even when the initial style is untinted.
-					if (tintAmount == 0f && IsColorLutSupported)
-						ApplyStyle(layer, 1f / 255f);
-					styleIsOnAllLayers &= ApplyStyle(layer, tintAmount);
+					styleIsOnAllLayers &= ApplyStyle(layer, ActiveTintAmount);
 				}
 			}
 
@@ -450,7 +449,7 @@ namespace Anaglyph.XR
 			    SameRgb(layerState.uploadedTint, tint))
 				return true;
 
-			byte[] data = CreateLuminanceTintLut(tint);
+			byte[] data = GetLuminanceTintLut(tint);
 			GCHandle dataHandle = GCHandle.Alloc(data, GCHandleType.Pinned);
 			try
 			{
@@ -500,18 +499,51 @@ namespace Anaglyph.XR
 			}
 		}
 
-		private static float[] luminanceSrgbPerLutEntry;
-		// refilled for each tint under the lock: the runtime copies it on create and update
-		private static byte[] luminanceTintLut;
+		private static readonly Lazy<float[]> luminanceSrgbPerLutEntry = new(CreateLuminanceSrgbPerLutEntry);
+		private static (Color tint, byte[] data)[] preparedTints = Array.Empty<(Color, byte[])>();
+		private static int tintRampVersion;
+		private static byte[] scratchLut;
 
-		private static byte[] CreateLuminanceTintLut(Color tint)
+		public static async Awaitable PrepareTintRampAsync(Color from, Color to, int steps, CancellationToken token)
 		{
-			luminanceSrgbPerLutEntry ??= CreateLuminanceSrgbPerLutEntry();
-			byte[] data = luminanceTintLut ??= new byte[luminanceSrgbPerLutEntry.Length * ColorLutChannelCount];
+			if (steps < 1) throw new ArgumentOutOfRangeException(nameof(steps));
+			int version;
+			lock (sync) version = ++tintRampVersion;
 
-			for (int entryIndex = 0; entryIndex < luminanceSrgbPerLutEntry.Length; entryIndex++)
+			await Awaitable.BackgroundThreadAsync();
+			(Color tint, byte[] data)[] ramp = new (Color, byte[])[steps + 1];
+			for (int i = 0; i <= steps; i++)
 			{
-				float luminanceSrgb = luminanceSrgbPerLutEntry[entryIndex];
+				token.ThrowIfCancellationRequested();
+				Color tint = Color.Lerp(from, to, (float)i / steps);
+				ramp[i] = (tint, CreateLuminanceTintLut(tint));
+			}
+
+			lock (sync)
+			{
+				if (version == tintRampVersion && !token.IsCancellationRequested)
+					preparedTints = ramp;
+			}
+		}
+
+		private static byte[] GetLuminanceTintLut(Color tint)
+		{
+			foreach ((Color preparedTint, byte[] data) in preparedTints)
+				if (SameRgb(preparedTint, tint)) return data;
+
+			// The runtime copies the bytes on upload, so arbitrary tints can share one buffer.
+			scratchLut = CreateLuminanceTintLut(tint, scratchLut);
+			return scratchLut;
+		}
+
+		private static byte[] CreateLuminanceTintLut(Color tint, byte[] data = null)
+		{
+			float[] luminance = luminanceSrgbPerLutEntry.Value;
+			data ??= new byte[luminance.Length * ColorLutChannelCount];
+
+			for (int entryIndex = 0; entryIndex < luminance.Length; entryIndex++)
+			{
+				float luminanceSrgb = luminance[entryIndex];
 				int byteIndex = entryIndex * ColorLutChannelCount;
 				data[byteIndex] = FloatToSrgbByte(luminanceSrgb * tint.r);
 				data[byteIndex + 1] = FloatToSrgbByte(luminanceSrgb * tint.g);

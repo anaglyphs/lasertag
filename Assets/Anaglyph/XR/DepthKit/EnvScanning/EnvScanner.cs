@@ -150,11 +150,13 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 
 		public event Action Cleared = delegate { };
 
+		private static readonly Action<CapturedFrame> NoFrameListeners = delegate { };
+
 		/// <summary>
 		/// The local sensor frame was integrated and its effect on the volume read back.
 		/// The codes are only valid during the callback.
 		/// </summary>
-		public event Action<CapturedFrame> FrameCaptured = delegate { };
+		public event Action<CapturedFrame> FrameCaptured = NoFrameListeners;
 
 		/// <summary>A whole chunk was fused in through <see cref="UploadChunk"/>.</summary>
 		public event Action<int> ChunkUploaded = delegate { };
@@ -273,6 +275,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		private static readonly int frameDepthID = Shader.PropertyToID("frameDepth");
 		private static readonly int frameNormalID = Shader.PropertyToID("frameNormal");
 		private static readonly int frameChangeID = Shader.PropertyToID("frameChange");
+		private static readonly int collectFrameChangeID = Shader.PropertyToID("collectFrameChange");
 		private static readonly int envMaskTexID = Shader.PropertyToID("envMaskTex");
 		private static readonly int depthJumpRadiusID = Shader.PropertyToID("depthJumpRadius");
 		private static readonly int depthJumpSeedsID = Shader.PropertyToID("depthJumpSeeds");
@@ -289,6 +292,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 
 		private void CreateGpuResources()
 		{
+			using AndroidTrace trace = new("EnvScanner.CreateGpuResources");
 			maskMat = new Material(maskShader);
 			maskCmd = new CommandBuffer { name = "EnvScanner Mask" };
 
@@ -569,8 +573,8 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 
 		/// <summary>
 		/// Integrates the live depth sensor at full resolution and precision into the live
-		/// map, captures the same view into a frame for peers, and reports that frame
-		/// through <see cref="FrameCaptured"/> once the sensor's effect on the volume is known.
+		/// map. When <see cref="FrameCaptured"/> has listeners, also captures the view
+		/// for peers and reports the sensor's effect on the volume.
 		/// </summary>
 		public void Scan()
 		{
@@ -580,26 +584,32 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 
 			if (!LocalSensorTrusted) return;
 
+			using AndroidTrace trace = new("EnvScanner.Scan");
 			SetSensorUniforms(dkd);
 			FindDepthJumps(dkd);
 
-			DepthFrameHeader header = BuildLocalHeader(dkd);
-			SetFrameUniforms(header);
-
-			// the wire frame: same view, same filters, downsampled and quantized
-			captureKernel.Bind(DepthKitDriver.depthTexID, dkd.DepthTex);
-			captureKernel.Bind(DepthKitDriver.normTexID, dkd.NormTex);
-			captureKernel.Bind(envMaskTexID, maskTex);
-			captureKernel.Bind(depthJumpNearID, depthJumpNear);
-			captureKernel.Bind(framePackedID, localPacked);
-			captureKernel.DispatchFit(frameSize.x / 4, frameSize.y);
+			Action<CapturedFrame> listeners = FrameCaptured;
+			bool capture = listeners != NoFrameListeners;
+			DepthFrameHeader header = default;
+			if (capture)
+			{
+				header = BuildLocalHeader(dkd);
+				SetFrameUniforms(header);
+				captureKernel.Bind(DepthKitDriver.depthTexID, dkd.DepthTex);
+				captureKernel.Bind(DepthKitDriver.normTexID, dkd.NormTex);
+				captureKernel.Bind(envMaskTexID, maskTex);
+				captureKernel.Bind(depthJumpNearID, depthJumpNear);
+				captureKernel.Bind(framePackedID, localPacked);
+				captureKernel.DispatchFit(frameSize.x / 4, frameSize.y);
+				frameChange.SetData(EmptyChangeArray);
+			}
 
 			// the local volume takes the sensor itself
-			frameChange.SetData(EmptyChangeArray);
+			compute.SetInt(collectFrameChangeID, capture ? 1 : 0);
 			IntegrateSensor(dkd, live);
 			Updated.Invoke();
 
-			ReportCapturedFrame(header);
+			if (capture) ReportCapturedFrame(header, listeners).RunUntilCancelled();
 		}
 
 		private void SetSensorUniforms(DepthKitDriver dkd)
@@ -615,6 +625,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		// mark → integrate the full-resolution sensor into a volume
 		private void IntegrateSensor(DepthKitDriver dkd, EnvVolume volume)
 		{
+			using AndroidTrace trace = new("EnvScanner.IntegrateSensor");
 			Use(volume);
 			volume.VisibleChunks.SetCounterValue(0);
 
@@ -685,6 +696,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		// decode → normals → mark → integrate, for a frame received from a peer
 		private void IntegrateBoundFrame(ComputeBuffer packed, int2 size)
 		{
+			compute.SetInt(collectFrameChangeID, 0);
 			decodeKernel.Bind(framePackedID, packed);
 			decodeKernel.DispatchFit(size.x, size.y);
 			normalsKernel.DispatchFit(size.x, size.y);
@@ -702,20 +714,28 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			Updated.Invoke();
 		}
 
-		private async void ReportCapturedFrame(DepthFrameHeader header)
+		private async Awaitable ReportCapturedFrame(DepthFrameHeader header, Action<CapturedFrame> listeners)
 		{
-			Awaitable<AsyncGPUReadbackRequest> packedWait = AsyncGPUReadback.RequestAsync(localPacked);
-			Awaitable<AsyncGPUReadbackRequest> changeWait = AsyncGPUReadback.RequestAsync(frameChange);
+			CancellationToken cancellation = destroyCancellationToken;
+			AsyncGPUReadbackRequest packedReq, changeReq;
+			using (new AndroidTrace.Latency("EnvScanner.FrameReadback latency"))
+			{
+				Awaitable<AsyncGPUReadbackRequest> packedWait = AsyncGPUReadback.RequestAsync(localPacked);
+				Awaitable<AsyncGPUReadbackRequest> changeWait = AsyncGPUReadback.RequestAsync(frameChange);
 
-			AsyncGPUReadbackRequest packedReq = await packedWait;
-			AsyncGPUReadbackRequest changeReq = await changeWait;
+				packedReq = await packedWait;
+				changeReq = await changeWait;
+			}
 
-			if (!this || packedReq.hasError || changeReq.hasError)
+			cancellation.ThrowIfCancellationRequested();
+			if (packedReq.hasError || changeReq.hasError)
 			{
 				LogDebug("Frame readback failed!", LogType.Warning);
 				return;
 			}
 
+			// A new subscription starts with the next sensor frame, including after a reconnect.
+			if (!ReferenceEquals(listeners, FrameCaptured)) return;
 			NativeArray<byte> packedData = packedReq.GetData<byte>();
 			if (packedData.Length < header.PackedBytes) return;
 			// the buffer is sized for 16-bit containers; 8-bit frames fill only its first half
@@ -723,14 +743,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 
 			uint change = changeReq.GetData<uint>()[0];
 
-			try
-			{
-				FrameCaptured.Invoke(new CapturedFrame(header, packedData, change));
-			}
-			catch (Exception e)
-			{
-				Debug.LogException(e, this);
-			}
+			listeners.Invoke(new CapturedFrame(header, packedData, change));
 		}
 
 		/// <summary>
@@ -739,6 +752,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		/// </summary>
 		public bool IntegrateFrame(in DepthFrameHeader header, NativeArray<byte> codes)
 		{
+			using AndroidTrace trace = new("EnvScanner.IntegrateFrame");
 			if (!header.IsSane || codes.Length != header.PackedBytes) return false;
 
 			if (!GpuResourcesCreated) CreateGpuResources();
@@ -758,6 +772,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		/// </summary>
 		public bool UploadChunk(int chunkIndex, NativeArray<Voxel> voxels)
 		{
+			using AndroidTrace trace = new("EnvScanner.UploadChunk");
 			if (chunkIndex < 0 || chunkIndex >= chunkTableLength) return false;
 			if (voxels.Length != voxPerChunkDim * voxPerChunkDim * voxPerChunkDim) return false;
 
@@ -781,6 +796,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		/// </summary>
 		private void FindDepthJumps(DepthKitDriver dkd)
 		{
+			using AndroidTrace trace = new("EnvScanner.FindDepthJumps");
 			Texture depthTex = dkd.DepthTex;
 			if (!depthJumpNear || depthJumpNear.width != depthTex.width || depthJumpNear.height != depthTex.height)
 			{
@@ -824,6 +840,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		/// </summary>
 		private void RenderMask(DepthKitDriver dkd)
 		{
+			using AndroidTrace trace = new("EnvScanner.RenderMask");
 			Texture depthTex = dkd.DepthTex;
 			if (!maskTex || maskTex.width != depthTex.width || maskTex.height != depthTex.height)
 			{
@@ -865,18 +882,25 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		{
 			if (!GpuResourcesCreated) return new ChangedChunksReadbackResult();
 
-			EnvVolume volume = live;
-			Use(volume);
-			dirtyChunksCount.SetData(EmptyChangeArray);
-			collectDirtyChunksKernel.DispatchFit(volume.DirtyChunkBits.count, 1, 1);
+			using (new AndroidTrace("EnvScanner.CollectDirtyChunks"))
+			{
+				EnvVolume volume = live;
+				Use(volume);
+				dirtyChunksCount.SetData(EmptyChangeArray);
+				collectDirtyChunksKernel.DispatchFit(volume.DirtyChunkBits.count, 1, 1);
+			}
 
-			Awaitable<AsyncGPUReadbackRequest> chunksWait = AsyncGPUReadback.RequestAsync(dirtyChunksReadback);
-			Awaitable<AsyncGPUReadbackRequest> countWait = AsyncGPUReadback.RequestAsync(dirtyChunksCount);
-			Awaitable<AsyncGPUReadbackRequest> changeSumsWait = AsyncGPUReadback.RequestAsync(dirtyChangeSumsReadback);
+			AsyncGPUReadbackRequest chunksReq, countReq, changeSumsReq;
+			using (new AndroidTrace.Latency("EnvScanner.ChangedChunksReadback latency"))
+			{
+				Awaitable<AsyncGPUReadbackRequest> chunksWait = AsyncGPUReadback.RequestAsync(dirtyChunksReadback);
+				Awaitable<AsyncGPUReadbackRequest> countWait = AsyncGPUReadback.RequestAsync(dirtyChunksCount);
+				Awaitable<AsyncGPUReadbackRequest> changeSumsWait = AsyncGPUReadback.RequestAsync(dirtyChangeSumsReadback);
 
-			AsyncGPUReadbackRequest chunksReq = await chunksWait;
-			AsyncGPUReadbackRequest countReq = await countWait;
-			AsyncGPUReadbackRequest changeSumsReq = await changeSumsWait;
+				chunksReq = await chunksWait;
+				countReq = await countWait;
+				changeSumsReq = await changeSumsWait;
+			}
 
 			if (!this || chunksReq.hasError || countReq.hasError || changeSumsReq.hasError)
 			{
@@ -900,9 +924,12 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			volume ??= live;
 			if (!volume.IsCreated) return null;
 
-			AsyncGPUReadbackRequest req = await AsyncGPUReadback.RequestAsync(volume.ChunkTable);
+			AsyncGPUReadbackRequest req;
+			using (new AndroidTrace.Latency("EnvScanner.StoredChunksReadback latency"))
+				req = await AsyncGPUReadback.RequestAsync(volume.ChunkTable);
 			if (req.hasError) return null;
 
+			using AndroidTrace trace = new("EnvScanner.ListStoredChunks");
 			// bits as in EnvScanner.compute: reserved, and not past the end of the atlas
 			const int reservedBit = 0x20000000;
 			NativeArray<int> entries = req.GetData<int>();
@@ -940,15 +967,20 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			volume ??= live;
 			if (!volume.IsCreated) return false;
 
-			Use(volume);
-			compute.SetInt(readbackChunkIndexID, chunkIndex);
-			dataReadbackKernel.Bind(readbackBufferID, readbackBuffer.gpuBuffer);
+			using (new AndroidTrace("EnvScanner.PackChunk"))
+			{
+				Use(volume);
+				compute.SetInt(readbackChunkIndexID, chunkIndex);
+				dataReadbackKernel.Bind(readbackBufferID, readbackBuffer.gpuBuffer);
 
-			// each thread covers TWO voxels on X axis for byte packing
-			int vpcd = voxPerChunkDim;
-			dataReadbackKernel.DispatchFit(vpcd / 2, vpcd, vpcd);
+				// each thread covers TWO voxels on X axis for byte packing
+				int vpcd = voxPerChunkDim;
+				dataReadbackKernel.DispatchFit(vpcd / 2, vpcd, vpcd);
+			}
 
-			AsyncGPUReadbackRequest req = await AsyncGPUReadback.RequestAsync(readbackBuffer.gpuBuffer);
+			AsyncGPUReadbackRequest req;
+			using (new AndroidTrace.Latency("EnvScanner.ChunkReadback latency"))
+				req = await AsyncGPUReadback.RequestAsync(readbackBuffer.gpuBuffer);
 
 			if (req.hasError)
 			{
@@ -956,6 +988,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 				return false;
 			}
 
+			using AndroidTrace trace = new("EnvScanner.CopyChunk");
 			NativeArray<byte> bytes = req.GetData<byte>();
 			int voxelBytes = readbackBuffer.data.Length * Voxel.stride;
 			bytes.GetSubArray(0, voxelBytes).Reinterpret<Voxel>(1).CopyTo(readbackBuffer.data);

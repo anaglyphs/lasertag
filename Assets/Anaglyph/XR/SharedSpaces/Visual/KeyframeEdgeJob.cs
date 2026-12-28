@@ -78,6 +78,10 @@ namespace Anaglyph.XR.SharedSpaces
 
 		public void Execute()
 		{
+#if UNITY_ANDROID && !UNITY_EDITOR
+			FixedString64Bytes traceName = "KeyframeGraph.Edge";
+			using AndroidTrace trace = new(ref traceName.ElementAt(0));
+#endif
 			result[0] = default;
 			NativeArray<int> matchA = new(countA, Allocator.Temp), matchB = new(countA, Allocator.Temp);
 			int matches = Match(ref matchA, ref matchB);

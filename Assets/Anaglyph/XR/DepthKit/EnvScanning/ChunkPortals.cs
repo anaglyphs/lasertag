@@ -192,6 +192,10 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 
 			public void Execute()
 			{
+#if UNITY_ANDROID && !UNITY_EDITOR
+				FixedString64Bytes traceName = "ChunkPortals.Components";
+				using AndroidTrace trace = new(ref traceName.ElementAt(0));
+#endif
 				// a row must be exactly one word
 				if (solidBits.Length != Dim * Dim)
 				{
@@ -329,6 +333,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		/// <summary>Stores a chunk's first <paramref name="count"/> components from <paramref name="chunkMasks"/>.</summary>
 		public void Set(int chunkIndex, NativeArray<uint> chunkMasks, int count)
 		{
+			using AndroidTrace trace = new("ChunkPortals.Set");
 			CompleteReaders();
 
 			if (!slotOfChunk.TryGetValue(chunkIndex, out int slot))
@@ -381,6 +386,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 
 		public void CompleteReaders()
 		{
+			using AndroidTrace trace = new("ChunkPortals.CompleteReaders");
 			readers.Complete();
 			readers = default;
 		}

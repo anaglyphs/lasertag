@@ -95,6 +95,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			           math.distance(origin, searchedOrigin) > originMoveToRefresh;
 			if (!due || Time.unscaledTime - lastSearchTime < minSecondsBetweenSearches) return;
 
+			using AndroidTrace trace = new("EnvPathField.Schedule");
 			back.origin = origin;
 			search = new SearchJob
 			{
@@ -135,7 +136,8 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		/// </summary>
 		public EnvPathResult FindPath(Vector3 target, out float length, out Vector3 firstTurn)
 		{
-			using var _ = QueryMarker.Auto();
+			using AndroidTrace trace = new("EnvPathField.FindPath");
+			using ProfilerMarker.AutoScope scope = QueryMarker.Auto();
 
 			length = 0;
 			firstTurn = target;
@@ -314,6 +316,10 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 
 			public void Execute()
 			{
+#if UNITY_ANDROID && !UNITY_EDITOR
+				FixedString64Bytes traceName = "EnvPathField.Search";
+				using AndroidTrace trace = new(ref traceName.ElementAt(0));
+#endif
 				int3 originCoord = WorldToCoord(origin);
 				int3 min = originCoord, max = originCoord;
 				for (int slot = 0; slot < chunkOfSlot.Length; slot++)

@@ -86,6 +86,10 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 
 			public void Execute()
 			{
+#if UNITY_ANDROID && !UNITY_EDITOR
+				FixedString64Bytes traceName = "NetMesher.Vertices";
+				using AndroidTrace trace = new(ref traceName.ElementAt(0));
+#endif
 				int voxelCount = VoxCount.x * VoxCount.y * VoxCount.z;
 
 				for (int i = 0; i < voxelCount; i++)
@@ -171,6 +175,10 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 
 			public void Execute()
 			{
+#if UNITY_ANDROID && !UNITY_EDITOR
+				FixedString64Bytes traceName = "NetMesher.Indices";
+				using AndroidTrace trace = new(ref traceName.ElementAt(0));
+#endif
 				// fewer than three vertices can't make a triangle
 				if (VertCoords.Length < 3) return;
 
@@ -265,6 +273,10 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 
 			public void Execute()
 			{
+#if UNITY_ANDROID && !UNITY_EDITOR
+				FixedString64Bytes traceName = "NetMesher.FillMeshData";
+				using AndroidTrace trace = new(ref traceName.ElementAt(0));
+#endif
 				int indexCount = Tris.Length;
 				// a surface with no triangles is no mesh at all
 				int vertexCount = indexCount > 0 ? Verts.Length : 0;

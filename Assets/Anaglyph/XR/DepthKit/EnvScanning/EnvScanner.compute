@@ -184,6 +184,7 @@ RWStructuredBuffer<uint> framePacked; // depth codes, row-major, 0 = invalid: 4 
 RWTexture2D<float> frameDepth; // decoded linear depth, 0 = invalid
 RWTexture2D<float4> frameNormal; // world-space surface normal, w = 1 if valid
 RWStructuredBuffer<uint> frameChange; // [0]: summed quantized change the last integrated frame caused
+uint collectFrameChange;
 
 // code 1..255 spans frameZRange logarithmically: constant relative precision,
 // which matches how depth sensor error grows with distance
@@ -855,7 +856,7 @@ void integrateVoxel(const int chunkIdx, const uint3 voxDataCoord, const float3 v
 	InterlockedAdd(chunkChangeSums[chunkIdx], quantizedChange);
 	// per-frame change: what THIS frame did to the volume, which is what decides
 	// whether peers need it. the odometer above only knows change since the last mesh
-	InterlockedAdd(frameChange[0], quantizedChange);
+	if (collectFrameChange != 0) InterlockedAdd(frameChange[0], quantizedChange);
 
 	const uint dirtyWord = (uint)chunkIdx >> 5;
 	const uint dirtyMask = 1u << ((uint)chunkIdx & 31u);

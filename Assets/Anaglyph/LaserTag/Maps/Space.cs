@@ -4,6 +4,20 @@ using UnityEngine;
 
 namespace Anaglyph.LaserTag.Maps
 {
+	internal struct CachedGuid
+	{
+		private string source;
+		private Guid value;
+
+		public Guid Read(string text)
+		{
+			if (source == text) return value;
+			Guid.TryParseExact(text, "N", out value);
+			source = text;
+			return value;
+		}
+	}
+
 	/// <summary>
 	/// A physical room as this device knows it: the maps arranged in it, and a visual map kept
 	/// beside the file that aligns to it. Only a space with placed objects is saved.
@@ -57,8 +71,9 @@ namespace Anaglyph.LaserTag.Maps
 			return true;
 		}
 
-		public Guid Id => Guid.TryParseExact(id, "N", out Guid guid) ? guid : Guid.Empty;
-		public Guid FrameId => Guid.TryParseExact(frameId, "N", out Guid guid) ? guid : Guid.Empty;
+		[NonSerialized] private CachedGuid cachedId, cachedFrameId;
+		public Guid Id => cachedId.Read(id);
+		public Guid FrameId => cachedFrameId.Read(frameId);
 		public SpaceFrame Frame => new(Id, FrameId);
 
 		public static string NewId() => Guid.NewGuid().ToString("N");
@@ -130,7 +145,8 @@ namespace Anaglyph.LaserTag.Maps
 		public List<WallNode> wallNodes = new();
 		public List<WallSegment> wallSegments = new();
 
-		public Guid Id => Guid.TryParseExact(id, "N", out Guid guid) ? guid : Guid.Empty;
+		[NonSerialized] private CachedGuid cachedId;
+		public Guid Id => cachedId.Read(id);
 		public bool HasObjects => objects.Count > 0 || wallSegments.Count > 0;
 
 		public static Map Create(string name) => new() { id = Space.NewId(), name = name ?? "", lastUsed = DateTime.UtcNow.Ticks };

@@ -54,12 +54,12 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 		public ushort ShotId { get; private set; }
 		public float MetersPerSecond => metersPerSecond;
 		internal int PrefabIndex { get; set; }
+		internal Quaternion FlightRotation { get; private set; }
 
 		private bool isAlive;
 		private bool hasCollided;
 		private bool firstCast;
 		private Transform firingBot;
-		private float travelDist;
 		private RaycastHit[] castHits = new RaycastHit[8];
 		private static int frameCollidersWereSynced = -1;
 
@@ -80,22 +80,9 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 			firstCast = true;
 
 			// start at the muzzle so the first Update casts the whole path flown before this headset heard of the shot
-			UpdatePosition(new Pose(shot.ray.origin, Quaternion.LookRotation(shot.ray.direction)));
+			FlightRotation = Quaternion.LookRotation(shot.ray.direction);
+			transform.SetPositionAndRotation(shot.ray.origin, FlightRotation);
 			OnFire.Invoke();
-		}
-
-		private void UpdatePosition(ShotData shot)
-		{
-			Quaternion rot = Quaternion.LookRotation(shot.ray.direction);
-			travelDist = metersPerSecond * shot.GetFlightTime();
-			Vector3 pos = shot.ray.GetPoint(travelDist);
-
-			UpdatePosition(new Pose(pos, rot));
-		}
-
-		private void UpdatePosition(Pose pose)
-		{
-			transform.SetPositionAndRotation(pose.position, pose.rotation);
 		}
 
 		private void Update()
@@ -105,10 +92,11 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 			if (!isAlive) return;
 
 			Vector3 prevPos = transform.position;
-			UpdatePosition(Shot);
-			SyncCollidersOncePerFrame();
+			float travelDist = metersPerSecond * Shot.GetFlightTime();
+			Vector3 position = Shot.ray.GetPoint(travelDist);
+			transform.SetPositionAndRotation(position, FlightRotation);
 
-			if (TryCastAlongFlight(prevPos, transform.position, out RaycastHit physHit, out Component target))
+			if (TryCastAlongFlight(prevPos, position, out RaycastHit physHit, out Component target))
 			{
 				// on other headsets this is a prediction: the shooter's hit message moves a hit on something damageable
 				if (IsShooters) ApplyHit(physHit, target);
@@ -135,6 +123,7 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 		{
 			if (frameCollidersWereSynced == Time.frameCount) return;
 
+			using AndroidTrace trace = new("Bullet.SyncTransforms");
 			frameCollidersWereSynced = Time.frameCount;
 			Physics.SyncTransforms();
 		}
@@ -146,6 +135,8 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 			Vector3 travel = to - from;
 			float distance = travel.magnitude;
 			if (distance <= 0) return false;
+			SyncCollidersOncePerFrame();
+			using AndroidTrace trace = new("Bullet.Cast");
 			Transform shooter = !Shot.hitsShooter && PlayerAvatar.All.TryGetValue(OwnerClientId, out PlayerAvatar avatar) && avatar != null
 				? avatar.transform
 				: firingBot;
@@ -186,27 +177,27 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 
 			Collider ordinary = null;
 			float ordinaryDistance = float.PositiveInfinity;
+			target = null;
 			bool found = false;
 			for (int i = 0; i < hitCount; i++)
 			{
 				RaycastHit hit = castHits[i];
+				if (found && hit.distance >= nearestHit.distance) continue;
+				Collider collider = hit.collider;
 				// a remote shooter's avatar lags behind their real body, so their own shot can cross it
-				if (shooter != null && hit.collider.transform.IsChildOf(shooter)) continue;
+				if (shooter != null && collider.transform.IsChildOf(shooter)) continue;
 				if (compare && hit.distance < ordinaryDistance)
 				{
 					ordinaryDistance = hit.distance;
-					ordinary = hit.collider;
+					ordinary = collider;
 				}
-				if (masks && masks.Replaces(hit.collider)) continue;
+				if (masks && masks.Replaces(collider)) continue;
 				// sweeps that start overlapping report a zero point; keep the bullet on its path instead
 				if (hit.distance <= 0) hit.point = ray.origin;
-				if (!found || hit.distance < nearestHit.distance)
-				{
-					nearestHit = hit;
-					found = true;
-				}
+				nearestHit = hit;
+				target = collider;
+				found = true;
 			}
-			target = nearestHit.collider;
 			if (masks)
 			{
 				PlayerAvatar player = masks.Cast(ray, found ? nearestHit.distance : distance,

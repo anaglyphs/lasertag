@@ -63,6 +63,7 @@ namespace Anaglyph.XR.SharedSpaces
 
 		public async Awaitable<SensedRange[]> SenseAsync(Pose cameraInTrackingSpace, IReadOnlyList<float3> raysInCamera)
 		{
+			using AndroidTrace.Latency latency = new("DepthFeatureRangeSensor.Sense latency");
 			Transform trackingSpace = MainXRRig.TrackingSpace;
 			if (!DepthRayCaster.CanCast || trackingSpace == null) return null;
 

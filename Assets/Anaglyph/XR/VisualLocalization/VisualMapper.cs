@@ -22,8 +22,8 @@ namespace Anaglyph.XR.VisualLocalization
 			[Header("Mapping")]
 			[Tooltip("Seconds after a keyframe before the next is tried")]
 			public float mappingInterval = 0.5f;
-			[Tooltip("Seconds before trying again after a frame that couldn't be a keyframe (blurred, or nothing new): soon, so the calm moments of a moving head are caught")]
-			public float mappingRetry = 0f;
+			[Tooltip("Seconds before retrying a missing or blurred background camera frame")]
+			public float mappingRetry = 0.02f;
 			[Tooltip("A head turning slower than this (°/s) is still enough to capture at once; between it and the blur limit, capture waits while the turn is still slowing quickly, for the stillest frame of the settle")]
 			public float calmAngularSpeed = 15f;
 			[Tooltip("Seconds before looking again when the view is nothing new: standing still, no image is converted every frame only to be dropped")]
@@ -71,10 +71,10 @@ namespace Anaglyph.XR.VisualLocalization
 		/// <summary>What became of mapping attempts since the start (or since a test reset them).</summary>
 		public struct Counts
 		{
-			public int attempts, noFrame, blurred, notNovel, fewFeatures, stale, added;
+			public int attempts, noFrame, noPose, blurred, notNovel, fewFeatures, stale, added;
 			public float extractSeconds, busySeconds;
 			public override string ToString() =>
-				$"{added} keyframes of {attempts} attempts: {blurred} blurred, {notNovel} nothing new, {noFrame} no frame, {fewFeatures} too few features, {stale} map changed; {(added > 0 ? extractSeconds / added : 0):F2} s extracting and {(added > 0 ? busySeconds / added : 0):F2} s in all per keyframe";
+				$"{added} keyframes of {attempts} attempts: {blurred} blurred, {notNovel} nothing new, {noFrame} no frame, {noPose} no pose, {fewFeatures} too few features, {stale} map changed; {(added > 0 ? extractSeconds / added : 0):F2} s extracting and {(added > 0 ? busySeconds / added : 0):F2} s in all per keyframe";
 		}
 
 		public Counts Mapping;
@@ -87,6 +87,7 @@ namespace Anaglyph.XR.VisualLocalization
 		// once its features are out: matching them into the map takes up to a second more, which
 		// a query's capture shouldn't wait behind
 		private bool mappingBusy;
+		private Observation[] fitSightings = Array.Empty<Observation>();
 
 		/// <summary>A keyframe is being tried: its frame is taken and not yet settled into the map.</summary>
 		public bool IsBusy => mappingBusy;
@@ -116,6 +117,7 @@ namespace Anaglyph.XR.VisualLocalization
 		// a cheap stand-in for the capture's own check, which still decides
 		private bool LooksNovel()
 		{
+			using AndroidTrace trace = new("VisualMapper.LooksNovel");
 			IKeyframeAnchoring anchoring = Anchoring;
 			if (anchoring == null || MainXRRig.Instance == null) return false;
 			Transform head = MainXRRig.Camera.transform, space = MainXRRig.TrackingSpace;
@@ -138,11 +140,9 @@ namespace Anaglyph.XR.VisualLocalization
 		public void Tick()
 		{
 			TrackTurnRate();
-			if (!queue.IsAvailable || Anchoring == null || queue.ExtractorBusy || mappingBusy || Time.unscaledTime < nextMapping) return;
+			if (mappingBusy || Time.unscaledTime < nextMapping || Anchoring == null || !queue.CanStartMapping) return;
 
-			// primed, not polled: a frame is taken the moment the head settles under the blur
-			// limit, every frame it stays there; while a turn is still slowing quickly, the next
-			// frame is the sharper one
+			// While a turn is still slowing quickly the next frame is the sharper one.
 			if (turnRate > settings.maxAngularSpeed) return;
 			if (turnRate > settings.calmAngularSpeed && turnRate < previousTurnRate * 0.8f) return;
 
@@ -155,53 +155,85 @@ namespace Anaglyph.XR.VisualLocalization
 			}
 
 			nextMapping = Time.unscaledTime + settings.mappingRetry;
-			TryAddKeyframe();
+			TryAddKeyframeAsync().RunUntilCancelled();
 		}
 
-		private async void TryAddKeyframe()
+		private async Awaitable TryAddKeyframeAsync()
 		{
 			float attemptStart = Time.realtimeSinceStartup;
 			if (!await queue.AcquireExtractor()) return;
+			using AndroidTrace.Latency latency = new("VisualMapper.AddKeyframe latency");
 			CapturedImage image = queue.Image;
 			mappingBusy = true;
 			bool extracting = true;
 			try
 			{
 				Mapping.attempts++;
-				if (!queue.TryCapture(settings.maxAngularSpeed))
+				FrameAcquisition result = queue.AcquireFrame(image, settings.maxAngularSpeed, out PassthroughCapture.Exposure exposure);
+				if (result != FrameAcquisition.Captured)
 				{
-					if (image.angularSpeed > settings.maxAngularSpeed) Mapping.blurred++;
+					using AndroidTrace rejected = new(result switch
+					{
+						FrameAcquisition.Blurred => "VisualMapper.Blurred",
+						FrameAcquisition.NoPose => "VisualMapper.NoPose",
+						_ => "VisualMapper.NoFrame"
+					});
+					if (result == FrameAcquisition.Blurred) Mapping.blurred++;
+					else if (result == FrameAcquisition.NoPose) Mapping.noPose++;
 					else Mapping.noFrame++;
 					return;
 				}
 
-				// anchored at capture: the node the head was at then, whatever happens while extracting
 				IKeyframeAnchoring anchoring = Anchoring;
-				if (anchoring == null || !anchoring.TryAnchor(image.cameraInTrackingSpace, out ulong node, out Pose cameraInNode)) return;
-				if (!Landmark.TryCamera(anchoring, node, cameraInNode, out Pose camera)) return;
-
-				Map.RefreshPlacement();
-				if (!Map.IsNovel(camera, node, settings.trustDrift, settings.keyframeMinDistance, settings.keyframeMinAngle))
+				ulong node;
+				Pose cameraInNode;
+				bool original;
+				using (exposure)
 				{
-					Mapping.notNovel++;
-					nextMapping = Time.unscaledTime + settings.notNovelRetry;
-					return;
+					// The lens pose at exposure can differ from the live head pose that triggered the attempt.
+					if (anchoring == null || !anchoring.TryAnchor(image.cameraInTrackingSpace, out node, out cameraInNode) ||
+					    !Landmark.TryCamera(anchoring, node, cameraInNode, out Pose camera))
+					{
+						using AndroidTrace rejected = new("VisualMapper.NoPose");
+						Mapping.noPose++;
+						return;
+					}
+
+					Map.RefreshPlacement();
+					if (!Map.IsNovel(camera, node, settings.trustDrift, settings.keyframeMinDistance, settings.keyframeMinAngle, out original))
+					{
+						using AndroidTrace rejected = new("VisualMapper.NotNovel");
+						Mapping.notNovel++;
+						nextMapping = Time.unscaledTime + settings.notNovelRetry;
+						return;
+					}
+
+					if (!queue.TrySchedulePixels(exposure, image))
+					{
+						using AndroidTrace rejected = new("VisualMapper.NoPixels");
+						Mapping.noFrame++;
+						return;
+					}
 				}
 
-				// the first view of a place, as opposed to a revisit's (novel only because the views
-				// already there are from another stretch of tracking): kept for good
-				bool original = Map.IsNovel(camera, node, float.PositiveInfinity, settings.keyframeMinDistance, settings.keyframeMinAngle);
+				int mapGeneration = Map.Generation;
+				await queue.FinishPixelsAsync(owner.destroyCancellationToken);
+				if (!owner || !owner.isActiveAndEnabled || !queue.IsAvailable || owner.MappingPaused || queue.HoldCapture || !AppFocus.IsFocused) return;
+				if (Map.Generation != mapGeneration || Anchoring != anchoring)
+				{
+					Mapping.stale++;
+					return;
+				}
 
 				// everything about the frame is read now: the image buffer is reused
 				PinholeCamera intrinsics = image.intrinsics;
 				Pose cameraInTrackingSpace = image.cameraInTrackingSpace;
 				long timestampNs = image.timestampNs;
-				int mapGeneration = Map.Generation;
 				VisualFrameRecord record = Frames.Begin("map", image, node, cameraInNode);
 				int frame = record?.sequence ?? 0;
 
 				float extractStart = Time.realtimeSinceStartup;
-				FeatureSet features = await queue.ExtractAsync(image.pixels, image.content);
+				FeatureSet features = await queue.ExtractMappingAsync(image.pixels, image.content);
 				Mapping.extractSeconds += Time.realtimeSinceStartup - extractStart;
 				queue.ReleaseExtractor();
 				extracting = false;
@@ -209,6 +241,7 @@ namespace Anaglyph.XR.VisualLocalization
 				if (features == null || !owner) return;
 				if (features.Count < settings.minKeyframeFeatures)
 				{
+					using AndroidTrace rejected = new("VisualMapper.FewFeatures");
 					Mapping.fewFeatures++;
 					Frames.Note(frame, $"not a keyframe: {features.Count} features < {settings.minKeyframeFeatures}");
 					nextMapping = Time.unscaledTime + settings.fewFeaturesRetry;
@@ -217,10 +250,10 @@ namespace Anaglyph.XR.VisualLocalization
 
 				SensedRange[] sensedRanges = await SenseRanges(cameraInTrackingSpace, intrinsics, features);
 				if (!owner) return;
-				if (Map.Generation != mapGeneration)
+				if (Map.Generation != mapGeneration || Anchoring != anchoring)
 				{
 					Mapping.stale++;
-					Frames.Note(frame, "not a keyframe: the map was emptied while extracting");
+					Frames.Note(frame, "not a keyframe: the map or anchoring changed while extracting");
 					return;
 				}
 
@@ -245,7 +278,7 @@ namespace Anaglyph.XR.VisualLocalization
 				owner.RaiseKeyframeExtracted(keyframe);
 				await ExtendTracks(keyframe, mapGeneration);
 			}
-			catch (Exception e)
+			catch (Exception e) when (e is not OperationCanceledException)
 			{
 				Debug.LogException(e, owner);
 			}
@@ -304,6 +337,7 @@ namespace Anaglyph.XR.VisualLocalization
 
 			// why no neighbor: none near, or none near and trusted (a glance's view shares too little with them)
 			string lonely = null;
+#if DEBUG
 			if (matched.Count == 0)
 			{
 				int near = 0, trusted = 0;
@@ -316,6 +350,7 @@ namespace Anaglyph.XR.VisualLocalization
 
 				lonely = $" (alone: {near} near, {trusted} trusted)";
 			}
+#endif
 
 			// the anchoring's graph may have been cleared while matching
 			if (Map.Anchoring == null || !Map.Anchoring.TryGetNodeWorld(keyframe.node, out _))
@@ -328,59 +363,70 @@ namespace Anaglyph.XR.VisualLocalization
 			Frames.Pin(keyframe.frame, true);
 			HashSet<Landmark> touched = new();
 			int extended = 0, started = 0, sighted = 0, sensed = 0;
-			foreach ((VisualKeyframe neighbor, int[] matches, int _) in matched)
+			using (new AndroidTrace("VisualMapper.LinkLandmarks"))
 			{
-				// evicted while matching, or to make room for this view: a track started there would never be released
-				if (!Map.Holds(neighbor)) continue;
-				for (int i = 0; i < matches.Length; i++)
+				foreach ((VisualKeyframe neighbor, int[] matches, int _) in matched)
 				{
-					int j = matches[i];
-					if (j < 0) continue;
-					if (!Map.TryGetLandmark(neighbor.landmarks[j], out Landmark landmark))
+					// evicted while matching, or to make room for this view: a track started there would never be released
+					if (!Map.Holds(neighbor)) continue;
+					for (int i = 0; i < matches.Length; i++)
 					{
-						// the point another neighbor already gave this view: the neighbor's sighting joins it
-						if (Map.TryGetLandmark(keyframe.landmarks[i], out Landmark held))
+						int j = matches[i];
+						if (j < 0) continue;
+						if (!Map.TryGetLandmark(neighbor.landmarks[j], out Landmark landmark))
 						{
-							if (held.established) sighted++;
-							else extended++;
-							if (Map.Link(neighbor, j, held, owner.PixelSigma, held.established && Refines(held, neighbor))) touched.Add(held);
-							continue;
-						}
+							// the point another neighbor already gave this view: the neighbor's sighting joins it
+							if (Map.TryGetLandmark(keyframe.landmarks[i], out Landmark held))
+							{
+								if (held.established) sighted++;
+								else extended++;
+								if (Map.Link(neighbor, j, held, owner.PixelSigma, held.established && Refines(held, neighbor))) touched.Add(held);
+								continue;
+							}
 
-						landmark = Map.CreateLandmark(neighbor, j, owner.PixelSigma);
-						started++;
-						if (neighbor.sensedRanges != null && j < neighbor.sensedRanges.Length && neighbor.sensedRanges[j].IsKnown)
-						{
-							landmark.SetSensedRange(neighbor.sensedRanges[j]);
-							sensed++;
+							landmark = Map.CreateLandmark(neighbor, j, owner.PixelSigma);
+							started++;
+							if (neighbor.sensedRanges != null && j < neighbor.sensedRanges.Length && neighbor.sensedRanges[j].IsKnown)
+							{
+								landmark.SetSensedRange(neighbor.sensedRanges[j]);
+								sensed++;
+							}
 						}
+						else if (landmark.established) sighted++;
+						else extended++;
+
+						if (Map.Link(keyframe, i, landmark, owner.PixelSigma, landmark.established && Refines(landmark, keyframe))) touched.Add(landmark);
 					}
-					else if (landmark.established) sighted++;
-					else extended++;
-
-					if (Map.Link(keyframe, i, landmark, owner.PixelSigma, landmark.established && Refines(landmark, keyframe))) touched.Add(landmark);
 				}
 			}
 
 			// the fits on a worker, against the node poses as they are now; the unlinking back here
 			NodePoseSnapshot nodes;
-			using (SnapshotMarker.Auto()) nodes = new NodePoseSnapshot(Map.Anchoring, touched);
+			using (new AndroidTrace("VisualMapper.NodePoseSnapshot"))
+			using (SnapshotMarker.Auto())
+				nodes = new NodePoseSnapshot(Map.Anchoring, touched);
 			Landmark[] fitting = new Landmark[touched.Count];
 			touched.CopyTo(fitting);
-			Observation[][] sightings = new Observation[fitting.Length][];
-			for (int i = 0; i < fitting.Length; i++) sightings[i] = fitting[i].observations.ToArray();
+			int[] offsets = new int[fitting.Length + 1];
+			for (int i = 0; i < fitting.Length; i++) offsets[i + 1] = offsets[i] + fitting[i].observations.Count;
+			if (fitSightings.Length < offsets[^1]) fitSightings = new Observation[math.ceilpow2(offsets[^1])];
+			for (int i = 0; i < fitting.Length; i++) fitting[i].observations.CopyTo(fitSightings, offsets[i]);
 			Landmark.Fitted[] fits = new Landmark.Fitted[fitting.Length];
 			await Awaitable.BackgroundThreadAsync();
 			try
 			{
-				for (int i = 0; i < fitting.Length; i++) fits[i] = fitting[i].Fit(sightings[i], nodes);
+				using AndroidTrace fitTrace = new("VisualMapper.FitLandmarks");
+				for (int i = 0; i < fitting.Length; i++)
+					fits[i] = fitting[i].Fit(fitSightings.AsSpan(offsets[i], offsets[i + 1] - offsets[i]), nodes);
 			}
 			finally
 			{
+				Array.Clear(fitSightings, 0, offsets[^1]);
 				await Awaitable.MainThreadAsync();
 			}
 
-			if (!owner) return;
+			if (!owner || Map.Generation != mapGeneration || !Map.Holds(keyframe)) return;
+			using AndroidTrace trace = new("VisualMapper.ApplyLandmarks");
 			int dropped = 0, refined = 0;
 			for (int i = 0; i < fitting.Length; i++)
 			{

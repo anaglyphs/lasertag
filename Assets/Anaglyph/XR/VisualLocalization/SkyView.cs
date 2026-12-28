@@ -63,6 +63,7 @@ namespace Anaglyph.XR.VisualLocalization
 
 		private SkySegmenter segmenter;
 		private bool looking, hasLooked;
+		private int generation;
 		private float nextLookTime;
 		private Pose lastLookCamera;
 
@@ -87,6 +88,8 @@ namespace Anaglyph.XR.VisualLocalization
 
 		private void OnDisable()
 		{
+			generation++;
+			nextLookTime = 0;
 			Array.Clear(seen, 0, seen.Length);
 			hasLooked = false;
 			LookCount = 0;
@@ -117,49 +120,40 @@ namespace Anaglyph.XR.VisualLocalization
 			if (looking || Time.unscaledTime < nextLookTime) return;
 
 			VisualLocalizer localizer = VisualLocalizer.Instance;
-			if (localizer == null || !localizer.IsAvailable || !localizer.CameraDelivers || localizer.Urgent || MainXRRig.Instance == null) return;
+			if (localizer == null || !localizer.CanReadBackgroundFrame || !localizer.CameraDelivers || MainXRRig.Instance == null) return;
 
 			Transform head = MainXRRig.Camera.transform;
 			if (hasLooked && Vector3.Distance(head.position, lastLookCamera.position) < metersWalkedForNewLook &&
 			    Quaternion.Angle(head.rotation, lastLookCamera.rotation) < degreesTurnedForNewLook) return;
 
-			Look(localizer);
+			LookAsync(localizer, generation).RunUntilCancelled();
 		}
 
-		private async void Look(VisualLocalizer localizer)
+		private async Awaitable LookAsync(VisualLocalizer localizer, int lookGeneration)
 		{
+			using AndroidTrace.Latency latency = new("SkyView.Look latency");
 			looking = true;
 			try
 			{
-				Pose camera = default;
-				PinholeCamera intrinsics = default;
-				float4 content = default;
-				bool captured = await localizer.ReadFrameAsync(maxAngularSpeed, image =>
-				{
-					camera = image.cameraInWorld;
-					intrinsics = image.intrinsics;
-					content = image.content;
-					segmenter.SetImage(image.pixels, XFeatExtractor.Width, XFeatExtractor.Height, image.content);
-				});
-				if (!captured || !this) return;
+				CapturedImage image = segmenter.Image;
+				if (!await localizer.ReadFrameAsync(image, maxAngularSpeed, destroyCancellationToken)) return;
+				if (!this || !localizer || generation != lookGeneration) return;
 
 				using Tensor<float> sky = await segmenter.SegmentAsync(framesPerLook);
-				if (!this) return;
+				if (!this || !localizer || generation != lookGeneration) return;
 
-				Gather(sky.AsReadOnlySpan(), sky.shape[3], camera, intrinsics, content);
-				lastLookCamera = camera;
+				Gather(sky.AsReadOnlySpan(), sky.shape[3], image.cameraInWorld, image.intrinsics, image.content);
+				lastLookCamera = image.cameraInWorld;
 				hasLooked = true;
 				LookCount++;
 
 				if (!segmenter.EstimatesDistance || LookedWithDistance == null) return;
 				using Tensor<float> logNearness = await segmenter.ReadLogNearnessAsync();
-				if (!this) return;
-				LookedWithDistance?.Invoke(sky.AsReadOnlySpan(), logNearness.AsReadOnlySpan(), sky.shape[3], camera, intrinsics, content);
+				if (!this || !localizer || generation != lookGeneration) return;
+				LookedWithDistance?.Invoke(sky.AsReadOnlySpan(), logNearness.AsReadOnlySpan(), sky.shape[3],
+					image.cameraInWorld, image.intrinsics, image.content);
 			}
-			catch (OperationCanceledException)
-			{
-			}
-			catch (Exception e)
+			catch (Exception e) when (e is not OperationCanceledException)
 			{
 				Debug.LogException(e, this);
 				if (this) enabled = false;
@@ -167,7 +161,7 @@ namespace Anaglyph.XR.VisualLocalization
 			finally
 			{
 				looking = false;
-				nextLookTime = Time.unscaledTime + secondsBetweenLooks;
+				if (generation == lookGeneration) nextLookTime = Time.unscaledTime + secondsBetweenLooks;
 				if (!this) segmenter.Dispose();
 			}
 		}
@@ -176,6 +170,7 @@ namespace Anaglyph.XR.VisualLocalization
 		// sampled evenly across the frame however coarse or fine the mask is
 		private void Gather(ReadOnlySpan<float> sky, int size, Pose camera, PinholeCamera intrinsics, float4 content)
 		{
+			using AndroidTrace trace = new("SkyView.Gather");
 			Array.Clear(lookSum, 0, lookSum.Length);
 			Array.Clear(lookSamples, 0, lookSamples.Length);
 
@@ -230,7 +225,7 @@ namespace Anaglyph.XR.VisualLocalization
 		private readonly Worker worker;
 		private readonly CommandBuffer commands;
 		private readonly Tensor<float> input;
-		private NativeArray<float> pixels;
+		internal CapturedImage Image { get; }
 
 		/// <summary>Side of the network's square image, pixels.</summary>
 		public int Size { get; }
@@ -248,7 +243,7 @@ namespace Anaglyph.XR.VisualLocalization
 			worker = new Worker(model, backend);
 			commands = XFeatModels.CommandsFor(backend, "SkySegmenter");
 			input = new Tensor<float>(inputShape);
-			pixels = new NativeArray<float>(Size * Size, Allocator.Persistent);
+			Image = new CapturedImage(Size);
 		}
 
 		/// <summary>
@@ -257,6 +252,7 @@ namespace Anaglyph.XR.VisualLocalization
 		/// </summary>
 		public void SetImage(NativeArray<float> image, int width, int height, float4 content)
 		{
+			using AndroidTrace trace = new("SkySegmenter.SetImage");
 			new ShrinkJob
 			{
 				source = image,
@@ -264,16 +260,17 @@ namespace Anaglyph.XR.VisualLocalization
 				sourceHeight = height,
 				content = content,
 				size = Size,
-				shrunk = pixels,
+				shrunk = Image.pixels,
 			}.Schedule(Size, 8).Complete();
 		}
 
 		/// <summary>Sky share across the set image, a square map as fine as the network makes it, row 0 on top. The caller disposes it.</summary>
 		public async Awaitable<Tensor<float>> SegmentAsync(int frames)
 		{
-			input.Upload(pixels);
+			using AndroidTrace.Latency latency = new("SkySegmenter.Segment latency");
+			input.Upload(Image.pixels);
 			worker.SetInput(0, input);
-			await XFeatModels.ScheduleAsync(worker, commands, LayerCount, frames);
+			await XFeatModels.ScheduleAsync(worker, commands, LayerCount, frames, "SkySegmenter.ScheduleBatch");
 			return await ((Tensor<float>)worker.PeekOutput("sky")).ReadbackAndCloneAsync();
 		}
 
@@ -290,7 +287,7 @@ namespace Anaglyph.XR.VisualLocalization
 			input?.Dispose();
 			worker?.Dispose();
 			commands?.Release();
-			if (pixels.IsCreated) pixels.Dispose();
+			Image.Dispose();
 		}
 
 		// each output pixel is the mean of the source pixels it covers

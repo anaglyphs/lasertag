@@ -110,6 +110,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 
 		private void Cull(Camera cam)
 		{
+			using AndroidTrace trace = new("EnvMesh.OcclusionCull");
 			EnvScanner scanner = EnvScanner.Instance;
 			IReadOnlyList<Chunk> chunks = mesher.ChunksList;
 			if (!scanner || chunks.Count == 0 || !LoadPlanes(cam)) return;

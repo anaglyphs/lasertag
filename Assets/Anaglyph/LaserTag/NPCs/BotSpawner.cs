@@ -150,7 +150,8 @@ namespace Anaglyph.LaserTag.NPCs
 				nextSpawn = ReadyToSpawn > 0 ? Time.time + 0.25f : 0;
 			}
 
-			squad.Listen(team);
+			using (new AndroidTrace("BotSquad.Listen"))
+				squad.Listen(team);
 			if (bots.Count == 0) return;
 			if (nextBot >= bots.Count) nextBot = 0;
 			bots[nextBot++].Think();
@@ -158,6 +159,7 @@ namespace Anaglyph.LaserTag.NPCs
 
 		private void SpawnWave(int count)
 		{
+			using AndroidTrace trace = new("BotSpawner.SpawnWave");
 			Base home = null;
 			Base enemy = null;
 			int homes = 0, enemies = 0;

@@ -100,6 +100,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 2a283695fe5f046b8a2efd3c19e8e9f4, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Anaglyph.XR.UILayers::Anaglyph.XR.UILayers.UnderlaidUIDocument
+  renderDirectly: 1
   mirroredUnityLayerName: Composited UI
   holeShader: {fileID: 0}
   drawOverScene: 1

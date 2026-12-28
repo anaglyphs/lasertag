@@ -20,6 +20,8 @@ namespace Anaglyph.LaserTag.Player
 		private ParticleSystem[] particles;
 		private AudioSource[] audioSources;
 		private bool[] audioMuted;
+		private bool? lastPresence;
+		private bool lastAlive;
 
 		public bool IsShown { get; private set; }
 
@@ -39,18 +41,26 @@ namespace Anaglyph.LaserTag.Player
 
 		private void LateUpdate() => Refresh();
 
+		private void OnDisable() => lastPresence = null;
+
 		private void Refresh() => RefreshFor(PlayerHeadsetStatus.LocalViewAligned);
 
 		private void RefreshFor(bool viewerAligned)
 		{
 			bool present = avatar.HasSpatialPresence;
+			bool shown = present && (avatar.IsOwner || viewerAligned);
+			bool alive = avatar.IsAlive;
+			if (lastPresence == present && IsShown == shown && lastAlive == alive) return;
+
+			lastPresence = present;
+			lastAlive = alive;
 			bool wasShown = IsShown;
-			IsShown = present && (avatar.IsOwner || viewerAligned);
+			IsShown = shown;
 
 			foreach (Renderer renderer in renderers)
-				renderer.forceRenderingOff = !IsShown || (!avatar.IsAlive && renderer is not ParticleSystemRenderer);
+				renderer.forceRenderingOff = !IsShown || (!alive && renderer is not ParticleSystemRenderer);
 			for (int i = 0; i < colliders.Length; i++)
-				colliders[i].enabled = colliderEnabled[i] && present && avatar.IsAlive;
+				colliders[i].enabled = colliderEnabled[i] && present && alive;
 			for (int i = 0; i < audioSources.Length; i++)
 				audioSources[i].mute = audioMuted[i] || !IsShown;
 			if (wasShown && !IsShown)

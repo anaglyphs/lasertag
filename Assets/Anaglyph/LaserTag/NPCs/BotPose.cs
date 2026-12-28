@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Animations;
 using UnityEngine.Playables;
@@ -17,14 +18,28 @@ namespace Anaglyph.LaserTag.NPCs
 		public Vector3 LeftShoulder => leftShoulder.position;
 		public Vector3 RightShoulder => rightShoulder.position;
 
+		private static readonly List<BotPose> active = new();
+		private static PlayableGraph graph;
+		private static int evaluatedFrame;
+
 		private Animator animator;
 		private Transform leftEye, rightEye, leftShoulder, rightShoulder;
 		private BotBlaster primary, left;
-		private PlayableGraph graph;
+		private AnimationPlayableOutput output;
 		private AnimationMixerPlayable mixer;
-		private AnimationClipPlayable idle, walk, run, crouch;
+		private (AnimationClipPlayable playable, float length) idle, walk, run, crouch;
+		private Vector3 lastBlend;
 		private Vector3 previousPosition, strideDirection;
 		private float acceleration, stride, gaitYaw;
+
+		[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+		private static void ResetGraph()
+		{
+			active.Clear();
+			if (graph.IsValid()) graph.Destroy();
+			graph = default;
+			evaluatedFrame = -1;
+		}
 
 		public void Initialize(BotBlaster primary, BotBlaster left, float acceleration)
 		{
@@ -32,6 +47,9 @@ namespace Anaglyph.LaserTag.NPCs
 			this.primary = primary;
 			this.left = left;
 			LookDirection = transform.parent.forward;
+			Depth = Speed = stride = gaitYaw = 0;
+			strideDirection = Vector3.zero;
+			transform.localRotation = Quaternion.identity;
 		}
 
 		public void TurnHead(Vector3 forward, Vector3 direction)
@@ -54,21 +72,67 @@ namespace Anaglyph.LaserTag.NPCs
 			rightEye = animator.GetBoneTransform(HumanBodyBones.RightEye) ?? head.Find("Bip01 REye");
 			leftShoulder = animator.GetBoneTransform(HumanBodyBones.LeftUpperArm);
 			rightShoulder = animator.GetBoneTransform(HumanBodyBones.RightUpperArm);
-			graph = PlayableGraph.Create("Bot");
-			graph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
-			mixer = AnimationMixerPlayable.Create(graph, 4);
-			AnimationPlayableOutput output = AnimationPlayableOutput.Create(graph, "Locomotion", animator);
-			output.SetSourcePlayable(mixer);
-
-			idle = Connect("m_idle_neutral_01", 0);
-			walk = Connect("m_walk_fast_01", 1);
-			run = Connect("m_run_neutral", 2);
-			crouch = Connect("m_crouch_idle", 3);
-			previousPosition = transform.position;
-			graph.Play();
 		}
 
-		private AnimationClipPlayable Connect(string name, int port)
+		private void Start() => Register();
+
+		private void OnEnable()
+		{
+			if (didStart) Register();
+		}
+
+		private void Register()
+		{
+			if (primary == null) return;
+			previousPosition = transform.position;
+			lastBlend = -Vector3.one;
+			output = default;
+			mixer = default;
+			if (active.Count == 0)
+			{
+				graph = PlayableGraph.Create("Bots");
+				graph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
+			}
+
+			try
+			{
+				mixer = AnimationMixerPlayable.Create(graph, 4);
+				idle = Connect("m_idle_neutral_01", 0);
+				walk = Connect("m_walk_fast_01", 1);
+				run = Connect("m_run_neutral", 2);
+				crouch = Connect("m_crouch_idle", 3);
+				output = AnimationPlayableOutput.Create(graph, "Locomotion", animator);
+				output.SetSourcePlayable(mixer);
+				if (active.Count == 0) graph.Play();
+				active.Add(this);
+			}
+			catch
+			{
+				Release();
+				throw;
+			}
+		}
+
+		private void OnDisable()
+		{
+			if (didStart && active.Remove(this)) Release();
+		}
+
+		private void Release()
+		{
+			if (!graph.IsValid()) return;
+			if (active.Count == 0)
+			{
+				graph.Destroy();
+				graph = default;
+				return;
+			}
+
+			if (output.IsOutputValid()) graph.DestroyOutput(output);
+			if (mixer.IsValid()) graph.DestroySubgraph(mixer);
+		}
+
+		private (AnimationClipPlayable playable, float length) Connect(string name, int port)
 		{
 			foreach (AnimationClip clip in Resources.LoadAll<AnimationClip>("Bot/" + name))
 			{
@@ -76,13 +140,26 @@ namespace Anaglyph.LaserTag.NPCs
 				AnimationClipPlayable motion = AnimationClipPlayable.Create(graph, clip);
 				motion.SetApplyFootIK(false);
 				motion.SetApplyPlayableIK(true);
-				graph.Connect(motion, 0, mixer, port);
-				return motion;
+				if (graph.Connect(motion, 0, mixer, port)) return (motion, clip.length);
+				graph.DestroyPlayable(motion);
+				throw new System.InvalidOperationException($"Cannot connect {name} to bot mixer");
 			}
 			throw new System.InvalidOperationException($"No Humanoid clip in {name}");
 		}
 
 		private void LateUpdate()
+		{
+			int frame = Time.frameCount;
+			if (evaluatedFrame == frame || active.Count == 0) return;
+			evaluatedFrame = frame;
+
+			using AndroidTrace trace = new("BotPose.Batch");
+			foreach (BotPose pose in active) pose.PreparePose();
+			using (new AndroidTrace("BotPose.Evaluate"))
+				graph.Evaluate(0);
+		}
+
+		private void PreparePose()
 		{
 			Vector3 step = transform.position - previousPosition;
 			previousPosition = transform.position;
@@ -94,10 +171,15 @@ namespace Anaglyph.LaserTag.NPCs
 			float moving = Mathf.InverseLerp(0.08f, 1.1f, Speed);
 			float running = Mathf.InverseLerp(1.55f, 2.6f, Speed);
 			float low = Crouch;
-			mixer.SetInputWeight(0, (1 - moving) * (1 - low));
-			mixer.SetInputWeight(1, moving * (1 - running) * (1 - low));
-			mixer.SetInputWeight(2, moving * running * (1 - low));
-			mixer.SetInputWeight(3, low);
+			Vector3 blend = new(moving, running, low);
+			if (!lastBlend.Equals(blend))
+			{
+				mixer.SetInputWeight(0, (1 - moving) * (1 - low));
+				mixer.SetInputWeight(1, moving * (1 - running) * (1 - low));
+				mixer.SetInputWeight(2, moving * running * (1 - low));
+				mixer.SetInputWeight(3, low);
+				lastBlend = blend;
+			}
 
 			Vector3 forward = transform.parent.forward;
 			float sign = Vector3.Dot(step, forward) < -distance * 0.5f ? -1 : 1;
@@ -108,11 +190,10 @@ namespace Anaglyph.LaserTag.NPCs
 			if (distance > 0.001f) strideDirection = step * (sign / distance);
 			float strideLength = Mathf.Lerp(Mathf.Lerp(1.6f, 2.3f, running), CrouchStride, low) * transform.parent.localScale.x;
 			stride = Mathf.Repeat(stride + sign * distance / strideLength, 1);
-			idle.SetTime(Time.time % idle.GetAnimationClip().length);
-			crouch.SetTime(Time.time % crouch.GetAnimationClip().length);
-			walk.SetTime(stride * walk.GetAnimationClip().length);
-			run.SetTime(stride * run.GetAnimationClip().length);
-			graph.Evaluate(0);
+			idle.playable.SetTime(Time.time % idle.length);
+			crouch.playable.SetTime(Time.time % crouch.length);
+			walk.playable.SetTime(stride * walk.length);
+			run.playable.SetTime(stride * run.length);
 		}
 
 		private void PlantFeet()
@@ -155,6 +236,7 @@ namespace Anaglyph.LaserTag.NPCs
 
 		private void OnAnimatorIK(int layerIndex)
 		{
+			using AndroidTrace trace = new("BotPose.OnAnimatorIK");
 			PlantFeet();
 			animator.SetLookAtWeight(1, 0.12f, 0.85f);
 			animator.SetLookAtPosition(Eyes + LookDirection * 8);
@@ -172,11 +254,6 @@ namespace Anaglyph.LaserTag.NPCs
 			float right = (primary.GripSide + 1) * 0.5f;
 			animator.SetIKPosition(AvatarIKGoal.RightHand, Vector3.Lerp(support + gun.right * 0.07f, primary.Trigger, right));
 			animator.SetIKPosition(AvatarIKGoal.LeftHand, Vector3.Lerp(primary.Trigger, support - gun.right * 0.07f, right));
-		}
-
-		private void OnDestroy()
-		{
-			if (graph.IsValid()) graph.Destroy();
 		}
 	}
 }

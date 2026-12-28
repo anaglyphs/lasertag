@@ -878,7 +878,7 @@ MonoBehaviour:
   m_PokeInteractionOffset: 0.005
   m_PhysicsLayerMask:
     serializedVersion: 2
-    m_Bits: 4294967295
+    m_Bits: 544
   m_PhysicsTriggerInteraction: 1
   m_SnapVolumeInteraction: 0
   m_UIDocumentTriggerInteraction: 1
@@ -1627,7 +1627,7 @@ MonoBehaviour:
   m_PokeInteractionOffset: 0.005
   m_PhysicsLayerMask:
     serializedVersion: 2
-    m_Bits: 4294967295
+    m_Bits: 544
   m_PhysicsTriggerInteraction: 1
   m_SnapVolumeInteraction: 0
   m_UIDocumentTriggerInteraction: 1

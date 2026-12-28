@@ -116,14 +116,19 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 				float3 eye = (Vector3)depth.ViewInv[0].GetColumn(3);
 				int clearCountAtCapture = clearCount;
 
-				compute.SetMatrixArray(DepthKitDriver.projInvID, depth.ProjInv);
-				compute.SetMatrixArray(DepthKitDriver.viewInvID, depth.ViewInv);
-				compute.SetInt(raysPerSideID, raysPerSide);
-				captureKernel.Bind(DepthKitDriver.depthTexID, depth.DepthTex);
-				captureKernel.Bind(rayEndsID, rayEnds);
-				captureKernel.DispatchFit(raysPerSide, raysPerSide);
+				using (new AndroidTrace("CoarseEnvScanner.Dispatch"))
+				{
+					compute.SetMatrixArray(DepthKitDriver.projInvID, depth.ProjInv);
+					compute.SetMatrixArray(DepthKitDriver.viewInvID, depth.ViewInv);
+					compute.SetInt(raysPerSideID, raysPerSide);
+					captureKernel.Bind(DepthKitDriver.depthTexID, depth.DepthTex);
+					captureKernel.Bind(rayEndsID, rayEnds);
+					captureKernel.DispatchFit(raysPerSide, raysPerSide);
+				}
 
-				AsyncGPUReadbackRequest readback = await AsyncGPUReadback.RequestAsync(rayEnds);
+				AsyncGPUReadbackRequest readback;
+				using (new AndroidTrace.Latency("CoarseEnvScanner.Readback latency"))
+					readback = await AsyncGPUReadback.RequestAsync(rayEnds);
 				if (!this || readback.hasError || clearCountAtCapture != clearCount) return;
 
 				readback.GetData<float4>().CopyTo(latestRayEnds);
@@ -145,6 +150,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		// scan say where they are
 		private void KeepPlayersEmpty()
 		{
+			using AndroidTrace trace = new("CoarseEnvMap.KeepPlayersEmpty");
 			foreach (EnvScanMask mask in EnvScanMask.All)
 			{
 				Bounds bounds = mask.Renderer.bounds;

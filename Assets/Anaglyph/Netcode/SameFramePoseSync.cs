@@ -55,6 +55,7 @@ namespace Anaglyph.Netcode
 		{
 			if (!IsOwner || !isActiveAndEnabled) return;
 
+			using AndroidTrace trace = new("PoseSync.Send");
 			var poses = new Poses();
 			foreach (Transform target in targets)
 				poses.Items.Add(PackedPose.From(target));
@@ -74,6 +75,7 @@ namespace Anaglyph.Netcode
 			// unreliable packets can arrive out of order; the difference stays correct across wraparound
 			if (appliedAny && (short)(poses.Sequence - newestAppliedSequence) <= 0) return;
 
+			using AndroidTrace trace = new("PoseSync.Receive");
 			appliedAny = true;
 			newestAppliedSequence = poses.Sequence;
 			int count = Math.Min(poses.Items.Length, targets.Length);

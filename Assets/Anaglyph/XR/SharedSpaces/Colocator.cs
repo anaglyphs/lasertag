@@ -217,6 +217,7 @@ namespace Anaglyph.XR.SharedSpaces
 			}
 
 			constraints.Clear();
+			using AndroidTrace trace = new("Colocator.Fit");
 			Visual.GetColocationConstraints(constraints);
 			MeasureAgreement();
 

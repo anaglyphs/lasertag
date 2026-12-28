@@ -7,6 +7,7 @@ using Anaglyph.Menu;
 using Anaglyph.Netcode;
 using Anaglyph.XR.Input;
 using Anaglyph.XR.SharedSpaces;
+using Anaglyph.XR.UILayers;
 using UnityEngine;
 using UnityEngine.UIElements;
 using UnityEngine.XR;
@@ -172,6 +173,7 @@ namespace Anaglyph.LaserTag.Interface.HUD
 			if (message.Style != shownStyle)
 				ShowStyle(message.Style);
 
+			if (message.Style == Style.None) return;
 			if (message.Style == Style.Results)
 			{
 				RefreshResults();
@@ -375,6 +377,7 @@ namespace Anaglyph.LaserTag.Interface.HUD
 
 		private void ShowStyle(Style style)
 		{
+			GetComponent<HeadLockedUIDocument>().HasContent = style != Style.None;
 			for (int i = 0; i < StyleClasses.Length; i++)
 				if (StyleClasses[i] != null)
 					messageHUD.EnableInClassList(StyleClasses[i], i == (int)style);

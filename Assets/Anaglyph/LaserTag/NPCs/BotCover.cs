@@ -118,6 +118,7 @@ namespace Anaglyph.LaserTag.NPCs
 
 		public bool Advance(NavMeshAgent agent, Vector3 forecastHead, out Position result)
 		{
+			using AndroidTrace trace = new("BotCover.Advance");
 			result = default;
 			int budget = urgent || needsShot || guardBase.HasValue ? 2 : 1;
 			while (sample < Samples && budget-- > 0)
@@ -173,6 +174,7 @@ namespace Anaglyph.LaserTag.NPCs
 
 		public bool TryPatrol(NavMeshAgent agent, NavMeshPath route, Vector3 goal, out Position result, out float travelDistance)
 		{
+			using AndroidTrace trace = new("BotCover.TryPatrol");
 			result = default;
 			travelDistance = 0;
 			if (!agent.CalculatePath(goal, route) || route.status != NavMeshPathStatus.PathComplete) return false;
@@ -243,6 +245,7 @@ namespace Anaglyph.LaserTag.NPCs
 		public bool TryEscape(NavMeshAgent agent, Vector3? threat, Vector3? secondThreat,
 			Vector3 blockedDirection, out Position result)
 		{
+			using AndroidTrace trace = new("BotCover.TryEscape");
 			Vector3 start = self.transform.position;
 			Vector3 back = threat.HasValue ? Vector3.ProjectOnPlane(start - threat.Value, Vector3.up).normalized : Vector3.zero;
 			if (back == Vector3.zero) back = -self.transform.forward;
@@ -330,6 +333,7 @@ namespace Anaglyph.LaserTag.NPCs
 		// Probe along the corridor, including the hidden side of a doorway where a firing-point search ends.
 		public bool TryCross(NavMeshAgent agent, Vector3 head, Vector3 preferred, out Position result)
 		{
+			using AndroidTrace trace = new("BotCover.TryCross");
 			result = default;
 			if (!squad.CanCross(self)) return false;
 			float bestScore = float.NegativeInfinity;
@@ -399,6 +403,7 @@ namespace Anaglyph.LaserTag.NPCs
 		public bool TryFlank(NavMeshAgent agent, Vector3 head, Vector3 front, Vector3 side, bool advance,
 			out Position result, bool requireCover = false)
 		{
+			using AndroidTrace trace = new("BotCover.TryFlank");
 			result = default;
 			Vector3 start = self.transform.position;
 			Vector3 center = TryFloorBelow(head, out Vector3 floor) ? floor : head;

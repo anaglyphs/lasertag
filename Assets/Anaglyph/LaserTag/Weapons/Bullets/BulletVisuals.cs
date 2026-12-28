@@ -8,7 +8,7 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 	public class BulletVisuals : MonoBehaviour
 	{
 		private Bullet bullet = null;
-		[SerializeField, Tooltip("Cube drawn with the Laser shader. Its Z scale is the body length plus a glow cap at each end; X and Y are the glow diameter.")]
+		[SerializeField, Tooltip("Capsule drawn with the Laser shader. Only the middle stretches along Z.")]
 		private MeshRenderer laserBody = null;
 		[SerializeField, Min(0f), Tooltip("Maximum world-space length of the visible laser body.")]
 		private float bodyLength = 1f;
@@ -49,6 +49,7 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 		}
 
 		private Vector3 prevBulletPosition;
+		private Vector3 shotDirection;
 		// distance along the shot ray where the bullet hit; the body keeps
 		// flying and drains into this point instead of vanishing on impact
 		private float hitDistance = float.PositiveInfinity;
@@ -61,6 +62,8 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 			localFireTime = Time.time;
 
 			prevBulletPosition = bullet.transform.position;
+			shotDirection = bullet.Shot.ray.direction.normalized;
+			if (shotDirection == Vector3.zero) shotDirection = bullet.transform.forward;
 			pointLight.transform.position = prevBulletPosition;
 			UpdateLaserBody(DistanceAlongShot(prevBulletPosition));
 
@@ -100,13 +103,12 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 
 		private void LateUpdate()
 		{
+			if (!laserBody.enabled) return;
+
 			Vector3 pos = bullet.transform.position;
 			Vector3 prevPos = prevBulletPosition;
 			pointLight.transform.position = Vector3.Lerp(pos, prevPos, 0.5f);
 			prevBulletPosition = pos;
-
-			if (!laserBody.enabled)
-				return;
 
 			// once stopped, the tip keeps the speed it would have had in flight
 			float headDistance = float.IsPositiveInfinity(hitDistance)
@@ -115,19 +117,9 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 			UpdateLaserBody(headDistance);
 		}
 
-		private Vector3 ShotDirection()
-		{
-			Vector3 direction = bullet.Shot.ray.direction.normalized;
-
-			if (direction == Vector3.zero)
-				direction = bullet.transform.forward;
-
-			return direction;
-		}
-
 		private float DistanceAlongShot(Vector3 position)
 		{
-			return Mathf.Max(0f, Vector3.Dot(position - bullet.Shot.ray.origin, ShotDirection()));
+			return Mathf.Max(0f, Vector3.Dot(position - bullet.Shot.ray.origin, shotDirection));
 		}
 
 		private void UpdateLaserBody(float headDistance)
@@ -144,14 +136,11 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 			headDistance = Mathf.Min(headDistance, hitDistance);
 			float visibleBodyLength = headDistance - tailDistance;
 
-			// the shader takes the body length as Z scale minus the X-scale glow
-			// diameter, centred on the cube, so the body's tip lands on the head
-			Ray shotRay = bullet.Shot.ray;
-			Vector3 direction = ShotDirection();
+			// Z includes both caps so Unity can cull the entire glow as the beam drains.
 			Transform body = laserBody.transform;
 			body.SetPositionAndRotation(
-				shotRay.origin + direction * ((headDistance + tailDistance) * 0.5f),
-				Quaternion.LookRotation(direction));
+				bullet.Shot.ray.origin + shotDirection * ((headDistance + tailDistance) * 0.5f),
+				bullet.FlightRotation);
 			float diameter = glowRadius * 2f;
 			body.localScale = new Vector3(diameter, diameter, visibleBodyLength + diameter);
 		}

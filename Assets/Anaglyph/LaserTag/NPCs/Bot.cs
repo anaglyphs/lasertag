@@ -75,6 +75,7 @@ namespace Anaglyph.LaserTag.NPCs
 		private BotBlaster primary, leftBlaster, lastBlaster;
 		private BotPose pose;
 		private Renderer[] renderers;
+		private bool? renderersShown;
 		private BotCover cover;
 		private BotPrediction prediction;
 		private BotCover.Position plan;
@@ -175,6 +176,7 @@ namespace Anaglyph.LaserTag.NPCs
 			pose.Initialize(primary, leftBlaster, agent.acceleration);
 			pose.enabled = true;
 			renderers = GetComponentsInChildren<Renderer>();
+			renderersShown = null;
 		}
 
 		private void Start()
@@ -201,11 +203,17 @@ namespace Anaglyph.LaserTag.NPCs
 		{
 			if (!IsSpawned) return;
 
+			using AndroidTrace trace = new("Bot.Update");
 			bool shown = PlayerHeadsetStatus.LocalViewAligned;
-			foreach (Renderer part in renderers) part.forceRenderingOff = !shown;
+			if (renderersShown != shown)
+			{
+				renderersShown = shown;
+				foreach (Renderer part in renderers) part.forceRenderingOff = !shown;
+			}
 
 			bool driving = IsOwner && agent.enabled && agent.isOnNavMesh;
-			float speed = driving ? agent.velocity.magnitude : pose.Speed;
+			Vector3 velocity = driving ? agent.velocity : default;
+			float speed = driving ? velocity.magnitude : pose.Speed;
 			// Start braking before the body sinks into a stance that can't sustain its current speed.
 			float depth = Mathf.MoveTowards(lowering, crouchDepth.Value, 2.5f * Time.deltaTime);
 			lowering = Mathf.Min(depth, MaxDepthAtPace(speed / CoverSpeed));
@@ -213,7 +221,7 @@ namespace Anaglyph.LaserTag.NPCs
 			{
 				float crouch = depth / BotCover.Duck;
 				agent.speed = moveSpeed * (1 - CrouchPenalty * crouch * crouch);
-				Vector3 facing = target ? aim - Gun : agent.velocity;
+				Vector3 facing = target ? aim - Gun : velocity;
 				if (!target && !agent.hasPath)
 				{
 					if (action == Action.Search) facing = enemyBase - transform.position;
@@ -224,9 +232,10 @@ namespace Anaglyph.LaserTag.NPCs
 				{
 					Quaternion desired = Quaternion.LookRotation(facing);
 					float freeAim = target ? 18 : 0;
-					float turn = Mathf.Max(0, Quaternion.Angle(transform.rotation, desired) - freeAim);
+					Quaternion current = transform.rotation;
+					float turn = Quaternion.Angle(current, desired) - freeAim;
 					float turnSpeed = close ? 400 : 240;
-					transform.rotation = Quaternion.RotateTowards(transform.rotation, desired, Mathf.Min(turn, turnSpeed * Time.deltaTime));
+					if (turn > 0) transform.rotation = Quaternion.RotateTowards(current, desired, Mathf.Min(turn, turnSpeed * Time.deltaTime));
 				}
 			}
 
@@ -243,8 +252,10 @@ namespace Anaglyph.LaserTag.NPCs
 				look = Quaternion.AngleAxis(32 * Mathf.Sin(phase), Vector3.up) * forward;
 			}
 			pose.TurnHead(forward, look);
-			primary.Aim(Gun, reach.Value, aimPoint.Value, transform.rotation, leftBlaster == null ? 0 : 1);
-			leftBlaster?.Aim(Gun, leftReach.Value, aimPoint.Value, transform.rotation, -1);
+			Vector3 gun = Gun;
+			Quaternion rotation = transform.rotation;
+			primary.Aim(gun, reach.Value, aimPoint.Value, rotation, leftBlaster == null ? 0 : 1);
+			leftBlaster?.Aim(gun, leftReach.Value, aimPoint.Value, rotation, -1);
 		}
 
 		private static float MaxDepthAtPace(float fraction) =>
@@ -261,6 +272,7 @@ namespace Anaglyph.LaserTag.NPCs
 		public void Think()
 		{
 			if (!didStart || !IsOwner) return;
+			using AndroidTrace trace = new("Bot.Think");
 			if (!agent.isOnNavMesh || (Time.time >= nextSight && !cover.HasSupport(transform.position)))
 			{
 				NetworkObject.Despawn();
@@ -814,27 +826,42 @@ namespace Anaglyph.LaserTag.NPCs
 
 		private void LookForPlayers()
 		{
+			using AndroidTrace trace = new("Bot.LookForPlayers");
+			const int playersPerScan = 3;
+			int total = PlayerAvatar.All.Count;
 			Vector3 center = transform.position + Vector3.up * (BotCover.GunHeight * BodyScale);
-			PlayerAvatar nearby = NearestClosePlayer(center);
+			Vector3 eye = Eye;
+			// Only a rotating scan needs the nearest player picked in advance.
+			bool rotating = total > playersPerScan;
+			PlayerAvatar nearby = rotating ? NearestClosePlayer(center) : null;
+			float nearestSquared = CloseRange * CloseRange;
 			PlayerAvatar selected = null;
 			bool selectedClose = false;
 			Vector3 selectedHead = default;
 			float best = float.PositiveInfinity;
 			otherThreat = null;
 			int index = 0;
-			int total = PlayerAvatar.All.Count;
 			foreach (PlayerAvatar player in PlayerAvatar.All.Values)
 			{
 				// Keep checking the target while rotating through the rest of the roster.
-				int offset = (index++ + total - scanIndex % total) % total;
-				if (offset >= 3 && player != target && player != nearby && !(Evading && player == attacker)) continue;
+				if (rotating)
+				{
+					int offset = (index++ + total - scanIndex % total) % total;
+					if (offset >= playersPerScan && player != target && player != nearby && !(Evading && player == attacker)) continue;
+				}
 				if (!CanEngage(player)) continue;
 				Vector3 head = player.HeadCenter;
+				float distanceSquared = (head - center).sqrMagnitude;
+				if (!rotating && distanceSquared <= nearestSquared)
+				{
+					nearestSquared = distanceSquared;
+					nearby = player;
+				}
 				float radius = close && player == target ? CloseRange + 0.3f : CloseRange;
-				bool isClose = (head - center).sqrMagnitude <= radius * radius;
-				if (!isClose && !(Evading && player == attacker) && Vector3.Angle(pose.LookDirection, head - Eye) > 95) continue;
-				if (!CanSee(player, Eye, head)) continue;
-				float distance = Vector3.Distance(Eye, head);
+				bool isClose = distanceSquared <= radius * radius;
+				if (!isClose && !(Evading && player == attacker) && Vector3.Angle(pose.LookDirection, head - eye) > 95) continue;
+				if (!CanSee(player, eye, head)) continue;
+				float distance = Vector3.Distance(eye, head);
 				float score = player == target ? distance * (IsFlanking ? 0.35f : 0.7f) : distance;
 				if (Evading && player == attacker) score = 0;
 				else if (!Evading && squad.CanAssist(this, player)) score *= 0.4f;
@@ -855,7 +882,7 @@ namespace Anaglyph.LaserTag.NPCs
 				selectedClose = isClose;
 				selectedHead = head;
 			}
-			scanIndex = total == 0 ? 0 : (scanIndex + 3) % total;
+			scanIndex = total == 0 ? 0 : (scanIndex + playersPerScan) % total;
 
 			bool wasClose = close;
 			close = selectedClose || (!selected && nearby);
@@ -1167,8 +1194,8 @@ namespace Anaglyph.LaserTag.NPCs
 			if (Physics.Linecast(point, from, BotCover.ObstacleMask, QueryTriggerInteraction.Ignore)) return false;
 			if (!Physics.Linecast(from, point, out RaycastHit hit, Physics.DefaultRaycastLayers,
 				    QueryTriggerInteraction.Ignore)) return true;
-			if (!hit.collider.transform.IsChildOf(transform))
-				return allowed && hit.collider.transform.IsChildOf(allowed);
+			Transform first = hit.collider.transform;
+			if (!first.IsChildOf(transform)) return allowed && first.IsChildOf(allowed);
 
 			// A hand or shoulder can be between the eyes, gun and muzzle.
 			Vector3 ray = point - from;
@@ -1180,9 +1207,11 @@ namespace Anaglyph.LaserTag.NPCs
 			for (int i = 0; i < count; i++)
 			{
 				RaycastHit candidate = sightHits[i];
-				if (candidate.distance >= nearest || candidate.collider.transform.IsChildOf(transform)) continue;
+				if (candidate.distance >= nearest) continue;
+				Transform obstacle = candidate.collider.transform;
+				if (obstacle.IsChildOf(transform)) continue;
 				nearest = candidate.distance;
-				blocker = candidate.collider.transform;
+				blocker = obstacle;
 			}
 			return !blocker || (allowed && blocker.IsChildOf(allowed));
 		}
@@ -1192,6 +1221,7 @@ namespace Anaglyph.LaserTag.NPCs
 
 		private void TryFire()
 		{
+			using AndroidTrace trace = new("Bot.TryFire");
 			bool rightReady = reach.Value != Vector3.zero && primary.Raised;
 			bool leftReady = leftBlaster != null && leftReach.Value != Vector3.zero && leftBlaster.Raised;
 			if ((!rightReady && !leftReady) || !target || !CanEngage(target)) return;
@@ -1200,7 +1230,8 @@ namespace Anaglyph.LaserTag.NPCs
 			    !squad.TrySighting(this, target, out _))) return;
 			// Unseen shots use the estimated opening even if the player has already moved away.
 			Vector3 head = visible ? target.HeadCenter : aimPoint.Value;
-			if (Vector3.Angle(pose.LookDirection, head - Eye) > 15 || !CanSee(target, Eye, head)) return;
+			Vector3 eye = Eye;
+			if (Vector3.Angle(pose.LookDirection, head - eye) > 15 || !CanSee(target, eye, head)) return;
 			if (!close && action == Action.Fire && ExposedTo(head))
 			{
 				Retreat();
@@ -1242,15 +1273,16 @@ namespace Anaglyph.LaserTag.NPCs
 			blocked = false;
 			if (blaster == lastBlaster && Time.time < lastFired + 0.1f) return false;
 			Vector3 muzzle = blaster.Muzzle;
+			Vector3 forward = blaster.Forward;
+			if (Vector3.Dot(forward, head - muzzle) <= 0) return false;
 			Vector3 pivot = blaster.WeaponPivot;
-			if (Vector3.Dot(blaster.Forward, head - muzzle) <= 0) return false;
 			blocked = !ClearLine(Gun, pivot) || !ClearLine(pivot, muzzle) || !CanSee(target, muzzle, head);
 			if (blocked) return false;
 
 			Vector3 shot = visible ? head + (aimPoint.Value - prediction.Head) : head;
 			if (shot != head && !CanSee(target, muzzle, shot)) shot = head;
 			Vector3 direction = shot - muzzle;
-			if (Vector3.Angle(blaster.Forward, direction) > 8) return false;
+			if (Vector3.Angle(forward, direction) > 8) return false;
 			bool moving = agent.velocity.sqrMagnitude > 0.25f;
 			float settled = visible ? Mathf.InverseLerp(0.1f, 0.6f, prediction.SteadySeconds) : 0;
 			float dispersion = moving ? Mathf.Lerp(0.08f, 0.045f, settled) : Mathf.Lerp(0.05f, 0.018f, settled);

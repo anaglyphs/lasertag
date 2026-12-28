@@ -154,7 +154,8 @@ namespace Anaglyph.LaserTag.Player
 			hitMode = confirmed ? HitMode.Mask : HitMode.Collider;
 			centroid = center;
 			crop = next;
-			texture.Apply(false, false);
+			using (new AndroidTrace("PlayerMasks.UploadMask"))
+				texture.Apply(false, false);
 			return observation;
 		}
 

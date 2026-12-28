@@ -118,6 +118,10 @@ namespace Anaglyph.XR.VisualLocalization
 
 			public void Execute()
 			{
+#if UNITY_ANDROID && !UNITY_EDITOR
+				FixedString64Bytes traceName = "MutualNearestMatcher.Slice";
+				using AndroidTrace trace = new(ref traceName.ElementAt(0));
+#endif
 				NativeArray<float4> rowA = new(Widths, Allocator.Temp);
 				for (int i = first; i < end; i++)
 				{

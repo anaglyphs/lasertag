@@ -30,12 +30,16 @@ namespace Anaglyph.XR.VisualLocalization
 		/// </summary>
 		public half[] descriptors;
 
-		public FeatureSet(int count)
+		public FeatureSet(int count) : this(new float2[count], new float[count], new half[count * DescriptorSize])
 		{
-			Count = count;
-			keypoints = new float2[count];
-			scores = new float[count];
-			descriptors = new half[count * DescriptorSize];
+		}
+
+		internal FeatureSet(float2[] keypoints, float[] scores, half[] descriptors)
+		{
+			Count = keypoints.Length;
+			this.keypoints = keypoints;
+			this.scores = scores;
+			this.descriptors = descriptors;
 		}
 	}
 
@@ -53,24 +57,22 @@ namespace Anaglyph.XR.VisualLocalization
 		/// one frame carries the whole network: on the GPU that keeps the dispatches from
 		/// crowding out rendering, on the CPU the Burst jobs from crowding out the game.
 		/// Spread by frames rather than layers per frame, since the networks differ a lot in
-		/// layer count (XFeat ~50, LighterGlue ~460 mostly tiny ones). 1 or less schedules
+		/// layer count (XFeat 38, LighterGlue ~460 mostly tiny ones). 1 or less schedules
 		/// everything at once.
 		///
 		/// On the GPU, give <paramref name="commands"/>: left to itself the worker submits a
 		/// command buffer after every layer, ~100 submissions a frame for LighterGlue. With it
 		/// the layers are recorded there and submitted once per frame.
 		/// </summary>
-		public static async Awaitable ScheduleAsync(Worker worker, CommandBuffer commands, int layerCount, int frames)
+		public static async Awaitable ScheduleAsync(Worker worker, CommandBuffer commands, int layerCount, int frames, string traceName)
 		{
 			IEnumerator layers = commands != null ? commands.ScheduleWorkerIterable(worker) : worker.ScheduleIterable();
 			int perFrame = frames <= 1 ? int.MaxValue : math.max(1, (layerCount + frames - 1) / frames);
-			int scheduled = 0;
 			bool completed = false;
 			try
 			{
-				while (layers.MoveNext())
+				while (ScheduleBatch(layers, perFrame, traceName))
 				{
-					if (++scheduled % perFrame != 0) continue;
 					Submit(commands);
 					await Awaitable.NextFrameAsync();
 				}
@@ -86,13 +88,22 @@ namespace Anaglyph.XR.VisualLocalization
 			}
 		}
 
+		public static bool ScheduleBatch(IEnumerator layers, int perFrame, string traceName)
+		{
+			using AndroidTrace trace = new(traceName);
+			for (int i = 0; i < perFrame; i++)
+				if (!layers.MoveNext()) return false;
+			return true;
+		}
+
 		/// <summary>The command buffer a GPU worker records into, or null for the CPU.</summary>
 		public static CommandBuffer CommandsFor(BackendType backend, string name) =>
 			backend == BackendType.GPUCompute ? new CommandBuffer { name = name } : null;
 
-		private static void Submit(CommandBuffer commands)
+		public static void Submit(CommandBuffer commands)
 		{
 			if (commands == null) return;
+			using AndroidTrace trace = new("Inference.SubmitGPUCommands");
 			Graphics.ExecuteCommandBuffer(commands);
 			commands.Clear();
 		}
@@ -115,6 +126,12 @@ namespace Anaglyph.XR.VisualLocalization
 		private const float PaddingMargin = 8;
 		private const int Cell = 8, FieldWidth = Width / Cell, FieldHeight = Height / Cell;
 
+		// Cumulative layer counts for xfeat_dense, balanced by convolution work and CPU memory traffic.
+		private static readonly int[] cpuBatchEnds = { 6, 9, 10, 14, 16, 18, 19, 23, 31, 32, 33, 38 };
+
+		// GPU slices also bound padded convolution work and tensor traffic.
+		private static readonly int[] gpuBatchEnds = { 5, 9, 10, 13, 16, 18, 19, 23, 29, 32, 33, 38 };
+		private readonly OutputReadback featureReadback, logitReadback, heatReadback;
 		private readonly Worker worker;
 		private readonly CommandBuffer commands;
 		private readonly Tensor<float> input;
@@ -122,6 +139,7 @@ namespace Anaglyph.XR.VisualLocalization
 		private bool disposed;
 
 		public bool IsBusy { get; private set; }
+		internal bool IsGpuBusy { get; private set; }
 		public BackendType Backend { get; }
 
 		/// <summary>Frames each extraction is spread over; 1 or less for all at once.</summary>
@@ -134,41 +152,146 @@ namespace Anaglyph.XR.VisualLocalization
 			FramesPerRun = framesPerRun;
 			Model model = XFeatModels.Load("xfeat_dense");
 			layerCount = model.layers.Count;
-			worker = new Worker(model, backend);
-			commands = XFeatModels.CommandsFor(backend, "XFeat");
-			input = new Tensor<float>(new TensorShape(1, 1, Height, Width));
+			try
+			{
+				worker = new Worker(model, backend);
+				commands = XFeatModels.CommandsFor(backend, "XFeat");
+				input = new Tensor<float>(new TensorShape(1, 1, Height, Width), data: null);
+				if (commands != null) ComputeTensorData.Pin(input, clearOnInit: true);
+				else CPUTensorData.Pin(input);
+				if (backend != BackendType.CPU)
+				{
+					featureReadback = new OutputReadback();
+					logitReadback = new OutputReadback();
+					heatReadback = new OutputReadback();
+				}
+			}
+			catch
+			{
+				Release();
+				throw;
+			}
 		}
 
 		/// <summary>Features of a <see cref="Width"/>×<see cref="Height"/> grayscale image, 0..1, row 0 on top. Null when busy or disposed.</summary>
 		/// <param name="content">Where the camera frame lies in the image (min x, min y, max x, max y): no keypoint is taken outside it or near its edge.</param>
-		public async Awaitable<FeatureSet> ExtractAsync(NativeArray<float> image, float4 content)
+		public Awaitable<FeatureSet> ExtractAsync(NativeArray<float> image, float4 content) =>
+			RunAsync(image, content, false);
+
+		internal Awaitable<FeatureSet> WarmUpAsync() => RunAsync(default, default, true);
+
+		private async Awaitable<FeatureSet> RunAsync(NativeArray<float> image, float4 content, bool warmUp)
 		{
-			if (IsBusy || disposed) return null;
+			if (IsBusy || disposed || warmUp && commands == null) return null;
 			IsBusy = true;
+			IsGpuBusy = Backend != BackendType.CPU;
 			try
 			{
-				input.Upload(image);
+				using AndroidTrace.Latency latency = new(warmUp ? "XFeat.WarmUp latency" : "XFeat.Extract latency");
+				if (!warmUp) input.Upload(image);
 				worker.SetInput(0, input);
-				await XFeatModels.ScheduleAsync(worker, commands, layerCount, FramesPerRun);
+				await ScheduleNetworkAsync(FramesPerRun, warmUp ? "XFeat.WarmUpBatch" : "XFeat.ScheduleBatch");
 				if (disposed) return null;
 
-				// all requested before any is awaited, so they come back together
-				Awaitable<Tensor<float>> featsReadback = ((Tensor<float>)worker.PeekOutput("feats")).ReadbackAndCloneAsync();
-				Awaitable<Tensor<float>> logitsReadback = ((Tensor<float>)worker.PeekOutput("logits")).ReadbackAndCloneAsync();
-				Awaitable<Tensor<float>> heatReadback = ((Tensor<float>)worker.PeekOutput("heat")).ReadbackAndCloneAsync();
-				using Tensor<float> feats = await featsReadback;
-				using Tensor<float> logits = await logitsReadback;
-				using Tensor<float> heat = await heatReadback;
-				return await SparsifyAsync(feats, logits, heat, content);
+				Tensor<float> feats = (Tensor<float>)worker.PeekOutput("feats");
+				Tensor<float> logits = (Tensor<float>)worker.PeekOutput("logits");
+				Tensor<float> heat = (Tensor<float>)worker.PeekOutput("heat");
+				if (Backend == BackendType.CPU)
+					return await SparsifyAsync(feats, logits, heat, content);
+
+				using (new AndroidTrace.Latency("XFeat.Readback latency"))
+				{
+					// All three requests must finish before the worker can recycle any output.
+					Awaitable<Exception> featuresReady = featureReadback.ReadAsync(feats);
+					Awaitable<Exception> logitsReady = logitReadback.ReadAsync(logits);
+					Awaitable<Exception> heatReady = heatReadback.ReadAsync(heat);
+					Exception featuresError = await featuresReady;
+					Exception logitsError = await logitsReady;
+					Exception heatError = await heatReady;
+					Exception error = featuresError ?? logitsError ?? heatError;
+					if (error != null) throw new InvalidOperationException("XFeat readback failed", error);
+				}
+				IsGpuBusy = false;
+				if (disposed || warmUp) return null;
+				return await SparsifyAsync(featureReadback.Tensor, logitReadback.Tensor, heatReadback.Tensor, content);
 			}
 			finally
 			{
+				IsGpuBusy = false;
 				IsBusy = false;
 				if (disposed) Release();
 			}
 		}
 
-		// the tensors must outlive the job: the caller disposes them after this returns
+		/// <summary>Reusable CPU storage for one dense output, held through the sparsification job.</summary>
+		private sealed class OutputReadback : IDisposable
+		{
+			public Tensor<float> Tensor { get; private set; }
+			private NativeArray<float> destination;
+
+			public async Awaitable<Exception> ReadAsync(Tensor<float> source)
+			{
+				try
+				{
+					if (source.dataOnBackend is ComputeTensorData data)
+					{
+						if (Tensor == null)
+						{
+							Tensor = new Tensor<float>(source.shape, clearOnInit: false);
+							destination = CPUTensorData.Pin(Tensor).array.GetNativeArrayHandle<float>();
+						}
+
+						AsyncGPUReadbackRequest request = await AsyncGPUReadback.RequestIntoNativeArrayAsync(
+							ref destination, data.buffer, source.shape.length * sizeof(float), 0);
+						if (request.hasError) return new InvalidOperationException("GPU readback failed");
+					}
+					else
+					{
+						Tensor?.Dispose();
+						Tensor = null;
+						Tensor = await source.ReadbackAndCloneAsync();
+						destination = CPUTensorData.Pin(Tensor).array.GetNativeArrayHandle<float>();
+					}
+					return null;
+				}
+				catch (Exception error)
+				{
+					return error;
+				}
+			}
+
+			public void Dispose() => Tensor?.Dispose();
+		}
+
+		private async Awaitable ScheduleNetworkAsync(int frames, string traceName)
+		{
+			IEnumerator layers = commands != null ? commands.ScheduleWorkerIterable(worker) : worker.ScheduleIterable();
+			int[] ends = commands != null ? gpuBatchEnds : cpuBatchEnds;
+			bool balanced = frames == ends.Length && layerCount == ends[^1];
+			int batchCount = math.clamp(frames, 1, layerCount);
+			int scheduled = 0;
+			try
+			{
+				for (int frame = 0; frame < batchCount && !disposed; frame++)
+				{
+					int end = balanced ? ends[frame] : (frame + 1) * layerCount / batchCount;
+					// The iterator needs one more MoveNext after the last layer to finish the run.
+					int batchSize = end >= layerCount ? int.MaxValue : end - scheduled;
+					bool more = XFeatModels.ScheduleBatch(layers, batchSize, traceName);
+					if (commands != null) XFeatModels.Submit(commands);
+					if (!more) return;
+					scheduled = end;
+					if (commands == null) JobHandle.ScheduleBatchedJobs();
+					await Awaitable.NextFrameAsync();
+				}
+			}
+			catch
+			{
+				commands?.Clear();
+				throw;
+			}
+		}
+
 		private static async Awaitable<FeatureSet> SparsifyAsync(Tensor<float> feats, Tensor<float> logits, Tensor<float> heat, float4 content)
 		{
 			const int d = FeatureSet.DescriptorSize;
@@ -179,17 +302,25 @@ namespace Anaglyph.XR.VisualLocalization
 			JobHandle handle = default;
 			try
 			{
+				// Wait for all three writers on the job threads and reserve the buffers until the job finishes.
+				CPUTensorData featData = CPUTensorData.Pin(feats);
+				CPUTensorData logitData = CPUTensorData.Pin(logits);
+				CPUTensorData heatData = CPUTensorData.Pin(heat);
+				JobHandle inputsReady = JobHandle.CombineDependencies(featData.fence, logitData.fence, heatData.fence);
 				handle = new SparsifyJob
 				{
-					feats = feats.AsReadOnlyNativeArray(),
-					logits = logits.AsReadOnlyNativeArray(),
-					heat = heat.AsReadOnlyNativeArray(),
+					feats = featData.array.AsReadOnlyNativeArray<float>(feats.shape.length),
+					logits = logitData.array.AsReadOnlyNativeArray<float>(logits.shape.length),
+					heat = heatData.array.AsReadOnlyNativeArray<float>(heat.shape.length),
 					keypoints = keypoints,
 					scores = scores,
 					descriptors = descriptors,
 					count = count,
 					content = content + new float4(PaddingMargin, PaddingMargin, -PaddingMargin, -PaddingMargin),
-				}.Schedule();
+				}.Schedule(inputsReady);
+				featData.reuse = handle;
+				logitData.reuse = handle;
+				heatData.reuse = handle;
 				JobHandle.ScheduleBatchedJobs();
 				while (!handle.IsCompleted) await Awaitable.NextFrameAsync();
 				handle.Complete();
@@ -222,6 +353,9 @@ namespace Anaglyph.XR.VisualLocalization
 
 		private void Release()
 		{
+			featureReadback?.Dispose();
+			logitReadback?.Dispose();
+			heatReadback?.Dispose();
 			input?.Dispose();
 			worker?.Dispose();
 			commands?.Release();
@@ -256,6 +390,10 @@ namespace Anaglyph.XR.VisualLocalization
 
 			public void Execute()
 			{
+#if UNITY_ANDROID && !UNITY_EDITOR
+				FixedString64Bytes traceName = "XFeat.Sparsify";
+				using AndroidTrace trace = new(ref traceName.ElementAt(0));
+#endif
 				NativeArray<float> keypointMap = new(Width * Height, Allocator.Temp);
 				FillKeypointMap(keypointMap);
 
@@ -463,9 +601,10 @@ namespace Anaglyph.XR.VisualLocalization
 			IsBusy = true;
 			try
 			{
+				using AndroidTrace.Latency latency = new("LighterGlue.Match latency");
 				inputA.Set(worker, a, countA);
 				inputB.Set(worker, b, countB, bIndices);
-				await XFeatModels.ScheduleAsync(worker, commands, layerCount, framesPerRun ?? FramesPerRun);
+				await XFeatModels.ScheduleAsync(worker, commands, layerCount, framesPerRun ?? FramesPerRun, "LighterGlue.ScheduleBatch");
 				if (disposed) return (null, null);
 
 				// both requested before either is awaited, so they come back together

@@ -119,6 +119,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		private readonly List<Chunk> recheckList = new();
 		private readonly SemaphoreSlim mesherSemaphore = new(0);
 		private CancellationTokenSource workerCancelSrc;
+		private JobHandle lastSimplification;
 
 		private bool busy = false;
 
@@ -171,6 +172,19 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		public event Action<bool> ChunksVisibleChanged = delegate { };
 
 		private Material chunkMaterialOverride;
+		private Material previewMaterial;
+		private Material ActiveChunkMaterial => !ChunksVisible && previewMaterial != null ? previewMaterial : chunkMaterialOverride;
+
+		/// <summary>Shows a temporary material while the debug mesh is hidden. Pass null to end the preview.</summary>
+		public void SetChunkPreview(Material material)
+		{
+			if (previewMaterial == material) return;
+			previewMaterial = material;
+			if (ChunksVisible) return;
+
+			ApplyChunkMaterial();
+			SetChunkLayerRendered(previewMaterial != null);
+		}
 
 		/// <summary>
 		/// Overrides the material used to render all existing and future chunk meshes.
@@ -179,14 +193,13 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		public void SetChunkMaterial(Material material)
 		{
 			chunkMaterialOverride = material;
-			Material target = material != null
-				? material
-				: chunkPrefab != null
-					? chunkPrefab.GetComponent<MeshRenderer>()?.sharedMaterial
-					: null;
+			ApplyChunkMaterial();
+		}
 
-			if (target == null)
-				return;
+		private void ApplyChunkMaterial()
+		{
+			Material target = ActiveChunkMaterial;
+			if (!target) target = chunkPrefab.GetComponent<MeshRenderer>().sharedMaterial;
 
 			foreach (Chunk chunk in chunksList)
 				if (chunk && chunk.meshRenderer)
@@ -195,14 +208,12 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 
 		public void SetChunksVisible(bool visible)
 		{
-			bool changed = ChunksVisible != visible;
-			ChunksVisible = visible;
-			SetChunkLayerRendered(visible);
+			SetChunkLayerRendered(visible || previewMaterial != null);
+			if (ChunksVisible == visible) return;
 
-			if (changed)
-			{
-				ChunksVisibleChanged.Invoke(visible);
-			}
+			ChunksVisible = visible;
+			if (previewMaterial) ApplyChunkMaterial();
+			ChunksVisibleChanged.Invoke(visible);
 		}
 
 		private void SetChunkLayerRendered(bool rendered)
@@ -245,6 +256,8 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 
 		private void RecheckHeldChunks()
 		{
+			if (recheckList.Count == 0) return;
+			using AndroidTrace trace = new("EnvMesher.RecheckHeldChunks");
 			float now = Time.unscaledTime;
 			for (int i = recheckList.Count - 1; i >= 0; i--)
 			{
@@ -376,6 +389,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 
 		private void ClearChunks()
 		{
+			using AndroidTrace trace = new("EnvMesher.ClearChunks");
 			chunksClearedCount++;
 			ChunksCleared.Invoke();
 
@@ -418,6 +432,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 				// scan it describes is gone. While disabled, chunks wait in the queue
 				if (!this || !changed.valid || clearedCountAtRequest != chunksClearedCount) return;
 
+				using AndroidTrace trace = new("EnvMesher.QueueChangedChunks");
 				float now = Time.unscaledTime;
 				for (int i = 0; i < changed.count; i++)
 				{
@@ -462,6 +477,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			if (TryGetChunk(chunkIndex, out Chunk chunk))
 				return chunk;
 
+			using AndroidTrace trace = new("EnvMesher.CreateChunk");
 			EnvScanner scanner = EnvScanner.Instance;
 			int3 chunkCoord = scanner.ChunkIndexToChunkCoord(chunkIndex);
 			float3 newChunkPos = scanner.ChunkCoordToCornerWorldPos(chunkCoord);
@@ -469,8 +485,8 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			GameObject g = Instantiate(chunkPrefab, newChunkPos, Quaternion.identity, transform);
 			g.name = "Chunk " + chunkIndex;
 			chunk = g.GetComponent<Chunk>();
-			if (chunkMaterialOverride != null && chunk.meshRenderer != null)
-				chunk.meshRenderer.sharedMaterial = chunkMaterialOverride;
+			Material material = ActiveChunkMaterial;
+			if (material) chunk.meshRenderer.sharedMaterial = material;
 			chunk.meshCollider.enabled = false;
 			chunk.chunkIndex = chunkIndex;
 			chunks.Add(chunkIndex, chunk);
@@ -522,6 +538,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		private static void UpdateVoxelSignBits(NativeArray<EnvScanner.Voxel> voxels, sbyte deadband,
 			NativeArray<uint> previousSignBits, NativeArray<uint> updatedSignBits)
 		{
+			using AndroidTrace trace = new("EnvMesher.UpdateVoxelSignBits");
 			for (int i = 0; i < updatedSignBits.Length; i++)
 				updatedSignBits[i] = previousSignBits.IsCreated ? previousSignBits[i] : 0u;
 
@@ -599,7 +616,11 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			public EntityId mesh;
 			public MeshColliderCookingOptions options;
 
-			public void Execute() => Physics.BakeMesh(mesh, false, options);
+			public void Execute()
+			{
+				using AndroidTrace trace = new("EnvMesher.BakeCollider");
+				Physics.BakeMesh(mesh, false, options);
+			}
 		}
 
 		// jobs are left to finish whatever happens: they read buffers the worker disposes
@@ -710,18 +731,27 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 						simplifiedAllocated = true;
 						simplifiedBlendShapes.Clear();
 
-						MeshSimplifier simplifier = new(Allocator.Persistent);
-						JobHandle load = simplifier.ScheduleLoadMeshData(surface[0], decimationOptions);
-						JobHandle simplify = simplifier.ScheduleSimplify(surface[0], noBlendShapes, decimationTarget, load);
-						JobHandle write = simplifier.ScheduleWriteMeshData(surface[0], noBlendShapes, simplified[0],
-							simplifiedBlendShapes, simplify);
-						inFlight = simplifier.Dispose(write);
-						await Finish(inFlight);
+						using (new AndroidTrace.Latency("EnvMesher.Simplify latency"))
+						{
+							MeshSimplifier simplifier = new(Allocator.Persistent);
+							JobHandle load = simplifier.ScheduleLoadMeshData(surface[0], decimationOptions);
+							// Two long simplifications can occupy both Quest workers, including during a scan import.
+							if (!lastSimplification.IsCompleted)
+								load = JobHandle.CombineDependencies(load, lastSimplification);
+							lastSimplification = simplifier.ScheduleSimplify(surface[0], noBlendShapes, decimationTarget, load);
+							JobHandle write = simplifier.ScheduleWriteMeshData(surface[0], noBlendShapes, simplified[0],
+								simplifiedBlendShapes, lastSimplification);
+							inFlight = simplifier.Dispose(write);
+							await Finish(inFlight);
+						}
 						ctkn.ThrowIfCancellationRequested();
 
 						simplifiedAllocated = false;
-						Mesh.ApplyAndDisposeWritableMeshData(simplified, target,
-							MeshUpdateFlags.DontValidateIndices | MeshUpdateFlags.DontRecalculateBounds);
+						using (new AndroidTrace("EnvMesher.ApplyMesh"))
+						{
+							Mesh.ApplyAndDisposeWritableMeshData(simplified, target,
+								MeshUpdateFlags.DontValidateIndices | MeshUpdateFlags.DontRecalculateBounds);
+						}
 						isPopulated = target.vertexCount > 0;
 						// the submesh carries the surface's bounds, computed in its job; the
 						// mesh's own bounds aren't derived from them
@@ -745,6 +775,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 					}
 					else target.Clear();
 
+					using AndroidTrace trace = new("EnvMesher.PublishChunk");
 					RememberMeshedSurface(activeChunk, updatedSignBits, portalMasks, portalComponents[0]);
 
 					if (CommitChunkWork(activeChunk, activePendingChangeSum, meshedChangeSum))

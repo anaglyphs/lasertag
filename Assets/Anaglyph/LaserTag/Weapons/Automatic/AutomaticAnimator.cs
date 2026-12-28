@@ -3,6 +3,7 @@ using UnityEngine.Serialization;
 
 namespace Anaglyph.LaserTag.Weapons.Automatic
 {
+	/// <summary>Spins the blaster cylinder and its sound up on each shot and down after firing.</summary>
 	public class AutomaticAnimator : MonoBehaviour
 	{
 		[SerializeField] private Transform cylinder;
@@ -15,10 +16,12 @@ namespace Anaglyph.LaserTag.Weapons.Automatic
 		[SerializeField] private AnimationCurve spinSFXPitch = new(new Keyframe(0, 0), new Keyframe(1, 1));
 
 		private float rotSpeed;
+		private bool stopped;
 
 		private void OnEnable()
 		{
 			rotationAxis.Normalize();
+			stopped = false;
 
 			visual.Fired += OnFired;
 			visual.IsFiringChanged += OnIsFiringChanged;
@@ -51,6 +54,8 @@ namespace Anaglyph.LaserTag.Weapons.Automatic
 		{
 			if (visual.IsFiring)
 				rotSpeed = maxRotationSpeed;
+			else if (stopped && rotSpeed == 0)
+				return;
 			else
 				rotSpeed = Mathf.Max(0, rotSpeed - Time.deltaTime * falloff * 360);
 
@@ -61,7 +66,8 @@ namespace Anaglyph.LaserTag.Weapons.Automatic
 			spinSFX.pitch = spinSFXPitch.Evaluate(l);
 			spinSFX.volume = l;
 
-			if (rotSpeed == 0)
+			stopped = rotSpeed == 0;
+			if (stopped)
 				spinSFX.Stop();
 		}
 

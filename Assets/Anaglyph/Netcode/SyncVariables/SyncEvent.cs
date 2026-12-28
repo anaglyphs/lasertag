@@ -91,6 +91,14 @@ namespace Anaglyph.Netcode.SyncVariables
 			else SyncBus.SendDirectTo(Id, target, payload);
 		}
 
+		protected void RaiseBytesToPeers(ReadOnlySpan<ulong> peers, ArraySegment<byte> payload)
+		{
+			if (route != EventRoute.Direct)
+				throw new InvalidOperationException("Only reliable Direct events can be addressed to peers");
+
+			SyncBus.SendDirectToPeers(Id, peers, payload);
+		}
+
 		protected abstract void Receive(ulong sender, byte[] payload);
 
 		// Authority side: gate, deliver, and (ViaAuthority) rebroadcast with the
@@ -185,6 +193,9 @@ namespace Anaglyph.Netcode.SyncVariables
 
 		/// <summary>Direct route only: deliver to a single peer. The payload is read before this returns.</summary>
 		public void RaiseTo(ulong target, ArraySegment<byte> payload) => RaiseBytesTo(target, payload);
+
+		/// <summary>Direct route only. Send one payload to distinct remote peers. Both buffers may be reused on return.</summary>
+		public void RaiseToPeers(ReadOnlySpan<ulong> peers, ArraySegment<byte> payload) => RaiseBytesToPeers(peers, payload);
 
 		protected override void Receive(ulong sender, byte[] payload)
 		{

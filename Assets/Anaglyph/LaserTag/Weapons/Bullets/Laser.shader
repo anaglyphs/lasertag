@@ -46,7 +46,6 @@ Shader "Anaglyph/Lasertag/Laser"
 			struct Attributes
 			{
 				float4 positionOS : POSITION;
-				float3 normalOS : NORMAL;
 				UNITY_VERTEX_INPUT_INSTANCE_ID
 			};
 
@@ -73,9 +72,6 @@ Shader "Anaglyph/Lasertag/Laser"
 				// declares; d3d11 rejects the shader if it is left unwritten
 				UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(OUT);
 				
-				const float3 P = TransformObjectToWorld(IN.positionOS.xyz); // surface pos
-				OUT.positionHCS = TransformWorldToHClip(P);
-
 				const float4x4 M = UNITY_MATRIX_M; // laser transform
 				const float3 centre = M._m03_m13_m23; // laser pos
 				const float3 O = _WorldSpaceCameraPos; // camera pos
@@ -83,50 +79,42 @@ Shader "Anaglyph/Lasertag/Laser"
 				const float R = length(M._m00_m10_m20) * 0.5f; // glow radius
 				const float L = max(length(M._m02_m12_m22) - 2.0f * R, 0.0f); // length
 				const float3 w = centre - O; // camera to laser center
-				
-				OUT.viewVec = float3(P - O);
+
+				// The two cap equators sit at local Z = ±0.25. Their axial offsets
+				// are packed at half scale so the transform bounds enclose the glow.
+				const float capSide = IN.positionOS.z > 0 ? 1.0f : -1.0f;
+				const float capOffset = (4.0f * IN.positionOS.z - capSide) * R;
+				const float axialPosition = capSide * (0.5f * L) + capOffset;
+				const float3 P = TransformObjectToWorld(float3(IN.positionOS.xy, 0)) + D * axialPosition;
+				OUT.positionHCS = TransformWorldToHClip(P);
+				OUT.viewVec = P - O;
 				OUT.occlusionUVAndW = float3(agOcclusionUVTimesW(P), OUT.positionHCS.w);
 				OUT.dirLen = float4(D.xyz, L);
 				const GlowShape shape = MakeGlowShape(_CoreRadius, _GlowRadius, R, LineGlowProfilePower);
 				OUT.centerKernelSq = float4(w, Sq(shape.kernelRadius));
+				// A shot starts and drains at zero length. Fade the last kernel diameter.
+				const float strength = saturate(0.5f * L / shape.kernelRadius);
+				const float exposure = strength * shape.exposure / max(1 - shape.profileAtBound, 1e-6);
 				const float invBoundSq = rcp(Sq(R) + Sq(shape.kernelRadius));
-				OUT.exposureAndInvBoundSq = float4(shape.exposure * LaserSpectrum(shape, _Color.rgb), invBoundSq);
+				OUT.exposureAndInvBoundSq = float4(exposure * LaserSpectrum(shape, _Color.rgb), invBoundSq);
 				
 				return OUT;
 			}
 
-			// w = laser centre - O, so s runs from -L/2 (tail) to +L/2 (head).
-			// Point kernel 1/(r² + eps²)²: integrated along the view ray it is
-			// π/(2 q^3/2) with q = h² + eps², so a line falls off as 1/h² sideways.
-			// The softer 1/r² kernel only falls off as ln(L/h), which fills the
-			// whole proxy instead of reading as a line.
-			// Returns glow scaled so the centre of a long laser seen side-on is 1,
-			// hMinSq is the squared distance to the segment at glowDist along the ray.
-			float LaserGlow(float3 v, float3 w, float3 D, float L, float epsSq, out float hMinSq, out float glowDist)
+			float ClosestLaserDistanceSq(float3 viewDir, float3 toCentre, float3 axis, float halfLength, out float glowDist)
 			{
-				float Dv = dot(D, v);
-				float centerDist = dot(w, v);
-				float3 wAcrossView = w - centerDist * v;
-				float a = 1 - Dv * Dv;
-				float b = 2 * dot(wAcrossView, D);
-				float c0 = dot(wAcrossView, wAcrossView);
-				float c = c0 + epsSq;
-				// End-on, the nearest end is the first thing the ray meets.
-				float sMin = a < 1e-4 ? -0.5 * L * sign(Dv) : clamp(-b / (2 * a), -0.5 * L, 0.5 * L);
-				hMinSq = max(a * sMin * sMin + b * sMin + c0, 0);
-				glowDist = max(centerDist + sMin * Dv, 0.001f);
+				const float alignment = dot(axis, viewDir);
+				const float centreDist = dot(toCentre, viewDir);
+				const float3 centreOffset = toCentre - centreDist * viewDir;
+				const float3 axisOffset = axis - alignment * viewDir;
+				const float axisOffsetSq = dot(axisOffset, axisOffset);
 
-				// ∫-L/2..L/2 ds / q^3/2, q = a s² + b s + c
-				if (a < 1e-4)
-					return 0.5 * epsSq * L * rsqrt(c) / c;
-
-				float lineToRay = dot(w, cross(D, v));
-				float delta = max(4 * (a * epsSq + lineToRay * lineToRay), 1e-20);
-				float q0 = 0.25 * a * L * L - 0.5 * b * L + c;
-				float q1 = 0.25 * a * L * L + 0.5 * b * L + c;
-				float F0 = (-a * L + b) * rsqrt(q0);
-				float F1 = ( a * L + b) * rsqrt(q1);
-				return epsSq * (F1 - F0) / delta;
+				// End-on, use the nearer end for occlusion.
+				const float alongLaser = axisOffsetSq < 1e-4 ? -halfLength * sign(alignment)
+					: clamp(-dot(centreOffset, axisOffset) / axisOffsetSq, -halfLength, halfLength);
+				glowDist = max(centreDist + alongLaser * alignment, 0.001f);
+				const float3 offset = centreOffset + alongLaser * axisOffset;
+				return dot(offset, offset);
 			}
 
 			float ShareInFrontOfSurface(float surfaceToGlow, float widthSq, float boundFade)
@@ -143,26 +131,20 @@ Shader "Anaglyph/Lasertag/Laser"
 			{
 				UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(IN);
 
-				const float3 viewVec = IN.viewVec;
-				const float3 v = normalize(viewVec);
-				const float3 D = IN.dirLen.xyz;
-				const float L = IN.dirLen.w;
-				const float3 w = IN.centerKernelSq.xyz;
-				const float epsSq = IN.centerKernelSq.w;
-				float hMinSq, glowDist;
-				float glow = LaserGlow(v, w, D, L, epsSq, hMinSq, glowDist);
+				const float3 viewDir = normalize(IN.viewVec);
+				float glowDist;
+				const float distanceSq = ClosestLaserDistanceSq(viewDir, IN.centerKernelSq.xyz,
+					IN.dirLen.xyz, 0.5f * IN.dirLen.w, glowDist);
+
+				const float kernelSq = IN.centerKernelSq.w;
+				const float widthSq = distanceSq + kernelSq;
+				const float boundFade = saturate(1 - widthSq * IN.exposureAndInvBoundSq.w);
+				float glow = (kernelSq / widthSq) * boundFade;
 
 				const float inverseW = rcp(IN.occlusionUVAndW.z);
 				const float2 rayDepth = agRayDepthParams(IN.positionHCS.z, inverseW, IN.viewVec);
-				depth = agDeviceDepthAtDistance(rayDepth, v, glowDist);
-				const float widthSq = hMinSq + epsSq;
-				const float boundFade = saturate(1 - widthSq * IN.exposureAndInvBoundSq.w);
-				UNITY_BRANCH if (boundFade <= 0)
-					return 0;
-				const float bound = epsSq * IN.exposureAndInvBoundSq.w;
-				glow *= epsSq * boundFade / max(epsSq * (1 - bound), 1e-6 * widthSq);
-
-				const float envDist = agEnvDistanceOnRay(rayDepth, IN.occlusionUVAndW.xy * inverseW, v);
+				depth = agDeviceDepthAtDistance(rayDepth, viewDir, glowDist);
+				const float envDist = agEnvDistanceOnRay(rayDepth, IN.occlusionUVAndW.xy * inverseW, viewDir);
 				glow *= ShareInFrontOfSurface(envDist - glowDist, widthSq, boundFade);
 
 				return half4(1 - exp(-glow * IN.exposureAndInvBoundSq.rgb), 0);
