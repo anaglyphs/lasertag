@@ -31,6 +31,9 @@ namespace Anaglyph.LaserTag
 				Debug.LogError("[ModeSpawner] no XR runtime started on this device: see the XR loader errors above (on phones, ARKit or ARCore may be missing from XR Plug-in Management)");
 			GameObject g = Instantiate(usingXR ? xrModePrefab : desktopOperatorModePrefab);
 
+			if (usingXR && !handheld && Application.platform == RuntimePlatform.Android && !CameraLessHeadset.IsThisDevice)
+				g.GetComponentInChildren<Player.PlayerMasks>(true).gameObject.SetActive(true);
+
 			if (handheld)
 			{
 				// a phone's camera background would otherwise write the sensor's depth and hide everything on a real surface: DepthKit occludes

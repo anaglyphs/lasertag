@@ -8,7 +8,7 @@
                 <Anaglyph.Menu.FlashingLabel picking-mode="Ignore" name="message-headline" flashing="false" text="title" class="message-headline bold"/>
                 <ui:VisualElement picking-mode="Ignore" class="death-bar"/>
             </ui:VisualElement>
-            <Anaglyph.Menu.FlashingLabel picking-mode="Ignore" name="message-detail" flashing="false" text="title" class="message-detail"/>
+            <Anaglyph.Menu.FlashingLabel picking-mode="Ignore" name="message-detail" flashing="false" text="title" class="message-detail" style="-unity-font-definition: resource(&quot;Fonts/Audiowide-Regular SDF&quot;);"/>
         </ui:VisualElement>
         <ui:VisualElement picking-mode="Ignore" name="results-hud" class="hud-overlay" style="display: none;">
             <ui:Label picking-mode="Ignore" name="results-title" class="results-title bold"/>

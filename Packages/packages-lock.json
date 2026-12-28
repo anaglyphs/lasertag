@@ -37,7 +37,7 @@
       "hash": "d0d823c6ea8a6d0d86b6d821ad763375fb2cd4c5"
     },
     "com.meta.xr.sdk.core": {
-      "version": "209.0.0",
+      "version": "210.0.0",
       "depth": 0,
       "source": "registry",
       "dependencies": {
@@ -52,11 +52,11 @@
       "url": "https://packages.unity.com"
     },
     "com.meta.xr.sdk.haptics": {
-      "version": "209.0.0",
+      "version": "210.0.0",
       "depth": 0,
       "source": "registry",
       "dependencies": {
-        "com.meta.xr.sdk.core": "209.0.0"
+        "com.meta.xr.sdk.core": "210.0.0"
       },
       "url": "https://packages.unity.com"
     },
@@ -113,7 +113,7 @@
       "url": "https://packages.unity.com"
     },
     "com.unity.ai.assistant": {
-      "version": "2.21.0-pre.2",
+      "version": "2.23.0-pre.2",
       "depth": 0,
       "source": "registry",
       "dependencies": {
@@ -140,7 +140,7 @@
       "url": "https://packages.unity.com"
     },
     "com.unity.ai.navigation": {
-      "version": "2.0.16",
+      "version": "2.0.17",
       "depth": 0,
       "source": "registry",
       "dependencies": {
@@ -223,7 +223,7 @@
       "url": "https://packages.unity.com"
     },
     "com.unity.inputsystem": {
-      "version": "1.20.1",
+      "version": "1.20.2",
       "depth": 0,
       "source": "registry",
       "dependencies": {
@@ -526,7 +526,7 @@
       }
     },
     "com.unity.xr.androidxr-openxr": {
-      "version": "1.5.1",
+      "version": "1.5.2",
       "depth": 0,
       "source": "registry",
       "dependencies": {
@@ -653,7 +653,7 @@
       "url": "https://packages.unity.com"
     },
     "com.unity.xr.meta-openxr": {
-      "version": "2.7.0",
+      "version": "2.7.1",
       "depth": 0,
       "source": "registry",
       "dependencies": {
@@ -666,8 +666,8 @@
       "url": "https://packages.unity.com"
     },
     "com.unity.xr.openxr": {
-      "version": "1.19.0",
-      "depth": 1,
+      "version": "1.19.1",
+      "depth": 0,
       "source": "registry",
       "dependencies": {
         "com.unity.modules.xr": "1.0.0",

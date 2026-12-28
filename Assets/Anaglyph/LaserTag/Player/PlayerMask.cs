@@ -86,7 +86,7 @@ namespace Anaglyph.LaserTag.Player
 		}
 
 		public bool TryProject(long time, Pose camera, PinholeCamera lens, Vector2Int image,
-			out PlaneCrop projected, out PersonSegmenter.Device device)
+			out PlaneCrop projected, out PersonSegmenter.Device device, float edgePaddingFraction = 0)
 		{
 			projected = default;
 			device = default;
@@ -119,8 +119,8 @@ namespace Anaglyph.LaserTag.Player
 			Vector2 dy = Vector2.Scale(down, focal);
 			if (dy.sqrMagnitude < 8 * 8 * 1.54f * 1.54f ||
 			    !float.IsFinite(dx.sqrMagnitude + dy.sqrMagnitude + center.sqrMagnitude)) return false;
-			float w = (Mathf.Abs(dx.x) + Mathf.Abs(dy.x)) * 0.5f;
-			float h = (Mathf.Abs(dx.y) + Mathf.Abs(dy.y)) * 0.5f;
+			float w = (Mathf.Abs(dx.x) + Mathf.Abs(dy.x)) * 0.5f + image.x * edgePaddingFraction;
+			float h = (Mathf.Abs(dx.y) + Mathf.Abs(dy.y)) * 0.5f + image.y * edgePaddingFraction;
 			if (center.x + w < 0 || center.y + h < 0 || center.x - w >= image.x || center.y - h >= image.y)
 				return false;
 

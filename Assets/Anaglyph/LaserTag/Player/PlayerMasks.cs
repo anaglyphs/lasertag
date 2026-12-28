@@ -19,6 +19,7 @@ namespace Anaglyph.LaserTag.Player
 	public sealed class PlayerMasks : MonoBehaviour
 	{
 		public static PlayerMasks Instance { get; private set; }
+		public static bool ShowSegmentation;
 		private const string ModelName = "custom64";
 		internal static PlayerMaskRecording Recording { get; private set; }
 		internal static bool RecordingSupported => Application.platform == RuntimePlatform.Android &&
@@ -62,6 +63,7 @@ namespace Anaglyph.LaserTag.Player
 		private long lastExposure, order;
 		private LensPosition? lens;
 		private Pose lensInHead;
+		private PinholeCamera intrinsics;
 		private bool suppliedPose;
 		private Vector2Int imageSize;
 
@@ -69,6 +71,7 @@ namespace Anaglyph.LaserTag.Player
 		private static void ResetStatics()
 		{
 			Instance = null;
+			ShowSegmentation = false;
 			Recording = null;
 		}
 
@@ -281,7 +284,10 @@ namespace Anaglyph.LaserTag.Player
 				Recording?.SetState(players.Count == 0 ? RecordingState.NoPlayers : RecordingState.Busy);
 				return;
 			}
-			Capture(now);
+			bool mayHaveCrop = MayHavePlayerCrop(now);
+			update.Counter("PlayerMasks.SkipCamera", mayHaveCrop ? 0 : 1);
+			if (mayHaveCrop) Capture(now);
+			else Recording?.SetState(RecordingState.Outside);
 		}
 
 		private void CompletePredictions(bool discard)
@@ -310,6 +316,28 @@ namespace Anaglyph.LaserTag.Player
 			pendingCount = 0;
 		}
 
+		private bool MayHavePlayerCrop(long now)
+		{
+			// A camera exposure can predate a turn out of view. Keep acquiring through that window.
+			if (lastExposure > 0 && now - lastExposure <= PlayerMask.LifetimeNs) return true;
+
+			view.transform.GetPositionAndRotation(out Vector3 position, out Quaternion rotation);
+			Pose head = new(position, rotation);
+			if (!lens.HasValue || suppliedPose)
+			{
+				Vector3 forward = head.forward;
+				foreach (PlayerMask player in players)
+					if (Vector3.Dot(player.avatar.HeadTransform.position - position, forward) > 0) return true;
+				return false;
+			}
+
+			// Use the physical lens and the entire crop, with room for motion near the image edges.
+			Pose camera = lensInHead.GetTransformedBy(head);
+			foreach (PlayerMask player in players)
+				if (player.TryProject(now, camera, intrinsics, imageSize, out _, out _, edgePaddingFraction: 0.1f)) return true;
+			return false;
+		}
+
 		private PlayerMask Find(PlayerAvatar avatar)
 		{
 			foreach (PlayerMask player in players)
@@ -328,7 +356,7 @@ namespace Anaglyph.LaserTag.Player
 				bool shown = player.Usable(now, view.transform.position, false);
 				Recording?.View(now, player, shown);
 				if (!shown) continue;
-				player.Draw(AnaglyphDebugging.DebugMode, view);
+				player.Draw(ShowSegmentation, view);
 				planes.Add(player.material);
 			}
 			DepthKitEnvironmentOcclusionFeature.SetPlanes(view, planes);
@@ -377,9 +405,6 @@ namespace Anaglyph.LaserTag.Player
 				return;
 			}
 
-			lens = frame.lensPosition;
-			imageSize = image.dimensions;
-			suppliedPose = frame.lensInHead.HasValue;
 			Pose camera = lensInHead.GetTransformedBy(head);
 			XRCameraIntrinsics k = frame.intrinsics;
 			if (k.focalLength.x <= 0 || k.focalLength.y <= 0 ||
@@ -388,9 +413,12 @@ namespace Anaglyph.LaserTag.Player
 				Recording?.SetState(RecordingState.InvalidFrame);
 				return;
 			}
+			lens = frame.lensPosition;
+			imageSize = image.dimensions;
+			suppliedPose = frame.lensInHead.HasValue;
 			float sx = k.resolution.x > 0 ? (float)image.width / k.resolution.x : 1;
 			float sy = k.resolution.y > 0 ? (float)image.height / k.resolution.y : 1;
-			PinholeCamera intrinsics = new(k.focalLength.x * sx, k.focalLength.y * sy,
+			intrinsics = new PinholeCamera(k.focalLength.x * sx, k.focalLength.y * sy,
 				k.principalPoint.x * sx, k.principalPoint.y * sy);
 			devices.Clear();
 			candidates.Clear();

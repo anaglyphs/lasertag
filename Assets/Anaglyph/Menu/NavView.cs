@@ -178,16 +178,20 @@ namespace Anaglyph.Menu
 		/// A back button press over the navigations a pointer is over under <paramref name="root"/>, innermost first.
 		/// Dismisses a user-dismissible modal; blocked by any other modal or by a page that hides its back button.
 		/// </summary>
-		public static PointerBackResult TryGoBackUnderPointerIn(VisualElement root)
+		public static PointerBackResult TryGoBackUnderPointerIn(VisualElement root) =>
+			HandleBackButton(root, requirePointer: true);
+
+		public static PointerBackResult HandleBackButton(VisualElement root, bool requirePointer)
 		{
-			var viewsUnderPointer = new List<NavView>();
+			List<NavView> views = new();
 			root?.Query<NavView>().ForEach(view =>
 			{
-				if (view.pointersOver.Count > 0 && IsShown(view)) viewsUnderPointer.Add(view);
+				if (requirePointer && view.pointersOver.Count == 0) return;
+				if (IsShown(view, currentPagesOnly: !requirePointer)) views.Add(view);
 			});
-			viewsUnderPointer.Sort((a, b) => Depth(b).CompareTo(Depth(a)));
+			views.Sort((a, b) => Depth(b).CompareTo(Depth(a)));
 
-			foreach (NavView view in viewsUnderPointer)
+			foreach (NavView view in views)
 			{
 				view.EnsureBuilt();
 				int topModal = view.TopModalIndex();
@@ -213,10 +217,14 @@ namespace Anaglyph.Menu
 			return depth;
 		}
 
-		private static bool IsShown(VisualElement element)
+		private static bool IsShown(VisualElement element, bool currentPagesOnly = false)
 		{
 			for (VisualElement e = element; e != null; e = e.hierarchy.parent)
+			{
 				if (e.resolvedStyle.display == DisplayStyle.None) return false;
+				// The outgoing page still draws while the new page owns navigation.
+				if (currentPagesOnly && e is NavPage page && page.ParentView?.CurrentPage != page) return false;
+			}
 			return true;
 		}
 

@@ -296,6 +296,8 @@ namespace Anaglyph.LaserTag
 
 			ReportTrackingAcrossImageChange();
 			if (View == null || cameraImageSize.x == 0) return;
+			// XR Simulation renders from the game camera. Cropping its projection feeds the crop into the next frame.
+			if (Application.isEditor && HandheldAR.SimulatedInEditor) return;
 
 			float imageAspect = (float)cameraImageSize.x / cameraImageSize.y;
 			if (Screen.width < Screen.height) imageAspect = 1 / imageAspect;

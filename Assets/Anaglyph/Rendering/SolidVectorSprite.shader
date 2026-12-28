@@ -3,6 +3,7 @@ Shader "Anaglyph/Solid Vector Sprite"
 	Properties
 	{
 		_Color ("Tint", Color) = (1,1,1,1)
+		[Enum(UnityEngine.Rendering.CompareFunction)] _ZTest ("Depth test", Float) = 4
 	}
 	SubShader
 	{
@@ -12,6 +13,7 @@ Shader "Anaglyph/Solid Vector Sprite"
 			Tags { "LightMode" = "SRPDefaultUnlit" }
 			Blend SrcAlpha OneMinusSrcAlpha, One OneMinusSrcAlpha
 			ZWrite Off
+			ZTest [_ZTest]
 			Cull Off
 			HLSLPROGRAM
 			#pragma vertex Vert

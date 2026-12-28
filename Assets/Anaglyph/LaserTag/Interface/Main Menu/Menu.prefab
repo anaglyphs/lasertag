@@ -365,8 +365,8 @@ BoxCollider:
   m_ProvidesContacts: 0
   m_Enabled: 1
   serializedVersion: 3
-  m_Size: {x: 7.2, y: 4.8, z: 0.02}
-  m_Center: {x: 0, y: 0, z: 0}
+  m_Size: {x: 7.84, y: 5.76, z: 0.02}
+  m_Center: {x: 0, y: -0.48, z: 0}
 --- !u!114 &965962127143523359
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -477,6 +477,8 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Anaglyph.Lasertag::Anaglyph.Lasertag.UIToolkitPanelXRSetup
   contentSize: {x: 720, y: 480}
+  inputSidePaddingPixels: 32
+  inputBottomPaddingPixels: 96
 --- !u!114 &6655027314436283210
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -527,6 +529,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 2a283695fe5f046b8a2efd3c19e8e9f4, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Anaglyph.XR.UILayers::Anaglyph.XR.UILayers.UnderlaidUIDocument
+  renderDirectly: 0
   mirroredUnityLayerName: Composited UI
   layerPrefab: {fileID: 2616470559662814574, guid: 3807aa945984a4e36b997a01c3c232c7, type: 3}
   holePrefab: {fileID: 3501085539441721331, guid: cf2f02bfa41824f0ea13973921a6a150, type: 3}
@@ -755,6 +758,8 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Anaglyph.Lasertag::Anaglyph.Lasertag.UIToolkitPanelXRSetup
   contentSize: {x: 0, y: 0}
+  inputSidePaddingPixels: 0
+  inputBottomPaddingPixels: 0
 --- !u!114 &7124336908227977364
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -767,6 +772,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 2a283695fe5f046b8a2efd3c19e8e9f4, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Anaglyph.XR.UILayers::Anaglyph.XR.UILayers.UnderlaidUIDocument
+  renderDirectly: 0
   mirroredUnityLayerName: Composited UI
   layerPrefab: {fileID: 2616470559662814574, guid: 3807aa945984a4e36b997a01c3c232c7, type: 3}
   holePrefab: {fileID: 3501085539441721331, guid: cf2f02bfa41824f0ea13973921a6a150, type: 3}

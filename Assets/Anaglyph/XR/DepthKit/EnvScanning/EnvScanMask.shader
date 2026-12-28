@@ -99,7 +99,7 @@ Shader "Hidden/Anaglyph/EnvScanMask"
 		{
 			Name "Preview"
 			Tags { "LightMode" = "SRPDefaultUnlit" }
-			Cull Off
+			Cull Front
 			ZWrite Off
 			Blend SrcAlpha OneMinusSrcAlpha, One OneMinusSrcAlpha
 

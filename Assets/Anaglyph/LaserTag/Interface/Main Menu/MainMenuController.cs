@@ -1,6 +1,5 @@
 using System;
 using Anaglyph.LaserTag.Interface.HUD;
-using Anaglyph.LaserTag.Player;
 using Anaglyph.LaserTag.Weapons;
 using Anaglyph.Menu;
 using Anaglyph.Netcode;
@@ -175,7 +174,6 @@ namespace Anaglyph.LaserTag.Interface
 		private NavView sessionNavigation;
 		private NavView gameNavigation;
 		private VisualElement matchPalette;
-		private VisualElement matchActions;
 		private NavPage connectPage;
 		private NavPage progressPage;
 		private NavPage matchPage;
@@ -216,9 +214,9 @@ namespace Anaglyph.LaserTag.Interface
 			matchPage.Query<Button>("open-settings-button").ForEach(button =>
 				bindings.Click(button, () => SelectSettings(true)));
 			matchPalette = Require<VisualElement>(matchPage, "match-palette");
-			matchActions = Require<VisualElement>(matchPage, "match-actions");
 			matchPalette.RegisterCallback<GeometryChangedEvent>(HandleMenuLayout);
-			matchActions.RegisterCallback<GeometryChangedEvent>(HandleMenuLayout);
+			bindings.Navigation(sessionNavigation, HandlePaletteNavigation);
+			bindings.Navigation(gameNavigation, HandlePaletteNavigation);
 			NavView matchNavigation = Require<NavView>(matchPage, "match-nav");
 			mapTransition = new MapPaletteTransition(matchPage, matchNavigation);
 			bindings.Navigation(matchNavigation, page =>
@@ -234,9 +232,7 @@ namespace Anaglyph.LaserTag.Interface
 			WorldTitles?.Dispose();
 			WorldTitles = null;
 			matchPalette?.UnregisterCallback<GeometryChangedEvent>(HandleMenuLayout);
-			matchActions?.UnregisterCallback<GeometryChangedEvent>(HandleMenuLayout);
 			matchPalette = null;
-			matchActions = null;
 			gameNavigation = null;
 			mapTransition?.Finish();
 			mapTransition = null;
@@ -426,28 +422,6 @@ namespace Anaglyph.LaserTag.Interface
 
 		private void OnHostExperimentalFeaturesChanged(bool enabled) => hostExperimentalFeaturesToggle.SetValueWithoutNotify(enabled);
 
-		private void BindPlayerMasks()
-		{
-			VisualElement root = secretsPanel.GetComponent<UIDocument>().rootVisualElement;
-			Toggle toggle = Require<Toggle>(root, "player-masks-toggle");
-			if (Application.platform != RuntimePlatform.Android || HandheldAR.IsActive || CameraLessHeadset.IsThisDevice)
-			{
-				toggle.style.display = DisplayStyle.None;
-				return;
-			}
-
-			Toggle forceCamera2 = Require<Toggle>(settingsView, "force-camera2-toggle");
-			toggle.SetEnabled(!forceCamera2.value);
-			PlayerMasks masks = LocalRig.Instance.GetComponentInChildren<PlayerMasks>(true);
-			toggle.SetValueWithoutNotify(masks.gameObject.activeSelf);
-			bindings.Value(toggle, change => masks.gameObject.SetActive(change.newValue));
-			bindings.Value(forceCamera2, change =>
-			{
-				if (change.newValue) toggle.value = false;
-				toggle.SetEnabled(!change.newValue);
-			});
-		}
-
 		private bool MenuAtCenter => !OnScreen && !GamePanelOnHand && gamePanelOnHandProgress == 0;
 
 		private void UpdateMenuFacing()
@@ -475,7 +449,6 @@ namespace Anaglyph.LaserTag.Interface
 			BindNavigation();
 			staticCopy.Bind(gamePanel.GetComponent<UIDocument>().rootVisualElement);
 			staticCopy.Bind(secretsPanel.GetComponent<UIDocument>().rootVisualElement);
-			BindPlayerMasks();
 		}
 
 		private async Awaitable SetPoseAfterStartupDelay()
@@ -622,6 +595,18 @@ namespace Anaglyph.LaserTag.Interface
 		private bool IsPartOfMenu(UIDocument document) =>
 			document != null && document.transform.IsChildOf(transform);
 
+		internal void HandleOffPanelBack()
+		{
+			// Back deletes objects in the editor, including when the palette stays centered.
+			if (!isActiveAndEnabled || !SessionVisible || !MenuAtCenter || MapEditor.MapEditor.IsActive) return;
+
+			UIToolkitPanelXRSetup panel = gamePanel.IsVisible ? gamePanel : secretsPanel;
+			if (!panel.IsVisible) return;
+			VisualElement root = panel.GetComponent<UIDocument>().rootVisualElement;
+			if (NavView.HandleBackButton(root, requirePointer: false) == NavView.PointerBackResult.AllAtFirstPage)
+				SetVisible(false);
+		}
+
 		private void CheckAutoCloseDistance(Vector3 userPosition)
 		{
 			// Measure walking distance from the menu's placement origin, ignoring height.
@@ -745,6 +730,11 @@ namespace Anaglyph.LaserTag.Interface
 
 		private void HandleMenuLayout(GeometryChangedEvent _) => UpdatePanelInput();
 
+		private void HandlePaletteNavigation(NavPage _)
+		{
+			if (GamePanelOnHand) UpdatePanelInput();
+		}
+
 		private void UpdatePaletteHand() =>
 			SetPaletteHand(GamePanelOnHand && SessionVisible && !OnScreen && isActiveAndEnabled ? OffHand : null);
 
@@ -761,9 +751,7 @@ namespace Anaglyph.LaserTag.Interface
 			if (OnScreen) return;
 			bool compact = SessionVisible && GamePanelOnHand && !GamePanelIsJumpingToHand &&
 				!PaletteCoveredByAlert && matchPalette?.layout.width > 0;
-			float belowMenu = SessionVisible && !compact && matchActions?.layout.height > 0
-				? Mathf.Max(0, matchActions.layout.yMax - matchActions.parent.layout.height) : 0;
-			gamePanel.SetInputSize(compact ? matchPalette.layout.size : null, belowMenu);
+			gamePanel.SetInputSize(compact ? matchPalette.layout.size : null);
 		}
 
 		private void ApplyPanelVisibility()

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using Anaglyph.Debugging;
 using Anaglyph.XR.VisualLocalization;
 using Unity.Mathematics;
 using UnityEngine;
@@ -14,6 +13,12 @@ namespace Anaglyph.XR.SharedSpaces
 	/// </summary>
 	public sealed class VisualAlignmentDebugView : IDisposable
 	{
+		public static bool ShowFeatures;
+		public static bool ShowGraph;
+
+		[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+		private static void ResetStatics() => ShowFeatures = ShowGraph = false;
+
 		private const float RefreshSeconds = 0.25f, NearbyRadius = 6f, MatchedSeconds = 2f;
 		private const float DotSize = 0.02f, KnotAxisLength = 0.2f;
 		private const int MaxNearbyDots = 512, MaxTrackedDots = 256, MaxAlignedDots = 256;
@@ -26,7 +31,7 @@ namespace Anaglyph.XR.SharedSpaces
 		private readonly List<Landmark> nearby = new(), matched = new(), aligned = new();
 		private readonly List<Vector3> nearbyDots = new(), matchedDots = new(), alignedDots = new();
 		private readonly List<Vector3> walkLines = new(), matchLines = new();
-		private float nextRefresh;
+		private float nextGraphRefresh, nextFeatureRefresh;
 
 		public VisualAlignmentDebugView(VisualLocalizer localizer, KeyframeGraph graph)
 		{
@@ -50,14 +55,26 @@ namespace Anaglyph.XR.SharedSpaces
 		[System.Diagnostics.Conditional("XR_GIZMOS")]
 		public void Draw(Vector3 head)
 		{
-			if (Time.unscaledTime >= nextRefresh)
+			if (ShowGraph)
 			{
-				nextRefresh = Time.unscaledTime + RefreshSeconds;
-				Refresh(head);
+				if (Time.unscaledTime >= nextGraphRefresh)
+				{
+					nextGraphRefresh = Time.unscaledTime + RefreshSeconds;
+					walkLines.Clear();
+					matchLines.Clear();
+					graph.AddDebugLines(walkLines, matchLines, KnotAxisLength, head, NearbyRadius);
+				}
+				XRGizmos.DrawLineSegments(walkLines, Color.white);
+				XRGizmos.DrawLineSegments(matchLines, Color.green);
 			}
 
-			XRGizmos.DrawLineSegments(walkLines, Color.white);
-			XRGizmos.DrawLineSegments(matchLines, Color.green);
+			if (!ShowFeatures) return;
+			if (Time.unscaledTime >= nextFeatureRefresh)
+			{
+				nextFeatureRefresh = Time.unscaledTime + RefreshSeconds;
+				RefreshFeatures(head);
+			}
+
 			XRGizmos.DrawPointSet(nearbyDots, Color.yellow, DotSize);
 			XRGizmos.DrawPointSet(matchedDots, Color.green, DotSize);
 			XRGizmos.DrawPointSet(alignedDots, Color.cyan, DotSize);
@@ -65,7 +82,7 @@ namespace Anaglyph.XR.SharedSpaces
 
 		private void OnKeyframeAdded(VisualKeyframe keyframe)
 		{
-			if (!AnaglyphDebugging.DebugMode) return;
+			if (!ShowFeatures) return;
 			float now = Time.unscaledTime;
 			foreach (int landmark in keyframe.landmarks)
 				if (landmark >= 0) matchedAt[landmark] = now;
@@ -77,15 +94,11 @@ namespace Anaglyph.XR.SharedSpaces
 		{
 			matchedAt.Clear();
 			alignedAt.Clear();
-			nextRefresh = 0;
+			nextGraphRefresh = nextFeatureRefresh = 0;
 		}
 
-		private void Refresh(Vector3 head)
+		private void RefreshFeatures(Vector3 head)
 		{
-			walkLines.Clear();
-			matchLines.Clear();
-			graph.AddDebugLines(walkLines, matchLines, KnotAxisLength, head, NearbyRadius);
-
 			ForgetExpired(matchedAt);
 			ForgetExpired(alignedAt);
 			VisualMap map = localizer.Map;

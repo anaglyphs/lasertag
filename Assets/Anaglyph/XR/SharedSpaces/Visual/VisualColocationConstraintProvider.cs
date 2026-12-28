@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 using System.Threading;
-using Anaglyph.Debugging;
 using Anaglyph.Netcode.SyncVariables;
 using Anaglyph.XR.DepthKit.EnvScanning;
 using Anaglyph.XR;
@@ -865,7 +864,8 @@ namespace Anaglyph.XR.SharedSpaces
 
 		private void LateUpdate()
 		{
-			if (!AnaglyphDebugging.DebugMode || MainXRRig.Instance == null || !MainXRRig.Camera || alignment.CurrentPhase != Phase.Aligned) return;
+			if (!VisualAlignmentDebugView.ShowFeatures && !VisualAlignmentDebugView.ShowGraph) return;
+			if (MainXRRig.Instance == null || !MainXRRig.Camera || alignment.CurrentPhase != Phase.Aligned) return;
 			debugView.Draw(MainXRRig.Camera.transform.position);
 		}
 	}

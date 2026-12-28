@@ -70,16 +70,29 @@ namespace Anaglyph.XR.PassthroughCamera
 			}
 			else
 			{
+				calibration = default;
 				return false;
 			}
 
-			if (!meta.TryGetIntrinsicsForPosition(position, out frame.intrinsics))
-				return false;
-
+			// The provider checks its new-image flag here. The frame timestamp describes the last acquisition.
 			if (!meta.TryAcquireLatestCpuImageForPosition(position, out XRCpuImage.Cinfo cinfo))
 				return false;
 
 			frame.image = new XRCpuImage(meta.cpuImageApi, cinfo);
+			if (calibration.camera != meta || calibration.lens != frame.lensPosition || calibration.size != cinfo.dimensions)
+			{
+				using AndroidTrace trace = new("MetaPassthroughCamera.Intrinsics");
+				if (!meta.TryGetIntrinsicsForPosition(position, out XRCameraIntrinsics intrinsics) ||
+				    intrinsics.focalLength.x <= 0 || intrinsics.focalLength.y <= 0 ||
+				    !float.IsFinite(intrinsics.focalLength.sqrMagnitude + intrinsics.principalPoint.sqrMagnitude))
+				{
+					frame.image.Dispose();
+					frame = default;
+					return false;
+				}
+				calibration = (meta, frame.lensPosition, cinfo.dimensions, intrinsics);
+			}
+			frame.intrinsics = calibration.intrinsics;
 
 			if (meta.TryGetFrameForPosition(position, GetCameraParams(), out XRCameraFrame cameraFrame) &&
 			    cameraFrame.TryGetTimestamp(out long timestampNs))
@@ -124,6 +137,7 @@ namespace Anaglyph.XR.PassthroughCamera
 			if (!Permission.HasUserAuthorizedPermission(HeadsetCameraPermission)) return false;
 
 			awaitingPermission = false;
+			calibration = default;
 			Debug.Log($"[{nameof(MetaPassthroughCamera)}] camera permission granted after launch: restarting the camera");
 			cameraManager.enabled = false;
 			cameraManager.enabled = true;
@@ -132,6 +146,11 @@ namespace Anaglyph.XR.PassthroughCamera
 #endif
 
 #if META_OPENXR_2_6_OR_NEWER && (!UNITY_IOS && !UNITY_STANDALONE_LINUX || UNITY_EDITOR)
+		private static (MetaOpenXRCameraSubsystem camera, LensPosition lens, Vector2Int size, XRCameraIntrinsics intrinsics) calibration;
+
+		[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+		private static void ResetCalibration() => calibration = default;
+
 		private static XRCameraParams GetCameraParams()
 		{
 			Camera camera = MainXRRig.Camera;

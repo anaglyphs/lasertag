@@ -42,7 +42,7 @@ namespace Anaglyph.LaserTag.Maps
 			capturing = true;
 			try
 			{
-				EnvScan scan = await EnvScan.CaptureAsync(scanner, space.name);
+				EnvScan scan = await EnvScan.CaptureAsync(scanner, space.name, encodesPerFrame: 2);
 				if (scan == null || scan.ChunkCount == 0) return;
 				if (spaceId == restoredSpace && scan.ChunkCount < restoredChunks)
 				{

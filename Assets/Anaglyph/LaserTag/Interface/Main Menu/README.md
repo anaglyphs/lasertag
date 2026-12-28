@@ -1,7 +1,8 @@
 # Main menu structure
 
 The 1440 × 800 XR document in `Menu.prefab` centers a 720 × 480 player menu.
-The input area extends below Match to include both columns of actions.
+Every centered page uses the same 784 × 576 input area. It extends 32 px on
+each side for the back chevron and 96 px below for the Match actions.
 The gate and session share the same document, XR layer and input area.
 The gate shows permissions, the limited-support warning or the password prompt.
 The session keeps its navigation history while the gate is visible.
@@ -16,6 +17,10 @@ Match and Playing show the connection IP above the title, or the room code for r
 Both pages use `SessionActions.uxml` for Settings and the session exit. Hosts see Stop hosting
 and clients see Disconnect. Settings opens on the outer session stack so Back restores the
 current match page.
+
+In XR, Back targets the document under the controller ray. Away from UI,
+Back navigates the visible side of the centered menu and closes it at the
+root. While editing a map, off-panel Back stays assigned to object deletion.
 
 Connections taking longer than 200 ms show a cancellable progress modal below any alerts.
 Cancelling or failing returns to the originating page. A successful connection makes Match

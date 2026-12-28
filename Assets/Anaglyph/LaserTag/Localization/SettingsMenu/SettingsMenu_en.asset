@@ -62,6 +62,22 @@ MonoBehaviour:
     m_Localized: Console
     m_Metadata:
       m_Items: []
+  - m_Id: 29191608170700804
+    m_Localized: Alignment features
+    m_Metadata:
+      m_Items: []
+  - m_Id: 29191608170700805
+    m_Localized: Alignment nodes and edges
+    m_Metadata:
+      m_Items: []
+  - m_Id: 29191608170700806
+    m_Localized: Human segmentation overlay
+    m_Metadata:
+      m_Items: []
+  - m_Id: 29191608170700807
+    m_Localized: Scanner mask meshes
+    m_Metadata:
+      m_Items: []
   - m_Id: 29191608170700808
     m_Localized: Player mask recording
     m_Metadata:
@@ -83,11 +99,11 @@ MonoBehaviour:
     m_Metadata:
       m_Items: []
   - m_Id: 217047050
-    m_Localized: Debug mode
+    m_Localized: Other debug tools
     m_Metadata:
       m_Items: []
   - m_Id: 217047051
-    m_Localized: Show debug mesh
+    m_Localized: Debug mesh
     m_Metadata:
       m_Items: []
   - m_Id: 217047052

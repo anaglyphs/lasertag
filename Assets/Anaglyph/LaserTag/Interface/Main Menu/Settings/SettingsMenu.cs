@@ -85,6 +85,14 @@ namespace Anaglyph.LaserTag.Interface
 			bindings.Click(dominantHandLeftButton, () => Dominance.Hand = Handedness.Left);
 			bindings.Click(dominantHandRightButton, () => Dominance.Hand = Handedness.Right);
 
+			BindDebugToggle("alignment-features-toggle", VisualAlignmentDebugView.ShowFeatures,
+				change => VisualAlignmentDebugView.ShowFeatures = change.newValue);
+			BindDebugToggle("alignment-graph-toggle", VisualAlignmentDebugView.ShowGraph,
+				change => VisualAlignmentDebugView.ShowGraph = change.newValue);
+			BindDebugToggle("segmentation-toggle", PlayerMasks.ShowSegmentation,
+				change => PlayerMasks.ShowSegmentation = change.newValue);
+			BindDebugToggle("scan-masks-toggle", EnvScanMask.ShowPreview,
+				change => EnvScanMask.ShowPreview = change.newValue);
 			debugModeToggle = Require<Toggle>(root, "debug-mode-toggle");
 			showDebugMeshToggle = Require<Toggle>(root, "show-debug-mesh-toggle");
 
@@ -145,6 +153,13 @@ namespace Anaglyph.LaserTag.Interface
 
 			root.Query<Label>(className: "version").ForEach(version =>
 				MenuCopy.SetVariable(version, "version", NetcodeManagement.GameVersion));
+
+			void BindDebugToggle(string name, bool value, EventCallback<ChangeEvent<bool>> handler)
+			{
+				Toggle toggle = Require<Toggle>(root, name);
+				toggle.SetValueWithoutNotify(value);
+				bindings.Value(toggle, handler);
+			}
 		}
 
 		internal static void BindNavigation(VisualElement root, UIEventBindings bindings)

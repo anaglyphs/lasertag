@@ -14,9 +14,11 @@ namespace Anaglyph.LaserTag.Interface
 	public sealed class UIToolkitMenuInputSetup : MonoBehaviour
 	{
 		private const string BackActionName = "OnBack";
+		private MainMenuController mainMenu;
 
 		private void Awake()
 		{
+			mainMenu = GetComponentInChildren<MainMenuController>(true);
 			PanelInputConfiguration configuration =
 				GetComponent<PanelInputConfiguration>();
 			configuration.processWorldSpaceInput = true;
@@ -41,30 +43,35 @@ namespace Anaglyph.LaserTag.Interface
 			HandInput.Registered -= ListenForBack;
 			foreach (HandInput hand in HandInput.Hands.Values)
 				if (hand != null && hand.Actions.FindAction(BackActionName) is InputAction back)
-					back.performed -= GoBackInRayHoveredMenu;
+					back.performed -= HandleBack;
 		}
 
 		// Registered fires on every enable of a hand, so drop any earlier subscription first
 		private void ListenForBack(HandInput hand)
 		{
 			if (hand == null || hand.Actions.FindAction(BackActionName) is not InputAction back) return;
-			back.performed -= GoBackInRayHoveredMenu;
-			back.performed += GoBackInRayHoveredMenu;
+			back.performed -= HandleBack;
+			back.performed += HandleBack;
 		}
 
-		private static void GoBackInRayHoveredMenu(InputAction.CallbackContext context)
+		private void HandleBack(InputAction.CallbackContext context)
 		{
 			foreach (HandInput hand in HandInput.Hands.Values)
 			{
 				if (hand == null || hand.Actions.FindAction(BackActionName) != context.action) continue;
 				UIDocument document = hand.RayHoveredDocument;
-				if (document == null) return;
+				if (document == null)
+				{
+					mainMenu.HandleOffPanelBack();
+					return;
+				}
+
 				NavView.PointerBackResult result = NavView.TryGoBackUnderPointerIn(document.rootVisualElement);
 				if (result != NavView.PointerBackResult.AllAtFirstPage) return;
 
-				MainMenuController mainMenu = document.GetComponentInParent<MainMenuController>();
-				if (mainMenu == null || !mainMenu.IsVisible || mainMenu.Gate.Access != GateMenu.AccessState.Granted) return;
-				mainMenu.SetVisible(false);
+				MainMenuController hoveredMenu = document.GetComponentInParent<MainMenuController>();
+				if (hoveredMenu == null || !hoveredMenu.IsVisible || hoveredMenu.Gate.Access != GateMenu.AccessState.Granted) return;
+				hoveredMenu.SetVisible(false);
 				return;
 			}
 		}

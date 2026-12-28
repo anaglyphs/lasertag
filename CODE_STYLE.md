@@ -11,7 +11,7 @@ Rules marked **Hard rule** are never broken.
 
 ## Architecture
 
-- Keep things simple. Do not over-engineer.
+- Keep things simple. Consider if you're over-engineering.
 - Code is split into assemblies. Game-specific assemblies (`Lasertag` and below) reference reusable ones.
 - **Hard rule:** reusable assemblies never reference game-specific ones.
 - A part of a reusable system gets its own assembly when it brings a dependency the rest should not require (`SharedSpaces` holds the part of `XR` that needs `Netcode`). Deleting that assembly must leave the rest compiling.
@@ -24,6 +24,15 @@ Rules marked **Hard rule** are never broken.
 - Large classes and functions are fine if everything inside is necessary.
 - An interface is earned by two implementations that exist today, or by one that a reusable assembly must not know the concrete type of.
 - No runtime third-party dependency for a single feature. Write the feature instead. Editor tooling is exempt.
+
+## Scenes and prefabs
+
+## Scenes and prefabs
+ - **Hard rule:** Add and wire required components and children in the scene or prefab itself. Verify in Edit Mode. Never use runtime `AddComponent` or `new GameObject` to fill in missing setup.
+ - Prefer prefabs for repeated, pooled or configurable objects.
+ - Author shared structure and defaults in the prefab. Generate only what varies at runtime.
+     - Example: Every wall segment uses the same prefab. Its components are predefined while its mesh is entirely procedural.
+ - Reserve runtime object construction for helpers with no useful Inspector configuration or predictable structure.
 
 ## Singletons and statics
 

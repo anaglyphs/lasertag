@@ -478,8 +478,10 @@ MonoBehaviour:
   side: -1
   shoulderBelowHead: 0.25
   shoulderOutFromHead: 0.18
+  shoulderBehindHead: 0.1
   upperArmLength: 0.32
   armThickness: 0.08
+  maxBendPadding: 0.03
   reachPastHand: 0.12
   minClearanceFromEye: 0.08
 --- !u!1 &3774304734296865178
@@ -1371,8 +1373,10 @@ MonoBehaviour:
   side: 1
   shoulderBelowHead: 0.25
   shoulderOutFromHead: 0.18
+  shoulderBehindHead: 0.1
   upperArmLength: 0.32
   armThickness: 0.08
+  maxBendPadding: 0.03
   reachPastHand: 0.12
   minClearanceFromEye: 0.08
 --- !u!1 &7751123987104266087

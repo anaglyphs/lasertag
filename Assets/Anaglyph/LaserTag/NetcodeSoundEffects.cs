@@ -52,7 +52,7 @@ namespace Anaglyph.Netcode
 					return;
 			}
 
-			audioSource.PlayOneShot(play);
+			if (play != null) audioSource.PlayOneShot(play);
 		}
 	}
 }

@@ -192,7 +192,7 @@ namespace Anaglyph.LaserTag.Tests
 		}
 
 		[Test]
-		public void XrTouchAreaMatchesControlsInsideLargerDocument()
+		public void XrTouchAreaCoversBackChevronAndMatchActionsInsideLargerDocument()
 		{
 			GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Anaglyph/LaserTag/Interface/Main Menu/Menu.prefab");
 			UIToolkitPanelXRSetup panel = prefab.GetComponent<MainMenuController>().GamePanel;
@@ -202,8 +202,10 @@ namespace Anaglyph.LaserTag.Tests
 			Assert.That(panel.GetComponent<UIDocument>().worldSpaceSize, Is.EqualTo(new Vector2(1440, 800)));
 			Assert.That(panel.ContentSizeInLocalUnits, Is.EqualTo(new Vector2(7.2f, 4.8f)));
 			BoxCollider collider = panel.GetComponent<BoxCollider>();
-			Assert.That(collider.size.x, Is.EqualTo(panel.ContentSizeInLocalUnits.x).Within(.001f));
-			Assert.That(collider.size.y, Is.EqualTo(panel.ContentSizeInLocalUnits.y).Within(.001f));
+			Assert.That(collider.size.x, Is.EqualTo(7.84f).Within(.001f));
+			Assert.That(collider.size.y, Is.EqualTo(5.76f).Within(.001f));
+			Assert.That(collider.center.x, Is.Zero);
+			Assert.That(collider.center.y, Is.EqualTo(-.48f).Within(.001f));
 		}
 
 		[UnityTest]

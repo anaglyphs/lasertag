@@ -114,8 +114,9 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		/// main rig when it exists. Null when the scanner was cleared meanwhile: what was read
 		/// is in a frame that no longer exists
 		/// </summary>
-		public static async Awaitable<EnvScan> CaptureAsync(EnvScanner scanner, string label = "")
+		public static async Awaitable<EnvScan> CaptureAsync(EnvScanner scanner, string label = "", int encodesPerFrame = ChunksPerBatch)
 		{
+			if (encodesPerFrame < 1) throw new ArgumentOutOfRangeException(nameof(encodesPerFrame));
 			scanner.EnsureGpuResources();
 
 			EnvScan scan = NewFor(scanner);
@@ -136,19 +137,19 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			scanner.Cleared += OnCleared;
 
 			EnvScanner.ChunkReadbackBuffer[] readbacks = new EnvScanner.ChunkReadbackBuffer[ChunksPerBatch];
-			NativeArray<EnvScanner.Voxel>[] voxels = new NativeArray<EnvScanner.Voxel>[ChunksPerBatch];
 			NativeList<byte>[] coded = new NativeList<byte>[ChunksPerBatch];
 			Awaitable<bool>[] reads = new Awaitable<bool>[ChunksPerBatch];
+			bool[] keep = new bool[ChunksPerBatch];
 			JobHandle coding = default;
 			try
 			{
 				List<int> stored = await scanner.ReadbackStoredChunks();
+				if (cleared) return null;
 				if (stored == null) throw new InvalidOperationException("chunk table readback failed");
 
-				for (int i = 0; i < ChunksPerBatch; i++)
+				for (int i = 0; i < math.min(ChunksPerBatch, stored.Count); i++)
 				{
 					readbacks[i] = scanner.CreateChunkReadbackBuffer();
-					voxels[i] = new NativeArray<EnvScanner.Voxel>(scan.VoxelsPerChunk, Allocator.Persistent);
 					coded[i] = new NativeList<byte>(4096, Allocator.Persistent);
 				}
 
@@ -158,13 +159,26 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 					// every readback dispatches before the first is awaited: one GPU round trip per batch
 					for (int i = 0; i < n; i++) reads[i] = scanner.ReadbackChunkInto(stored[start + i], readbacks[i]);
 
-					bool[] keep = new bool[n];
+					for (int i = 0; i < n; i++)
+						keep[i] = await reads[i] && AnyIntegrated(readbacks[i].data);
+					if (cleared) return null;
+
+					// The readback buffers belong to this capture until all encoders finish.
+					int scheduled = 0;
 					for (int i = 0; i < n; i++)
 					{
-						if (!await reads[i] || !AnyIntegrated(readbacks[i].data)) continue;
-						keep[i] = true;
-						readbacks[i].data.CopyTo(voxels[i]);
-						coding = JobHandle.CombineDependencies(coding, TsdfChunkCodec.ScheduleEncode(voxels[i], scan.VoxPerChunkDim, coded[i]));
+						if (!keep[i]) continue;
+						if (scheduled == encodesPerFrame)
+						{
+							do await Awaitable.NextFrameAsync();
+							while (!coding.IsCompleted);
+							coding.Complete();
+							if (cleared) return null;
+							scheduled = 0;
+						}
+
+						coding = JobHandle.CombineDependencies(coding, TsdfChunkCodec.ScheduleEncode(readbacks[i].data, scan.VoxPerChunkDim, coded[i]));
+						scheduled++;
 					}
 
 					while (!coding.IsCompleted) await Awaitable.NextFrameAsync();
@@ -182,7 +196,6 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 				for (int i = 0; i < ChunksPerBatch; i++)
 				{
 					if (readbacks[i].gpuBuffer != null) readbacks[i].Dispose();
-					if (voxels[i].IsCreated) voxels[i].Dispose();
 					if (coded[i].IsCreated) coded[i].Dispose();
 				}
 			}

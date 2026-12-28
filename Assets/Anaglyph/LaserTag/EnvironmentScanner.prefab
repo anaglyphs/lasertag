@@ -60,8 +60,10 @@ MonoBehaviour:
     x: 0.2
     y: 6
   minDot: 0.3
+  depthJumpRadius: 8
   voxSize: 0.1
   distanceTruncationBand: 0.2
+  backTruncation: 0.15
   voxPerChunkDim: 32
   originOffset:
     x: 0
@@ -95,7 +97,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: EnvScanning2::ChunkManager2
   chunkPrefab: {fileID: 8545573707260339346, guid: de0df2db1268449c5be416e37e231c38, type: 3}
   numMeshWorkers: 2
-  meshFlippedVoxelsThreshold: 100
+  meshFlippedVoxelsThreshold: 50
   voxelSignDeadbandMeters: 0.04
   minChangeSumToCheck: 512
   recheckSeconds: 2
@@ -174,6 +176,8 @@ MonoBehaviour:
   m_EditorClassIdentifier: Anaglyph.Lasertag::Anaglyph.LaserTag.EnvSoundRouting
   maxRouteMeters: 40
   detourMetersForFullMuffle: 8
+  coverGain: 0.5
+  coverMuffle: 0.5
 --- !u!114 &658164315331326434
 MonoBehaviour:
   m_ObjectHideFlags: 0

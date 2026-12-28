@@ -24,6 +24,8 @@ namespace Anaglyph.LaserTag.Interface
 
 		[SerializeField, Tooltip("Centered menu size in pixels. Zero uses the entire document.")]
 		private Vector2 contentSize;
+		[SerializeField, Min(0)] private float inputSidePaddingPixels;
+		[SerializeField, Min(0)] private float inputBottomPaddingPixels;
 
 		public bool IsVisible { get; private set; } = true;
 		private bool isRendered = true;
@@ -71,14 +73,24 @@ namespace Anaglyph.LaserTag.Interface
 			? Vector2.Min(contentSize / PixelsPerUnit, PanelSizeInLocalUnits)
 			: PanelSizeInLocalUnits;
 
-		public void SetInputSize(Vector2? sizeInPixels, float extraBottomPixels = 0)
+		public void SetInputSize(Vector2? sizeInPixels)
 		{
-			Vector2 size = sizeInPixels.HasValue ? sizeInPixels.Value / PixelsPerUnit : ContentSizeInLocalUnits;
-			float bottom = extraBottomPixels / PixelsPerUnit;
 			Vector2 center = PanelCenterInLocalUnits;
+			Vector2 size;
+			if (sizeInPixels.HasValue)
+				size = sizeInPixels.Value / PixelsPerUnit;
+			else
+			{
+				size = ContentSizeInLocalUnits;
+				float bottom = inputBottomPaddingPixels / PixelsPerUnit;
+				size.x += 2 * inputSidePaddingPixels / PixelsPerUnit;
+				size.y += bottom;
+				center.y -= bottom * 0.5f;
+			}
+
 			BoxCollider panelCollider = GetComponent<BoxCollider>();
-			panelCollider.center = new Vector3(center.x, center.y - bottom * 0.5f, 0);
-			panelCollider.size = new Vector3(size.x, size.y + bottom, panelCollider.size.z);
+			panelCollider.center = center;
+			panelCollider.size = new Vector3(size.x, size.y, 0.02f);
 		}
 
 		public Vector2 PanelCenterInLocalUnits
@@ -113,12 +125,8 @@ namespace Anaglyph.LaserTag.Interface
 			XRSimpleInteractable interactable = GetComponent<XRSimpleInteractable>();
 			XRPokeFilter pokeFilter = GetComponent<XRPokeFilter>();
 
-			Vector2 panelSize = ContentSizeInLocalUnits;
-			Vector2 panelCenter = PanelCenterInLocalUnits;
-
 			panelCollider.isTrigger = true;
-			panelCollider.center = new Vector3(panelCenter.x, panelCenter.y, 0);
-			panelCollider.size = new Vector3(panelSize.x, panelSize.y, 0.02f);
+			SetInputSize(null);
 
 			interactable.colliders.Clear();
 			interactable.colliders.Add(panelCollider);

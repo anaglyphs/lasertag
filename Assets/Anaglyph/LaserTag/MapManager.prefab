@@ -549,7 +549,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Anaglyph.XR.SharedSpaces::Anaglyph.XR.SharedSpaces.AlignmentFeatureDots
   dotShader: {fileID: 4800000, guid: c471c1ac2d9e24570853dffae00e18ab, type: 3}
-  dotTexture: {fileID: 2800000, guid: ebfd30a4609294d1f9f4d5ba35a5da98, type: 3}
+  dotTexture: {fileID: 2800000, guid: 127279d577f25ac4ea17dae3782e5074, type: 3}
   depthRayCast: {fileID: 7200000, guid: 3e75a133dd1b34d65a14e6d7645f3976, type: 3}
   maxDots: 256
   seenDotSlots: 64

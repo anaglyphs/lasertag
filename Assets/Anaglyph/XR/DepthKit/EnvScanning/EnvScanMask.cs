@@ -5,7 +5,8 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 {
 	/// <summary>
 	/// A closed mesh with outward-facing triangles. The scanner ignores everything behind
-	/// its nearest surface, or the whole frame if the depth eye is inside.
+	/// its nearest surface, or the whole frame if the depth eye is inside. The scanner
+	/// draws it on either layer. Cameras see its preview pass only on the default layer.
 	/// </summary>
 	[RequireComponent(typeof(Renderer))]
 	public class EnvScanMask : MonoBehaviour
@@ -13,6 +14,27 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		public const string LayerName = "EnvScanMask";
 
 		public static List<EnvScanMask> All { get; } = new();
+
+		private static bool showPreview;
+		public static bool ShowPreview
+		{
+			get => showPreview;
+			set
+			{
+				showPreview = value;
+				foreach (EnvScanMask mask in All)
+					mask.UpdateLayer();
+			}
+		}
+
+		[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+		private static void ResetStatics()
+		{
+			All.Clear();
+			showPreview = false;
+		}
+
+		private int maskLayer;
 
 		public Renderer Renderer { get; private set; }
 
@@ -29,22 +51,28 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			else
 				SubMeshCount = GetComponent<MeshFilter>().sharedMesh.subMeshCount;
 
-			int layer = LayerMask.NameToLayer(LayerName);
-			if (layer < 0)
+			maskLayer = LayerMask.NameToLayer(LayerName);
+			if (maskLayer < 0)
+			{
 				Debug.LogWarning($"[{nameof(EnvScanMask)}] no '{LayerName}' layer; mask will be visible", this);
-			else
-				gameObject.layer = layer;
+				maskLayer = gameObject.layer;
+			}
+			gameObject.layer = maskLayer;
 		}
 
 		private void OnEnable()
 		{
 			All.Add(this);
+			UpdateLayer();
 		}
 
 		private void OnDisable()
 		{
 			All.Remove(this);
+			gameObject.layer = maskLayer;
 		}
+
+		private void UpdateLayer() => gameObject.layer = showPreview ? 0 : maskLayer;
 
 		/// <summary>
 		/// Places a primitive capsule (radius 0.5, height 2) around segment a-b. Shrinks the radius to keep

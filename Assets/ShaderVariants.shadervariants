@@ -13,28 +13,26 @@ ShaderVariantCollection:
       variants:
       - keywords: 
         passType: 0
-      - keywords: STEREO_INSTANCING_ON UNITY_UI_CLIP_RECT
-        passType: 0
-      - keywords: UNITY_UI_CLIP_RECT
-        passType: 0
+      - keywords: 
+        passType: 13
   - first: {fileID: 66, guid: 0000000000000000f000000000000000, type: 0}
     second:
       variants:
       - keywords: 
         passType: 0
-  - first: {fileID: 103, guid: 0000000000000000f000000000000000, type: 0}
+  - first: {fileID: 46, guid: 0000000000000000f000000000000000, type: 0}
     second:
       variants:
-      - keywords: 
-        passType: 0
-      - keywords: STEREO_INSTANCING_ON
-        passType: 0
-  - first: {fileID: 207, guid: 0000000000000000f000000000000000, type: 0}
+      - keywords: DIRECTIONAL LIGHTPROBE_SH
+        passType: 4
+      - keywords: DIRECTIONAL
+        passType: 5
+      - keywords: SHADOWS_DEPTH
+        passType: 8
+  - first: {fileID: 106, guid: 0000000000000000f000000000000000, type: 0}
     second:
       variants:
-      - keywords: 
-        passType: 0
-      - keywords: STEREO_INSTANCING_ON
+      - keywords: _SUNDISK_SIMPLE
         passType: 0
   - first: {fileID: 9000, guid: 0000000000000000f000000000000000, type: 0}
     second:
@@ -66,6 +64,15 @@ ShaderVariantCollection:
       variants:
       - keywords: 
         passType: 0
+  - first: {fileID: 9100, guid: 0000000000000000f000000000000000, type: 0}
+    second:
+      variants:
+      - keywords: 
+        passType: 0
+      - keywords: _UIE_FORCE_GAMMA
+        passType: 0
+      - keywords: 
+        passType: 13
   - first: {fileID: 9101, guid: 0000000000000000f000000000000000, type: 0}
     second:
       variants:
@@ -76,149 +83,290 @@ ShaderVariantCollection:
       variants:
       - keywords: 
         passType: 0
-  - first: {fileID: 4800000, guid: 82205287c50174936b6864df5b631e7f, type: 3}
-    second:
-      variants: []
-  - first: {fileID: 4800000, guid: e6e9a19c3678ded42a3bc431ebef7dbd, type: 3}
+  - first: {fileID: 4800000, guid: d6dae50ee9e1bfa4db75f19f99355220, type: 3}
     second:
       variants:
       - keywords: 
+        passType: 0
+      - keywords: _OUTPUT_DEPTH
+        passType: 0
+  - first: {fileID: 4800000, guid: 65df88701913c224d95fc554db28381a, type: 3}
+    second:
+      variants:
+      - keywords: 
+        passType: 0
+  - first: {fileID: 4800000, guid: 9d034fa3f535a1648b5059e6907c647d, type: 3}
+    second:
+      variants:
+      - keywords: 
+        passType: 0
+  - first: {fileID: 4800000, guid: 82205287c50174936b6864df5b631e7f, type: 3}
+    second:
+      variants:
+      - keywords: 
+        passType: 0
+  - first: {fileID: 4800000, guid: e81b00244d2e15c4cab88870c89fe9d1, type: 3}
+    second:
+      variants:
+      - keywords: 
+        passType: 13
+      - keywords: AG_OCCLUSION_MATRICES
+        passType: 13
+  - first: {fileID: 4800000, guid: e101087c38b2a43389365ba0019c7d26, type: 3}
+    second:
+      variants:
+      - keywords: 
+        passType: 0
+  - first: {fileID: 4800000, guid: 25229be735919fa4ba5f70c19ceb52f6, type: 3}
+    second:
+      variants:
+      - keywords: 
+        passType: 0
+      - keywords: _CLUSTER_LIGHT_LOOP
         passType: 0
   - first: {fileID: 4800000, guid: 93446b5c5339d4f00b85c159e1159b7c, type: 3}
     second:
       variants:
       - keywords: 
         passType: 0
-      - keywords: STEREO_INSTANCING_ON
-        passType: 0
-  - first: {fileID: 4800000, guid: d5a307c014552314b9f560906d708772, type: 3}
+  - first: {fileID: 4800000, guid: fe4f13c1004a07d4ea1e30bfd0326d9e, type: 3}
     second:
       variants:
       - keywords: 
         passType: 0
-  - first: {fileID: 4800000, guid: 8d2bb70cbf9db8d4da26e15b26e74248, type: 3}
-    second:
-      variants:
-      - keywords: 
-        passType: 8
-      - keywords: EVALUATE_SH_VERTEX
-        passType: 13
-      - keywords: EVALUATE_SH_VERTEX STEREO_INSTANCING_ON
-        passType: 13
-  - first: {fileID: 4800000, guid: 25229be735919fa4ba5f70c19ceb52f6, type: 3}
-    second:
-      variants:
-      - keywords: 
-        passType: 0
-      - keywords: STEREO_INSTANCING_ON
-        passType: 0
-  - first: {fileID: -6465566751694194690, guid: 675c217b2f486324dad66c29faa9ec36, type: 3}
-    second:
-      variants:
-      - keywords: SOFT_OCCLUSION
-        passType: 0
-      - keywords: SOFT_OCCLUSION STEREO_INSTANCING_ON
-        passType: 0
-      - keywords: 
-        passType: 8
-  - first: {fileID: 4800000, guid: 3991386da5b0799499b4717ed8a6b95e, type: 3}
-    second:
-      variants:
-      - keywords: 
-        passType: 0
-  - first: {fileID: 4800000, guid: f66fcb9802ce5ab41a6469acf34a53ca, type: 3}
-    second:
-      variants:
-      - keywords: 
-        passType: 0
-  - first: {fileID: -6465566751694194690, guid: dc14517a9c33e064ca9f1a3893c54b18, type: 3}
+  - first: {fileID: 4800000, guid: 933532a4fcc9baf4fa0491de14d08ed7, type: 3}
     second:
       variants:
       - keywords: 
         passType: 8
-      - keywords: EVALUATE_SH_VERTEX
+      - keywords: EVALUATE_SH_VERTEX _CLUSTER_LIGHT_LOOP
         passType: 13
-      - keywords: EVALUATE_SH_VERTEX SOFT_OCCLUSION
+  - first: {fileID: 4800000, guid: fe4213f24d2254fa3b99b19dd38d77eb, type: 3}
+    second:
+      variants:
+      - keywords: 
+        passType: 0
+  - first: {fileID: 4800000, guid: fdb2c36df602f4f3db4f3c34d7d4c125, type: 3}
+    second:
+      variants:
+      - keywords: 
+        passType: 8
+      - keywords: 
+        passType: 11
+      - keywords: 
+        passType: 12
+      - keywords: 
         passType: 13
-      - keywords: EVALUATE_SH_VERTEX SOFT_OCCLUSION STEREO_INSTANCING_ON
+      - keywords: EVALUATE_SH_VERTEX _CLUSTER_LIGHT_LOOP
         passType: 13
+      - keywords: EVALUATE_SH_VERTEX _CLUSTER_LIGHT_LOOP _EMISSION
+        passType: 13
+  - first: {fileID: 4800000, guid: a5d196cda9a2b4e98af6e1c3774893ee, type: 3}
+    second:
+      variants:
+      - keywords: 
+        passType: 14
   - first: {fileID: 4800000, guid: ca91a26c0744a764c9c882febb682628, type: 3}
     second:
       variants:
       - keywords: 
         passType: 0
-      - keywords: STEREO_INSTANCING_ON
+  - first: {fileID: 4800000, guid: 589e8c2ab7f02474083bfaabc35a9d93, type: 3}
+    second:
+      variants:
+      - keywords: 
+        passType: 13
+  - first: {fileID: 4800000, guid: 650dd9526735d5b46b79224bc6e94025, type: 3}
+    second:
+      variants:
+      - keywords: 
         passType: 0
-  - first: {fileID: 4800000, guid: dcb444cf737154443be726880a059186, type: 3}
+  - first: {fileID: 4800000, guid: 5f6dd7bd9df354224bcc42852c99205a, type: 3}
+    second:
+      variants:
+      - keywords: 
+        passType: 0
+      - keywords: 
+        passType: 13
+      - keywords: 
+        passType: 14
+  - first: {fileID: -6465566751694194690, guid: dc14517a9c33e064ca9f1a3893c54b18, type: 3}
     second:
       variants:
       - keywords: 
         passType: 8
-      - keywords: EVALUATE_SH_VERTEX
-        passType: 13
-      - keywords: EVALUATE_SH_VERTEX SOFT_OCCLUSION
-        passType: 13
-      - keywords: EVALUATE_SH_VERTEX SOFT_OCCLUSION STEREO_INSTANCING_ON
-        passType: 13
-  - first: {fileID: 4800000, guid: 51d684edc09819947a64a4c2bbb4aac1, type: 3}
-    second:
-      variants:
-      - keywords: SOFT_OCCLUSION
-        passType: 0
-      - keywords: SOFT_OCCLUSION STEREO_INSTANCING_ON
-        passType: 0
-      - keywords: SOFT_OCCLUSION STEREO_INSTANCING_ON _SURFACE_TYPE_TRANSPARENT
-        passType: 0
-      - keywords: SOFT_OCCLUSION _SURFACE_TYPE_TRANSPARENT
-        passType: 0
-  - first: {fileID: 9103, guid: 0000000000000000f000000000000000, type: 0}
-    second:
-      variants:
-      - keywords: UIE_FORCE_GAMMA
-        passType: 0
-  - first: {fileID: -6465566751694194690, guid: 7a3612ce8fdb2af46b20ef9036feafad, type: 3}
-    second:
-      variants:
       - keywords: 
-        passType: 8
-      - keywords: EVALUATE_SH_VERTEX SOFT_OCCLUSION
         passType: 13
-      - keywords: EVALUATE_SH_VERTEX SOFT_OCCLUSION STEREO_INSTANCING_ON
+      - keywords: EVALUATE_SH_VERTEX _CLUSTER_LIGHT_LOOP
         passType: 13
-  - first: {fileID: 4800000, guid: 70f90c967e3a949439bc63cf849b361e, type: 3}
+  - first: {fileID: 4800000, guid: 750bb780f93556d4c8f8e35f5a8fd9ea, type: 3}
     second:
       variants:
-      - keywords: SOFT_OCCLUSION STEREO_INSTANCING_ON _GLOSSINESS_FROM_BASE_ALPHA
-          _NORMALMAP _SPECULAR_COLOR
-        passType: 13
-      - keywords: SOFT_OCCLUSION STEREO_INSTANCING_ON _NORMALMAP
-        passType: 13
-      - keywords: SOFT_OCCLUSION _GLOSSINESS_FROM_BASE_ALPHA _NORMALMAP _SPECULAR_COLOR
-        passType: 13
-      - keywords: SOFT_OCCLUSION _NORMALMAP
-        passType: 13
-  - first: {fileID: 4800000, guid: a116c1943cd260347b670648b26195e1, type: 3}
-    second:
-      variants:
-      - keywords: SOFT_OCCLUSION STEREO_INSTANCING_ON
-        passType: 0
-      - keywords: 
-        passType: 8
-  - first: {fileID: -6465566751694194690, guid: cd84469dc86c67646a28247fcf59b1fb, type: 3}
-    second:
-      variants:
-      - keywords: SOFT_OCCLUSION
-        passType: 0
-      - keywords: SOFT_OCCLUSION STEREO_INSTANCING_ON
-        passType: 0
-      - keywords: 
-        passType: 8
-  - first: {fileID: 4800000, guid: 47b2c85a10813944294cb9f433cc9205, type: 3}
-    second:
-      variants:
-      - keywords: INSTANCING_ON SOFT_OCCLUSION STEREO_INSTANCING_ON
-        passType: 0
-      - keywords: 
-        passType: 8
       - keywords: INSTANCING_ON
+        passType: 0
+  - first: {fileID: 4800000, guid: c0b0db5af055a44d3851d955bf345ba5, type: 3}
+    second:
+      variants:
+      - keywords: 
+        passType: 13
+  - first: {fileID: 4800000, guid: d6ad5057c697442f8a2728ce775f755b, type: 3}
+    second:
+      variants:
+      - keywords: 
+        passType: 13
+  - first: {fileID: 4800000, guid: f1e7072adefae4bd2b42ed16f0c36566, type: 3}
+    second:
+      variants:
+      - keywords: 
+        passType: 13
+  - first: {fileID: 4800000, guid: 7b548a958274345bbbb9daf86a12160d, type: 3}
+    second:
+      variants:
+      - keywords: 
+        passType: 13
+  - first: {fileID: 4800000, guid: b9d3cc4ff7c114843a641feb0db15e7a, type: 3}
+    second:
+      variants:
+      - keywords: 
+        passType: 0
+  - first: {fileID: 4800000, guid: c471c1ac2d9e24570853dffae00e18ab, type: 3}
+    second:
+      variants:
+      - keywords: 
+        passType: 13
+  - first: {fileID: -6465566751694194690, guid: f74df6003c36366479cfe066c2dddca4, type: 3}
+    second:
+      variants:
+      - keywords: 
+        passType: 0
+      - keywords: 
         passType: 8
+      - keywords: 
+        passType: 13
+  - first: {fileID: 4800000, guid: 116a8bc45c325497da6d04dcdc4c467b, type: 3}
+    second:
+      variants:
+      - keywords: 
+        passType: 13
+  - first: {fileID: 4800000, guid: c5cacdad0245540789c2392514bb9f5d, type: 3}
+    second:
+      variants:
+      - keywords: 
+        passType: 13
+      - keywords: 
+        passType: 14
+  - first: {fileID: 4800000, guid: de413e308a5254a21b171b16555a422c, type: 3}
+    second:
+      variants:
+      - keywords: 
+        passType: 13
+  - first: {fileID: 4800000, guid: c280c9a0945cf464ab3c976a8b39a394, type: 3}
+    second:
+      variants:
+      - keywords: 
+        passType: 13
+  - first: {fileID: 4800000, guid: be91a48c0404847c4b511fd3e4fa2daf, type: 3}
+    second:
+      variants:
+      - keywords: 
+        passType: 13
+  - first: {fileID: 0}
+    second:
+      variants:
+      - keywords: 
+        passType: 8
+  - first: {fileID: 0}
+    second:
+      variants:
+      - keywords: 
+        passType: 13
+  - first: {fileID: 0}
+    second:
+      variants:
+      - keywords: 
+        passType: 13
+  - first: {fileID: 0}
+    second:
+      variants:
+      - keywords: 
+        passType: 13
+  - first: {fileID: 0}
+    second:
+      variants:
+      - keywords: 
+        passType: 13
+  - first: {fileID: 0}
+    second:
+      variants:
+      - keywords: 
+        passType: 8
+  - first: {fileID: 0}
+    second:
+      variants:
+      - keywords: 
+        passType: 8
+  - first: {fileID: 0}
+    second:
+      variants:
+      - keywords: 
+        passType: 13
+  - first: {fileID: 0}
+    second:
+      variants:
+      - keywords: 
+        passType: 8
+  - first: {fileID: 0}
+    second:
+      variants:
+      - keywords: 
+        passType: 8
+  - first: {fileID: 4800000, guid: 4f79d1e8fed8a49fe8041d56d759d93a, type: 3}
+    second:
+      variants:
+      - keywords: 
+        passType: 0
+  - first: {fileID: 4800000, guid: f4bc50f3272c49218cbfeaa385a5aed4, type: 3}
+    second:
+      variants:
+      - keywords: 
+        passType: 0
+  - first: {fileID: 0}
+    second:
+      variants:
+      - keywords: 
+        passType: 8
+  - first: {fileID: 0}
+    second:
+      variants:
+      - keywords: 
+        passType: 8
+  - first: {fileID: 0}
+    second:
+      variants:
+      - keywords: 
+        passType: 8
+  - first: {fileID: 0}
+    second:
+      variants:
+      - keywords: 
+        passType: 8
+  - first: {fileID: 0}
+    second:
+      variants:
+      - keywords: 
+        passType: 8
+  - first: {fileID: 0}
+    second:
+      variants:
+      - keywords: 
+        passType: 8
+  - first: {fileID: 0}
+    second:
+      variants:
+      - keywords: 
+        passType: 8
+  - first: {fileID: 4800000, guid: e87d636d0cdd48898aff26ca71a51e28, type: 3}
+    second:
+      variants:
+      - keywords: 
+        passType: 13

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using Anaglyph.Debugging;
 using Anaglyph.Netcode.SyncVariables;
 using Anaglyph.XR.DepthKit.EnvScanning.Registration;
 using Anaglyph.XR.VisualLocalization;
@@ -1036,7 +1035,7 @@ namespace Anaglyph.XR.SharedSpaces
 					edge.yaw = Pose4.WrapAngle(edge.yaw + priorToOlder.yaw);
 					keyA = MostMatchedKey(edge.inliers);
 					AddEdge(keyA, keyB, edge);
-					if (AnaglyphDebugging.DebugMode && KnotKeys.Owner(keyB) == Owner)
+					if (VisualAlignmentDebugView.ShowFeatures && KnotKeys.Owner(keyB) == Owner)
 						for (int i = 0; i < edge.inliers; i++)
 							LandmarkMatched(landmarkOfRow[inliersOfA[i]]);
 					edgeLagSum += Time.unscaledTime - newerAt;

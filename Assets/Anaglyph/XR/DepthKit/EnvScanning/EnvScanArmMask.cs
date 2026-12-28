@@ -1,4 +1,3 @@
-using Anaglyph.Debugging;
 using UnityEngine;
 
 namespace Anaglyph.XR.DepthKit.EnvScanning
@@ -7,7 +6,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 	/// Fits a Unity capsule from the estimated shoulder to the tracked hand,
 	/// with limited extra width for a bent arm.
 	/// </summary>
-	[RequireComponent(typeof(EnvScanMask), typeof(MeshFilter))]
+	[RequireComponent(typeof(EnvScanMask))]
 	public class EnvScanArmMask : MonoBehaviour
 	{
 		public enum Side { Left = -1, Right = 1 }
@@ -24,15 +23,6 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		[SerializeField] private float maxBendPadding = 0.03f;
 		[SerializeField] private float reachPastHand = 0.12f;
 		[SerializeField] private float minClearanceFromEye = 0.08f;
-
-		private Mesh capsule;
-		private Material previewMaterial;
-
-		private void Start()
-		{
-			capsule = GetComponent<MeshFilter>().sharedMesh;
-			previewMaterial = GetComponent<EnvScanMask>().Renderer.sharedMaterial;
-		}
 
 		private void LateUpdate()
 		{
@@ -52,9 +42,6 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			float radius = armThickness + maxBendPadding * (1f - extension);
 
 			EnvScanMask.FitCapsule(transform, shoulder, tip, radius, minClearanceFromEye, headPos);
-
-			if (AnaglyphDebugging.DebugMode)
-				Graphics.RenderMesh(new RenderParams(previewMaterial), capsule, 0, transform.localToWorldMatrix);
 		}
 	}
 }

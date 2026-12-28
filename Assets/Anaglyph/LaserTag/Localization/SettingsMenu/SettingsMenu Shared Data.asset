@@ -55,6 +55,22 @@ MonoBehaviour:
     m_Key: SettingsDebuggingPage.console-button.text
     m_Metadata:
       m_Items: []
+  - m_Id: 29191608170700804
+    m_Key: SettingsDebuggingPage.alignment-features-toggle.text
+    m_Metadata:
+      m_Items: []
+  - m_Id: 29191608170700805
+    m_Key: SettingsDebuggingPage.alignment-graph-toggle.text
+    m_Metadata:
+      m_Items: []
+  - m_Id: 29191608170700806
+    m_Key: SettingsDebuggingPage.segmentation-toggle.text
+    m_Metadata:
+      m_Items: []
+  - m_Id: 29191608170700807
+    m_Key: SettingsDebuggingPage.scan-masks-toggle.text
+    m_Metadata:
+      m_Items: []
   - m_Id: 29191608170700808
     m_Key: recording.title
     m_Metadata:
