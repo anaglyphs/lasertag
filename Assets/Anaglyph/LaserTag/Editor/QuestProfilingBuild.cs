@@ -3,10 +3,10 @@ using UnityEditor.Android;
 
 namespace Anaglyph.LaserTag.Editor
 {
-	/// <summary>Lets RenderDoc attach to the dedicated Quest APK while Unity builds an optimized player.</summary>
-	public sealed class RenderDocBuild : IPostGenerateGradleAndroidProject
+	/// <summary>Enables Android debugging for the optimized Quest profiling build.</summary>
+	public sealed class QuestProfilingBuild : IPostGenerateGradleAndroidProject
 	{
-		private const string PackageName = "com.trev3d.lasertag.renderdoc";
+		private const string PackageName = "com.trev3d.lasertag.profiling";
 		private const string EnableDebugging =
 			"if (android.defaultConfig.applicationId == '" + PackageName + "') { android.buildTypes.release.debuggable = true }";
 

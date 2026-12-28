@@ -23,7 +23,7 @@ namespace Anaglyph.LaserTag.Player
 		private const string ModelName = "custom64";
 		internal static PlayerMaskRecording Recording { get; private set; }
 		internal static bool RecordingSupported => Application.platform == RuntimePlatform.Android &&
-			(Debug.isDebugBuild || Application.identifier == "com.trev3d.lasertag.renderdoc");
+			(Debug.isDebugBuild || Application.identifier == "com.trev3d.lasertag.profiling");
 		internal string RecordingStatus { get; private set; }
 		internal event System.Action RecordingChanged = delegate { };
 

@@ -10,7 +10,7 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 15003, guid: 0000000000000000e000000000000000, type: 0}
-  m_Name: Meta Quest RenderDoc
+  m_Name: Meta Quest Profiling
   m_EditorClassIdentifier: 
   m_AssetVersion: 1
   m_BuildTarget: 13
@@ -41,7 +41,7 @@ MonoBehaviour:
     - line: '|   useOnDemandResources: 0'
     - line: '|   accelerometerFrequency: 60'
     - line: '|   companyName: Julian Triveri'
-    - line: '|   productName: Lasertag RenderDoc'
+    - line: '|   productName: Lasertag Profiling'
     - line: '|   defaultCursor: {instanceID: 0}'
     - line: '|   cursorHotspot: {x: 0, y: 0}'
     - line: '|   m_SplashScreenBackgroundColor: {r: 0.12156863, g: 0.12156863, b: 0.1254902, a: 0}'
@@ -204,7 +204,7 @@ MonoBehaviour:
     - line: '|   androidMaxAspectRatio: 2.1'
     - line: '|   androidMinAspectRatio: 1'
     - line: '|   applicationIdentifier:'
-    - line: '|     Android: com.trev3d.lasertag.renderdoc'
+    - line: '|     Android: com.trev3d.lasertag.profiling'
     - line: '|     Standalone: com.Purdue-Envision-Center.Radiation-Survey-Meter'
     - line: '|   buildNumber:'
     - line: '|     Standalone: 0'
