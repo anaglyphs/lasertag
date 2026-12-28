@@ -202,6 +202,11 @@ namespace Anaglyph.LaserTag.Matches
 		private BotSpawner botSpawner;
 		public byte BotTeam { get; private set; }
 
+		private EnvNavMesher navMesher;
+		private PlayerAvatar waitingForAlignment;
+		public Vector3? BaseGuideOrigin { get; private set; }
+		public event Action BaseGuideOriginChanged = delegate { };
+
 		[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
 		private static void Init()
 		{
@@ -236,10 +241,14 @@ namespace Anaglyph.LaserTag.Matches
 			scoreEvent.Received += OnScoreSubmitted;
 			SyncBus.AuthorityChanged += OnAuthorityChanged;
 
-			ApplyBotSpawning();
+			botSpawner.enabled = false;
 		}
 
-		private void Start() => SubscribeToRoster();
+		private void Start()
+		{
+			navMesher = EnvNavMesher.Instance;
+			SubscribeToRoster();
+		}
 
 		private void OnEnable()
 		{
@@ -250,7 +259,7 @@ namespace Anaglyph.LaserTag.Matches
 		{
 			PlayerAvatar.RosterChanged += HandleRosterChange;
 			SyncBus.Deactivated += botSpawner.ForgetHistory;
-			ApplyBotSpawning();
+			UpdateBotsAndNavigation();
 		}
 
 		private void OnDisable()
@@ -258,9 +267,10 @@ namespace Anaglyph.LaserTag.Matches
 			if (!didStart) return;
 			PlayerAvatar.RosterChanged -= HandleRosterChange;
 			SyncBus.Deactivated -= botSpawner.ForgetHistory;
+			StopWaitingForAlignment();
 		}
 
-		private void HandleRosterChange(PlayerAvatar player) => ApplyBotSpawning();
+		private void HandleRosterChange(PlayerAvatar player) => UpdateBotsAndNavigation();
 
 		private void OnDestroy()
 		{
@@ -493,13 +503,13 @@ namespace Anaglyph.LaserTag.Matches
 
 		private void OnSettingsChanged(MatchSettings old, MatchSettings settings)
 		{
-			ApplyBotSpawning();
+			UpdateBotsAndNavigation();
 		}
 
 		private void OnAuthorityChanged(bool isAuthority)
 		{
 			if (!isAuthority) botSpawner.ForgetHistory();
-			ApplyBotSpawning();
+			UpdateBotsAndNavigation();
 		}
 
 		private static byte FindEmptyTeam()
@@ -520,8 +530,10 @@ namespace Anaglyph.LaserTag.Matches
 			};
 		}
 
-		private void ApplyBotSpawning()
+		private void UpdateBotsAndNavigation()
 		{
+			if (!didStart || !isActiveAndEnabled) return;
+
 			BotTeam = State == MatchState.NotPlaying ? (byte)0 : FindEmptyTeam();
 			bool simulateBots = BotTeam != 0 && SyncBus.IsAuthority;
 			bool playing = simulateBots && State == MatchState.Playing;
@@ -529,8 +541,40 @@ namespace Anaglyph.LaserTag.Matches
 				botSpawner.SetRoster(BotTeam, Mathf.Clamp((int)Settings.botCount, MatchSettings.MinBots, MatchSettings.MaxBots));
 			botSpawner.enabled = playing;
 
-			if (EnvNavMesher.Instance != null)
-				EnvNavMesher.Instance.enabled = simulateBots;
+			Vector3? origin = GetBaseGuideOrigin();
+			navMesher.enabled = simulateBots || origin.HasValue;
+			if (origin == BaseGuideOrigin) return;
+			BaseGuideOrigin = origin;
+			BaseGuideOriginChanged.Invoke();
+		}
+
+		private Vector3? GetBaseGuideOrigin()
+		{
+			StopWaitingForAlignment();
+			PlayerAvatar local = PlayerAvatar.Local;
+			if (State == MatchState.NotPlaying || local == null || !local.IsParticipating || local.Team != 0)
+				return null;
+
+			if (BaseGuideOrigin.HasValue || State is not (MatchState.Mustering or MatchState.Playing))
+				return BaseGuideOrigin;
+
+			if (local.HasSpatialPresence) return LocalRig.Instance.Head.position;
+
+			waitingForAlignment = local;
+			local.SpatialPresenceChanged += HandleAlignmentChange;
+			return null;
+		}
+
+		private void HandleAlignmentChange(bool present)
+		{
+			if (present) UpdateBotsAndNavigation();
+		}
+
+		private void StopWaitingForAlignment()
+		{
+			if (waitingForAlignment != null)
+				waitingForAlignment.SpatialPresenceChanged -= HandleAlignmentChange;
+			waitingForAlignment = null;
 		}
 
 		private void OnStateChanged(MatchState old, MatchState state)
@@ -550,7 +594,7 @@ namespace Anaglyph.LaserTag.Matches
 					RoundFinished.Invoke();
 			}
 
-			ApplyBotSpawning();
+			UpdateBotsAndNavigation();
 
 			StateChanged.Invoke(state);
 
