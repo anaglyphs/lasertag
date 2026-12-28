@@ -115,6 +115,9 @@ namespace Anaglyph.XR.VisualLocalization
 		/// <summary>Bumped when views are taken out wholesale (the map cleared, a headset's removed): work begun on the map before is void.</summary>
 		public int Generation { get; private set; }
 
+		// Fits also change unestablished landmarks that have no depth-change notification.
+		internal void NoteLandmarksFitted() => Revision++;
+
 		public VisualMap(int capacity = 192)
 		{
 			this.capacity = capacity;
@@ -214,6 +217,7 @@ namespace Anaglyph.XR.VisualLocalization
 			};
 
 			landmarks[landmark.id] = landmark;
+			Revision++;
 			Link(keyframe, feature, landmark, pixelSigma);
 			return landmark;
 		}
@@ -230,6 +234,7 @@ namespace Anaglyph.XR.VisualLocalization
 			// the keyframe sights it, which lets localization use it from there, but adds nothing to its fit
 			if (landmark.established && freezeEstablished && !refining)
 			{
+				Revision++;
 				keyframe.landmarks[feature] = landmark.id;
 				landmark.references++;
 				return false;
@@ -238,6 +243,7 @@ namespace Anaglyph.XR.VisualLocalization
 			foreach (Observation o in landmark.observations)
 				if (o.keyframe == keyframe) return false;
 
+			Revision++;
 			keyframe.landmarks[feature] = landmark.id;
 			landmark.references++;
 			landmark.observations.Add(new Observation
@@ -258,6 +264,7 @@ namespace Anaglyph.XR.VisualLocalization
 			VisualKeyframe k = observation.keyframe;
 			if (k == null || !landmarks.TryGetValue(k.landmarks[observation.feature], out Landmark landmark)) return;
 			k.landmarks[observation.feature] = -1;
+			Revision++;
 			k.stableSightings = -1;
 			Release(landmark);
 		}
@@ -458,6 +465,7 @@ namespace Anaglyph.XR.VisualLocalization
 		public void NoteDepthChanged(Landmark landmark)
 		{
 			landmark.hasWire = false;
+			Revision++;
 			DepthRevision++;
 			LandmarkDepthChanged.Invoke(landmark);
 		}

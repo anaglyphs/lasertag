@@ -27,6 +27,7 @@ namespace Anaglyph.LaserTag.Maps
 		private int savedRevision = -1;
 		private string savedSpace;
 		private float lastSave = float.NegativeInfinity;
+		private CancellationTokenSource autosave;
 		// writes in flight gate only unforced saves: a forced one (leaving a space, pausing)
 		// always gets through, and the sequence numbers decide which write is the file
 		private int writesInFlight;
@@ -124,22 +125,63 @@ namespace Anaglyph.LaserTag.Maps
 		/// vocabulary. Each write has its own temp file and sequence number, so an older write
 		/// finishing after a newer one neither replaces the file nor rolls the record back.
 		/// </summary>
-		public void Save(Space space, bool force, bool synchronous)
+		public void Save(Space space, bool force, bool synchronous, CancellationToken token = default)
 		{
+			if (force || synchronous) CancelAutosave();
+			else if (autosave != null || writesInFlight > 0 || token.IsCancellationRequested) return;
 #if UNITY_EDITOR
 			if (SkipSaveForTests) return;
 #endif
 			VisualLocalizer localizer = VisualLocalizer.Instance;
 			VisualColocationConstraintProvider provider = VisualColocationConstraintProvider.Instance;
 			if (space == null || localizer == null || provider == null) return;
-			if (provider.Alignment.CurrentPhase != CanonAlignment.Phase.Aligned || provider.AlignmentUnconfirmed) return;
 			VisualMap map = localizer.Map;
-			if (map.LandmarkCount < MinLandmarks || writesInFlight > 0 && !force) return;
-			if (space.id == loadedSpace && map.Count < loadedKeyframes || space.id == unverifiedSpace) return;
-			bool unchanged = map.Revision == savedRevision && space.id == savedSpace;
-			if (unchanged || !force && Time.realtimeSinceStartup - lastSave < SaveInterval) return;
+			if (!CanSave(space, provider, map)) return;
+			if (force || synchronous)
+			{
+				SaveSnapshot(space, map, provider.SnapshotMap(), synchronous);
+				return;
+			}
 
-			VisualMapData data = provider.SnapshotMap();
+			if (Time.realtimeSinceStartup - lastSave < SaveInterval) return;
+			autosave = CancellationTokenSource.CreateLinkedTokenSource(token, provider.destroyCancellationToken, localizer.destroyCancellationToken);
+			AutosaveAsync(space, provider, map, autosave).RunUntilCancelled();
+		}
+
+		private bool CanSave(Space space, VisualColocationConstraintProvider provider, VisualMap map)
+		{
+			if (provider.Alignment.CurrentPhase != CanonAlignment.Phase.Aligned || provider.AlignmentUnconfirmed) return false;
+			if (map.LandmarkCount < MinLandmarks || space.id == unverifiedSpace) return false;
+			if (space.id == loadedSpace && map.Count < loadedKeyframes) return false;
+			return map.Revision != savedRevision || space.id != savedSpace;
+		}
+
+		public void CancelAutosave()
+		{
+			CancellationTokenSource pending = autosave;
+			autosave = null;
+			pending?.Cancel();
+		}
+
+		private async Awaitable AutosaveAsync(Space space, VisualColocationConstraintProvider provider, VisualMap map,
+			CancellationTokenSource pending)
+		{
+			try
+			{
+				string frameId = space.frameId;
+				VisualMapData data = await provider.SnapshotMapAsync(pending.Token);
+				if (data == null || pending.IsCancellationRequested || frameId != space.frameId) return;
+				if (CanSave(space, provider, map)) SaveSnapshot(space, map, data, false);
+			}
+			finally
+			{
+				if (autosave == pending) autosave = null;
+				pending.Dispose();
+			}
+		}
+
+		private void SaveSnapshot(Space space, VisualMap map, VisualMapData data, bool synchronous)
+		{
 			data.frameId = space.frameId;
 			data.savedTicks = DateTime.UtcNow.Ticks;
 			// the snapshot's keyframes in the map's order: their probes, where already made
@@ -466,6 +508,10 @@ namespace Anaglyph.LaserTag.Maps
 		}
 
 		/// <summary>Forgets what was saved: the next unforced save writes.</summary>
-		public void Invalidate() => savedRevision = -1;
+		public void Invalidate()
+		{
+			CancelAutosave();
+			savedRevision = -1;
+		}
 	}
 }

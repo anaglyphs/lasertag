@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading;
 using Unity.Mathematics;
 using UnityEngine;
 using UnityEngine.Pool;
+using Stopwatch = System.Diagnostics.Stopwatch;
 
 namespace Anaglyph.XR.VisualLocalization
 {
@@ -136,38 +138,117 @@ namespace Anaglyph.XR.VisualLocalization
 				return sighted;
 			}
 
-			Span<int> rows = stackalloc int[XFeatExtractor.MaxKeypoints];
-			Span<int> sights = stackalloc int[XFeatExtractor.MaxKeypoints];
+			int[] indexedIds = only == null && raw != null ? snapshotIds : null;
+			Func<int, int> resolve = SnapshotId;
 			foreach (VisualKeyframe k in only ?? map.Keyframes)
 			{
-				// the features that sight a usable landmark, and the strongest retrieval ranks by
-				int count = 0;
-				for (int j = 0; j < k.features.Count; j++)
-				{
-					int sighted = SnapshotId(k.landmarks[j]);
-					if (sighted == SightsNothing && j >= VisualMap.RetrievalFeatures) continue;
-					rows[count] = j;
-					sights[count++] = sighted;
-				}
-
-				data.keyframes.Add(new VisualMapData.Keyframe
-				{
-					camera = raw != null ? raw(k.node, k.cameraInNode) : toStorage(k.camera),
-					intrinsics = k.intrinsics,
-					timestampNs = k.timestampNs,
-					original = k.original,
-					node = wireNode?.Invoke(k.node) ?? 0,
-					owner = k.owner,
-					count = count,
-					rows = rows.Slice(0, count).ToArray(),
-					keypoints = k.features.keypoints,
-					scores = k.features.scores,
-					descriptors = k.features.descriptors,
-					landmarks = sights.Slice(0, count).ToArray(),
-				});
+				Pose camera = raw != null ? raw(k.node, k.cameraInNode) : toStorage(k.camera);
+				data.keyframes.Add(CopyKeyframe(k, camera, wireNode?.Invoke(k.node) ?? 0, indexedIds, resolve));
 			}
 
 			return data;
+		}
+
+		public static async Awaitable<VisualMapData> SnapshotRawAsync(VisualMap map, Func<ulong, Pose, Pose> raw,
+			Func<ulong, ulong> wireNode, CancellationToken token)
+		{
+			using AndroidTrace.Latency latency = new("VisualMap.Snapshot latency");
+			int generation = map.Generation;
+			VisualMapData data = new();
+			int[] snapshotIds = Array.Empty<int>();
+			// Reuse the large landmark buffer on retries. A busy map can wait for the next save.
+			for (int attempt = 0; attempt < 3; attempt++)
+			{
+				int revision = map.Revision;
+				int viewCount = map.Count, landmarkCount = map.LandmarkCount, idLimit = map.LandmarkIdLimit;
+				await Awaitable.BackgroundThreadAsync();
+				try
+				{
+					using AndroidTrace prepare = new("VisualMap.SnapshotBuffers");
+					data.keyframes.Clear();
+					data.landmarks.Clear();
+					if (data.keyframes.Capacity < viewCount) data.keyframes.Capacity = viewCount;
+					if (data.landmarks.Capacity < landmarkCount) data.landmarks.Capacity = landmarkCount;
+					if (snapshotIds.Length < idLimit) snapshotIds = new int[idLimit];
+					Array.Fill(snapshotIds, SightsNothing);
+				}
+				finally
+				{
+					await Awaitable.MainThreadAsync();
+				}
+				token.ThrowIfCancellationRequested();
+				if (map.Generation != generation) return null;
+				if (map.Revision != revision) continue;
+
+				using IEnumerator<Landmark> landmarks = map.Landmarks.GetEnumerator();
+				bool indexed = false;
+				while (true)
+				{
+					await Awaitable.NextFrameAsync(token);
+					token.ThrowIfCancellationRequested();
+					if (map.Generation != generation) return null;
+					// Check before advancing the enumerator, even after the last slice.
+					if (map.Revision != revision) break;
+					if (indexed && data.keyframes.Count == map.Count) return data;
+
+					using AndroidTrace slice = new("VisualMap.Snapshot");
+					long deadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency / 1000;
+					int visited = 0;
+					while (!indexed)
+					{
+						if (!landmarks.MoveNext())
+						{
+							indexed = true;
+							break;
+						}
+
+						Landmark landmark = landmarks.Current;
+						if (landmark.references > 0 && landmark.IsUsable)
+							snapshotIds[landmark.id] = AddLandmark(data, map, landmark, null, Quaternion.identity, raw, wireNode);
+						if (++visited % 128 == 0 && Stopwatch.GetTimestamp() >= deadline) break;
+					}
+
+					while (indexed && data.keyframes.Count < map.Count && Stopwatch.GetTimestamp() < deadline)
+					{
+						VisualKeyframe k = map.Keyframes[data.keyframes.Count];
+						data.keyframes.Add(CopyKeyframe(k, raw(k.node, k.cameraInNode), wireNode(k.node), snapshotIds, null));
+					}
+				}
+			}
+
+			return null;
+		}
+
+		private static VisualMapData.Keyframe CopyKeyframe(VisualKeyframe k, Pose camera, ulong node, int[] indexedIds, Func<int, int> resolve)
+		{
+			Span<int> rows = stackalloc int[XFeatExtractor.MaxKeypoints];
+			Span<int> sights = stackalloc int[XFeatExtractor.MaxKeypoints];
+			// the features that sight a usable landmark, and the strongest retrieval ranks by
+			int count = 0;
+			for (int j = 0; j < k.features.Count; j++)
+			{
+				int id = k.landmarks[j];
+				int sighted = id < 0 ? SightsNothing : indexedIds != null ? indexedIds[id] : resolve(id);
+				if (sighted == SightsNothing && j >= VisualMap.RetrievalFeatures) continue;
+				rows[count] = j;
+				sights[count++] = sighted;
+			}
+
+			return new VisualMapData.Keyframe
+			{
+				camera = camera,
+				intrinsics = k.intrinsics,
+				timestampNs = k.timestampNs,
+				original = k.original,
+				node = node,
+				owner = k.owner,
+				count = count,
+				rows = rows.Slice(0, count).ToArray(),
+				keypoints = k.features.keypoints,
+				scores = k.features.scores,
+				descriptors = k.features.descriptors,
+				landmarks = sights.Slice(0, count).ToArray(),
+			};
 		}
 
 		private static int AddLandmark(VisualMapData data, VisualMap map, Landmark l, Func<Pose, Pose> toStorage, Quaternion toStorageRotation,

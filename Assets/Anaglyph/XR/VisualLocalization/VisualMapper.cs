@@ -427,6 +427,7 @@ namespace Anaglyph.XR.VisualLocalization
 
 			if (!owner || Map.Generation != mapGeneration || !Map.Holds(keyframe)) return;
 			using AndroidTrace trace = new("VisualMapper.ApplyLandmarks");
+			if (fitting.Length > 0) Map.NoteLandmarksFitted();
 			int dropped = 0, refined = 0;
 			for (int i = 0; i < fitting.Length; i++)
 			{

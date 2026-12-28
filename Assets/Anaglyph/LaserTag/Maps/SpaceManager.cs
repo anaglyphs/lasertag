@@ -56,6 +56,8 @@ namespace Anaglyph.LaserTag.Maps
 		private CancellationTokenSource shown;
 		private bool dirty, forceVisualSave, shuttingDown;
 		private float saveDue;
+		private const float VisualSaveCheckInterval = 10f;
+		private float nextVisualSaveCheck;
 		// a client shows the host's space; on disconnect it shows localSpace again: its own last
 		// space, or the copy it kept of the host's
 		private bool showingSessionSpace;
@@ -142,16 +144,43 @@ namespace Anaglyph.LaserTag.Maps
 			SyncBus.Deactivated += OnBusDeactivated;
 			SyncBus.AuthorityChanged += OnAuthorityChanged;
 			MainXRRig.Recentered += OnRecentered;
-			SaveVisualMapsPeriodically(lifetime.Token).RunUntilCancelled();
+			MatchReferee.StateChanged += HandleMatchStateChanged;
+			nextVisualSaveCheck = Time.time + VisualSaveCheckInterval;
 			ReplaceWithRecognizedSpaces(lifetime.Token).RunUntilCancelled();
 			Startup(lifetime.Token).RunUntilCancelled();
 			// an operator hosts as soon as this exists, which is before it listens
 			if (SyncBus.Active) OnBusActivated();
 		}
 
+		private void OnEnable()
+		{
+			if (didStart) MatchReferee.StateChanged += HandleMatchStateChanged;
+		}
+
+		private void OnDisable()
+		{
+			MatchReferee.StateChanged -= HandleMatchStateChanged;
+			if (Instance == this) visualMaps.CancelAutosave();
+		}
+
+		private void HandleMatchStateChanged(MatchState state)
+		{
+			if (state is MatchState.Countdown or MatchState.Playing) visualMaps.CancelAutosave();
+			// Let the round teardown and results UI finish their first frames.
+			if (state is MatchState.RoundBreak or MatchState.NotPlaying)
+				nextVisualSaveCheck = Time.time + 0.5f;
+		}
+
 		private void Update()
 		{
 			if (dirty && Time.unscaledTime >= saveDue) Save();
+			if (Time.time >= nextVisualSaveCheck)
+			{
+				nextVisualSaveCheck = Time.time + VisualSaveCheckInterval;
+				if (showingSessionSpace) KeepSessionSpace(forceVisualSave: false);
+				else if (space != null && store.Keeps(space) && ColocationManager.HoldsSharedFrame)
+					SaveVisualMap(false, false);
+			}
 			if (changingMap && (Objects.IsReplacementComplete || Time.unscaledTime - changeStarted >= ChangeTimeout))
 			{
 				changingMap = false;
@@ -162,8 +191,7 @@ namespace Anaglyph.LaserTag.Maps
 		private void OnDestroy()
 		{
 			if (Instance != this) return;
-			shuttingDown = true;
-			Save();
+			SaveOnShutdown();
 			shown?.Cancel();
 			lifetime.Cancel();
 			if (colocationManager.VisualProvider) colocationManager.VisualProvider.PlaceUnfamiliar -= OnPlaceUnfamiliar;
@@ -179,16 +207,28 @@ namespace Anaglyph.LaserTag.Maps
 			Instance = null;
 		}
 
-		private void OnApplicationQuit()
+		private void OnApplicationQuit() => SaveOnShutdown();
+
+		private void SaveOnShutdown()
 		{
+			if (shuttingDown || Instance != this) return;
 			shuttingDown = true;
-			Save();
+			SaveSynchronously();
 		}
 
 		private void OnApplicationPause(bool paused)
 		{
-			if (!paused) return;
-			KeepSessionSpace(forceVisualSave: true, synchronousVisual: true);
+			if (paused && Instance == this && !shuttingDown) SaveSynchronously();
+		}
+
+		private void SaveSynchronously()
+		{
+			visualMaps.CancelAutosave();
+			if (showingSessionSpace)
+			{
+				KeepSessionSpace(forceVisualSave: true, synchronousVisual: true);
+				return;
+			}
 			forceVisualSave = true;
 			Save(synchronousVisual: true);
 		}
@@ -362,7 +402,7 @@ namespace Anaglyph.LaserTag.Maps
 				if (replaced != null && replaced.id != kept.id) Forget(replaced);
 				SpacesChanged.Invoke();
 			}
-			visualMaps.Save(space, forceVisualSave, synchronousVisual);
+			SaveVisualMap(forceVisualSave, synchronousVisual);
 		}
 
 		// the session's objects are the host's, spawned by it; only objects placed offline leave
@@ -435,7 +475,7 @@ namespace Anaglyph.LaserTag.Maps
 				if (!shuttingDown) MarkDirty();
 				return false;
 			}
-			if (store.Keeps(space)) visualMaps.Save(space, forceVisualSave || shuttingDown, synchronousVisual || shuttingDown);
+			if (store.Keeps(space)) SaveVisualMap(forceVisualSave || shuttingDown, synchronousVisual || shuttingDown);
 			forceVisualSave = false;
 			Publish();
 			return true;
@@ -456,14 +496,10 @@ namespace Anaglyph.LaserTag.Maps
 			SpacesChanged.Invoke();
 		}
 
-		private async Awaitable SaveVisualMapsPeriodically(CancellationToken token)
+		private void SaveVisualMap(bool force, bool synchronous)
 		{
-			while (true)
-			{
-				await Awaitable.WaitForSecondsAsync(10f, token);
-				if (space != null && !showingSessionSpace && store.Keeps(space) && ColocationManager.HoldsSharedFrame) visualMaps.Save(space, false, false);
-				KeepSessionSpace(forceVisualSave: false);
-			}
+			if (!force && !synchronous && (!isActiveAndEnabled || RoundInProgress)) return;
+			visualMaps.Save(space, force, synchronous, shown.Token);
 		}
 
 		private bool ShownSpaceIsReplaceable => space != null && space.id == replaceableSpaceId &&
@@ -745,6 +781,7 @@ namespace Anaglyph.LaserTag.Maps
 
 		private void OnBusDeactivated()
 		{
+			visualMaps.CancelAutosave();
 			sessionGeneration++;
 			changingMap = false;
 			KeepSessionSpace(forceVisualSave: true);

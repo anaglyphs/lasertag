@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Threading;
 using Anaglyph.Debugging;
 using Anaglyph.Netcode.SyncVariables;
 using Anaglyph.XR.DepthKit.EnvScanning;
@@ -211,6 +212,20 @@ namespace Anaglyph.XR.SharedSpaces
 		public VisualMapData SnapshotMap()
 		{
 			VisualMapData data = VisualMapFile.Snapshot(localizer.Map, pose => pose, Quaternion.identity, null, track.Raw, graph.WireNode);
+			data.graph = graph.Encode();
+			return data;
+		}
+
+		public async Awaitable<VisualMapData> SnapshotMapAsync(CancellationToken token)
+		{
+			VisualMap map = localizer.Map;
+			uint owner = graph.Owner;
+			int generation = alignment.Generation;
+			VisualMapData data = await VisualMapFile.SnapshotRawAsync(map, track.Raw, graph.WireNode, token);
+			if (data == null || graph.Owner != owner || localizer.Map != map || alignment.Generation != generation) return null;
+
+			// Views and landmarks are relative to their knots. Capture the solved graph in one pass.
+			using AndroidTrace trace = new("VisualMap.SnapshotGraph");
 			data.graph = graph.Encode();
 			return data;
 		}
