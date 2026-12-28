@@ -200,7 +200,7 @@
 }
 
 .console-entry {
-    --font-body: url("project://database/Assets/Resources/Fonts/JetBrainsMono-Regular.ttf");
+    --font-body: url("project://database/Assets/Resources/Fonts/JetBrainsMono-Regular%20SDF.asset");
     white-space: normal;
     margin-bottom: 6px;
 }

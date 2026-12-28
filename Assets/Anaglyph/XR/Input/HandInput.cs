@@ -28,6 +28,8 @@ namespace Anaglyph.XR.Input
 		[SerializeField] private InputActionProperty trackingState;
 
 		[SerializeField] private XRRayInteractor interactor;
+		private GameObject suspendedRay;
+		private GameObject suspendedPoke;
 
 		[SerializeField] private Handedness handedness;
 		public Handedness Handedness => handedness;
@@ -110,6 +112,27 @@ namespace Anaglyph.XR.Input
 
 				return document;
 			}
+		}
+
+		public void SuspendUIPointers()
+		{
+			suspendedRay ??= SuspendPointer(interactor);
+			suspendedPoke ??= SuspendPointer(GetComponentInChildren<XRPokeInteractor>(true));
+		}
+
+		private static GameObject SuspendPointer(XRBaseInteractor pointer)
+		{
+			if (pointer == null || !pointer.gameObject.activeSelf) return null;
+			pointer.gameObject.SetActive(false);
+			return pointer.gameObject;
+		}
+
+		public void ResumeUIPointers()
+		{
+			if (suspendedRay != null) suspendedRay.SetActive(true);
+			if (suspendedPoke != null) suspendedPoke.SetActive(true);
+			suspendedRay = null;
+			suspendedPoke = null;
 		}
 
 		public static HandInput Get(Handedness h)

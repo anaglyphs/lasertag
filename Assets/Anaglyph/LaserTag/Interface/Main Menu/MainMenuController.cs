@@ -19,7 +19,7 @@ namespace Anaglyph.LaserTag.Interface
 	public class MainMenuController : MonoBehaviour
 	{
 		private const string TriggerActionName = "OnFire";
-		private const float PhoneDockSeconds = 0.4f;
+		private const float PhoneDockSeconds = 0.267f;
 
 		[SerializeField] private InputAction showMenuAction;
 
@@ -41,10 +41,10 @@ namespace Anaglyph.LaserTag.Interface
 		[SerializeField] private float gamePanelScaleOnHand = 0.4f;
 		[Tooltip("Distance from the off hand. Negative values put the palette between the hands.")]
 		[SerializeField] private float gamePanelDistanceBesideHandInMeters = -0.15f;
-		[SerializeField] private float gamePanelHandTransitionLength = 0.72f;
-		[SerializeField] private float gamePanelReturnTransitionLength = 0.32f;
-		[Tooltip("How far above the straight line the panel rises at the middle of its jump to or from the hand")]
-		[SerializeField] private float gamePanelJumpHeightInMeters = 0.035f;
+		[SerializeField] private float gamePanelHandTransitionLength = 0.48f;
+		[SerializeField] private float gamePanelReturnTransitionLength = 0.213f;
+		[Tooltip("How far above the straight line the panel rises midway to the hand")]
+		[SerializeField] private float gamePanelJumpHeightInMeters = 0.3f;
 
 		[Tooltip("Faces the player on the back of the central menu")]
 		[SerializeField] private UIToolkitPanelXRSetup secretsPanel;
@@ -77,8 +77,10 @@ namespace Anaglyph.LaserTag.Interface
 		// the eased share of the way from the menu to the hand
 		private float gamePanelOnHandProgress;
 		private float gamePanelOnHandProgressAtTransitionStart;
+		private float jumpHeightAtTransitionStart;
 		private float gamePanelHandTransitionTime = 1;
-		private MapButtonTransition mapTransition;
+		private MapPaletteTransition mapTransition;
+		private HandInput paletteHand;
 		private GateMenu gateMenu;
 		private VisualElement gateView;
 		private VisualElement connectionView;
@@ -123,10 +125,22 @@ namespace Anaglyph.LaserTag.Interface
 		private float PaletteTransitionLength => !GamePanelOnHand ? gamePanelReturnTransitionLength
 			: OnScreen ? PhoneDockSeconds : gamePanelHandTransitionLength;
 
+		private float JumpHeight
+		{
+			get
+			{
+				float t = Mathf.SmoothStep(0, 1, gamePanelHandTransitionTime);
+				float arc = GamePanelOnHand ? gamePanelJumpHeightInMeters * 4 * t * (1 - t) : 0;
+				return jumpHeightAtTransitionStart * (1 - t) + arc;
+			}
+		}
+
 		/// <summary>Coming back, the menu is placed in front of the player again.</summary>
 		public void SetGamePanelOnHand(bool onHand)
 		{
 			if (GamePanelOnHand == onHand) return;
+			// Reversing mid-jump starts the straight return at the current height.
+			jumpHeightAtTransitionStart = JumpHeight;
 			GamePanelOnHand = onHand;
 			if (onHand) SelectSettings(false);
 			float target = onHand ? 1 : 0;
@@ -134,17 +148,11 @@ namespace Anaglyph.LaserTag.Interface
 				gamePanelOnHandProgress = target;
 			gamePanelOnHandProgressAtTransitionStart = gamePanelOnHandProgress;
 			gamePanelHandTransitionTime = gamePanelOnHandProgress == target ? 1 : 0;
-			if (gamePanelHandTransitionTime == 0)
-				mapTransition?.Begin(onHand, OnScreen);
-			else
-			{
-				mapTransition?.Finish();
-				ApplyPanelLayout();
-			}
+			if (gamePanelHandTransitionTime == 1) ApplyPanelLayout();
 			if (!onHand && IsVisible) SetPose();
 			ApplyPanelVisibility();
 			ApplyMenuPresentation();
-			if (IsVisible) PlaySound(paletteTransitionSound);
+			if (onHand && IsVisible) PlaySound(paletteTransitionSound);
 			GamePanelOnHandChanged.Invoke();
 		}
 
@@ -211,7 +219,13 @@ namespace Anaglyph.LaserTag.Interface
 			matchActions = Require<VisualElement>(matchPage, "match-actions");
 			matchPalette.RegisterCallback<GeometryChangedEvent>(HandleMenuLayout);
 			matchActions.RegisterCallback<GeometryChangedEvent>(HandleMenuLayout);
-			mapTransition = new MapButtonTransition(root, matchPage);
+			NavView matchNavigation = Require<NavView>(matchPage, "match-nav");
+			mapTransition = new MapPaletteTransition(matchPage, matchNavigation);
+			bindings.Navigation(matchNavigation, page =>
+			{
+				if (SessionVisible && MatchSelected) mapTransition.Begin(page, OnScreen);
+				else mapTransition.Finish();
+			});
 			SyncSessionPage(NetcodeManagement.State);
 		}
 
@@ -453,6 +467,7 @@ namespace Anaglyph.LaserTag.Interface
 
 		private void Subscribe()
 		{
+			Dominance.Changed += UpdatePaletteHand;
 			MainXRRig.Recentered += SetPose;
 			gateMenu.AccessChanged += OnAccessChanged;
 			HeadsetConfiguration.MenuAccessChanged += OnMenuAccessChanged;
@@ -476,15 +491,17 @@ namespace Anaglyph.LaserTag.Interface
 			ApplyPanelLayout();
 			ApplyPanelVisibility();
 			ApplyMenuPresentation();
-			HandInput.Registered += ListenForTrigger;
+			HandInput.Registered += HandleHandRegistered;
 			foreach (HandInput hand in HandInput.Hands.Values)
-				ListenForTrigger(hand);
+				HandleHandRegistered(hand);
 		}
 
 		private void OnDisable()
 		{
+			Dominance.Changed -= UpdatePaletteHand;
+			SetPaletteHand(null);
 			staticCopy.Dispose();
-			HandInput.Registered -= ListenForTrigger;
+			HandInput.Registered -= HandleHandRegistered;
 			foreach (HandInput hand in HandInput.Hands.Values)
 				if (FindTrigger(hand) is InputAction trigger)
 					trigger.performed -= OnTriggerPerformed;
@@ -517,28 +534,26 @@ namespace Anaglyph.LaserTag.Interface
 				if (!IsVisible && transitionProgress == 0) ApplyPanelVisibility();
 			}
 
+			// Limit the step so a slow frame while tools load cannot skip the flight or fade.
+			float duration = PaletteTransitionLength;
+			float step = transitionProgress > 0 && duration > 0
+				? Mathf.Min(Time.unscaledDeltaTime, 1f / 30f) / duration : 1;
 			float onHandTarget = GamePanelOnHand ? 1 : 0;
 			if (gamePanelOnHandProgress != onHandTarget)
 			{
-				float duration = PaletteTransitionLength;
-				bool animated = transitionProgress > 0 && duration > 0;
-				// A long frame when tools activate or close can skip the entire outgoing fade.
-				float step = Mathf.Min(Time.unscaledDeltaTime, 1f / 30f);
-				gamePanelHandTransitionTime = !animated ? 1
-					: Mathf.MoveTowards(gamePanelHandTransitionTime, 1, step / duration);
+				gamePanelHandTransitionTime = Mathf.MoveTowards(gamePanelHandTransitionTime, 1, step);
 				gamePanelOnHandProgress = gamePanelHandTransitionTime == 1 ? onHandTarget
 					: Mathf.SmoothStep(gamePanelOnHandProgressAtTransitionStart, onHandTarget, gamePanelHandTransitionTime);
-				mapTransition?.Advance(gamePanelHandTransitionTime);
 				ApplyPanelLayout();
 				if (gamePanelOnHandProgress == onHandTarget)
 				{
-					mapTransition?.Finish();
 					ApplyPanelVisibility();
 					GamePanelJumpEnded.Invoke();
 				}
 			}
 			// the hand moves every frame
 			else if (gamePanelOnHandProgress > 0) ApplyPanelLayout();
+			mapTransition?.Advance(step);
 
 			if (IsVisible && MenuAtCenter) UpdateMenuFacing();
 			WorldTitles?.Update(!OnScreen && gamePanelOnHandProgress < 1 && (IsVisible || IsClosing) ? titleDepthInMeters : 0);
@@ -579,8 +594,9 @@ namespace Anaglyph.LaserTag.Interface
 		}
 
 		// Registered fires on every enable of a hand, so drop any earlier subscription first
-		private void ListenForTrigger(HandInput hand)
+		private void HandleHandRegistered(HandInput hand)
 		{
+			if (GamePanelOnHand) UpdatePaletteHand();
 			if (FindTrigger(hand) is not InputAction trigger) return;
 			trigger.performed -= OnTriggerPerformed;
 			trigger.performed += OnTriggerPerformed;
@@ -629,19 +645,10 @@ namespace Anaglyph.LaserTag.Interface
 			Vector3 scale = gamePanelScale;
 			if (onHandLerp > 0 && TryGetPoseBesideOffHand(out Pose besideHand))
 			{
-				// Weight by viewing distance so the panel moves evenly in the player's field of view.
-				if (onHandLerp < 1)
-				{
-					Vector3 eye = camTransform.position;
-					float menuDistance = Vector3.Distance(eye, gamePanelTransform.position);
-					float handDistance = Mathf.Max(0.1f, Vector3.Distance(eye, besideHand.position));
-					onHandLerp = onHandLerp * menuDistance / Mathf.Lerp(handDistance, menuDistance, onHandLerp);
-				}
-				float heightOfArc = gamePanelJumpHeightInMeters * 4 * onHandLerp * (1 - onHandLerp);
 				gamePanelTransform.SetPositionAndRotation(
-					Vector3.Lerp(gamePanelTransform.position, besideHand.position, onHandLerp) + Vector3.up * heightOfArc,
+					Vector3.Lerp(gamePanelTransform.position, besideHand.position, onHandLerp) + Vector3.up * JumpHeight,
 					Quaternion.Slerp(gamePanelTransform.rotation, besideHand.rotation, onHandLerp));
-				scale = Vector3.Lerp(scale, gamePanelScale * gamePanelScaleOnHand, onHandLerp);
+				scale = Vector3.Lerp(scale, gamePanelScale * gamePanelScaleOnHand, onHandLerp * onHandLerp);
 			}
 			gamePanelTransform.localScale = scale;
 			secretsPanel.transform.SetLocalPositionAndRotation(
@@ -738,6 +745,17 @@ namespace Anaglyph.LaserTag.Interface
 
 		private void HandleMenuLayout(GeometryChangedEvent _) => UpdatePanelInput();
 
+		private void UpdatePaletteHand() =>
+			SetPaletteHand(GamePanelOnHand && SessionVisible && !OnScreen && isActiveAndEnabled ? OffHand : null);
+
+		private void SetPaletteHand(HandInput hand)
+		{
+			if (paletteHand == hand) return;
+			if (paletteHand != null) paletteHand.ResumeUIPointers();
+			paletteHand = hand;
+			if (paletteHand != null) paletteHand.SuspendUIPointers();
+		}
+
 		private void UpdatePanelInput()
 		{
 			if (OnScreen) return;
@@ -760,6 +778,7 @@ namespace Anaglyph.LaserTag.Interface
 
 			bool previouslyVisible = SessionVisible;
 			SessionVisible = IsVisible && granted;
+			UpdatePaletteHand();
 			UpdatePanelInput();
 			UpdateMenuFacing();
 			if (SessionVisible != previouslyVisible) SessionVisibilityChanged.Invoke(SessionVisible);

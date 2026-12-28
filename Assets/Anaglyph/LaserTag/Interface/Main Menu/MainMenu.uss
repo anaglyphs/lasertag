@@ -58,7 +58,7 @@
 }
 
 .player-ui {
-	--font-body: url("project://database/Assets/Resources/Fonts/Audiowide-Regular.ttf");
+	--font-body: url("project://database/Assets/Resources/Fonts/Audiowide-Regular%20SDF.asset");
 	--action-size: 64px;
 	--action-height: 64px;
 	--action-inset: 42px;
@@ -253,8 +253,6 @@
 	min-height: 48px;
 	margin: 0;
 	padding-left: 0;
-	border-bottom-width: 1px;
-	border-bottom-color: var(--rule);
 }
 
 .main-menu .dominance-button {

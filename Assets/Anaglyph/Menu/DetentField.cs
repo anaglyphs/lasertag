@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Unity.Properties;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -26,11 +27,21 @@ namespace Anaglyph.Menu
 		public const string IncreaseSoundProperty = "--increase-sound";
 		public const string DecreaseSoundProperty = "--decrease-sound";
 
+		private const long StickReleaseGapMs = 70;
+		private const long StickRepeatDelayMs = 350;
+		private const long StickRepeatIntervalMs = 100;
+		private readonly HashSet<int> trackedPointers = new();
+		private int stickDirection;
+		private long lastStickInput;
+		private long nextStickRepeat;
+
 		private readonly VisualElement marks;
 		private readonly Label valueText = new();
 		private bool cumulative;
 		private Func<int, string> formatValue;
-		private int hoveredIndex = -1;
+		private int pointedIndex = -1;
+		private bool suppressPreview;
+		private int HoveredIndex => suppressPreview ? -1 : pointedIndex;
 		private int pendingTouchId = PointerId.invalidPointerId;
 		private Vector2 touchStart;
 
@@ -114,7 +125,21 @@ namespace Anaglyph.Menu
 			{
 				if (evt.pointerId == pendingTouchId) pendingTouchId = PointerId.invalidPointerId;
 			});
-			RegisterCallback<DetachFromPanelEvent>(_ => SetHoveredIndex(-1));
+			RegisterCallback<PointerEnterEvent>(evt =>
+			{
+				if (evt.pointerType == PointerType.tracked) trackedPointers.Add(evt.pointerId);
+			});
+			RegisterCallback<PointerLeaveEvent>(evt =>
+			{
+				if (trackedPointers.Remove(evt.pointerId) && trackedPointers.Count == 0) stickDirection = 0;
+			});
+			RegisterCallback<DetachFromPanelEvent>(_ =>
+			{
+				trackedPointers.Clear();
+				stickDirection = 0;
+				SetHoveredIndex(-1);
+			});
+			RegisterCallback<WheelEvent>(HandleStickScroll);
 			RegisterCallback<NavigationMoveEvent>(OnNavigationMove);
 			RegisterCallback<AttachToPanelEvent>(_ => Refresh());
 		}
@@ -133,6 +158,7 @@ namespace Anaglyph.Menu
 
 		private void RefreshMarks()
 		{
+			int hoveredIndex = HoveredIndex;
 			int chosen = value;
 			// A cumulative choice hidden under a larger hover keeps its own color
 			bool hoverShowsOverChoice = !Cumulative || hoveredIndex <= chosen;
@@ -149,6 +175,7 @@ namespace Anaglyph.Menu
 
 		internal void RefreshValueText()
 		{
+			int hoveredIndex = HoveredIndex;
 			bool preview = PreviewOnHover && hoveredIndex >= 0 && hoveredIndex < marks.childCount && hoveredIndex != value;
 			if (PreviewOnHover) valueText.EnableInClassList("detent-field__value--preview", preview);
 			int chosen = preview ? hoveredIndex : value;
@@ -163,9 +190,10 @@ namespace Anaglyph.Menu
 
 		private void SetHoveredIndex(int index)
 		{
-			if (index == hoveredIndex)
+			if (index == pointedIndex)
 				return;
-			hoveredIndex = index;
+			pointedIndex = index;
+			suppressPreview = false;
 			RefreshMarks();
 			if (PreviewOnHover) RefreshValueText();
 		}
@@ -257,7 +285,7 @@ namespace Anaglyph.Menu
 			// ScrollView also listens on the element holding the pointer.
 			if (evt.pointerType == PointerType.touch && marks.HasPointerCapture(evt.pointerId))
 				evt.StopImmediatePropagation();
-			if (enabledInHierarchy)
+			if (enabledInHierarchy && (!suppressPreview || evt.timestamp - lastStickInput > StickReleaseGapMs))
 				SetHoveredIndex(NearestMarkIndex(evt.position));
 			// each detent crossed while dragging clicks
 			int previousValue = value;
@@ -277,6 +305,25 @@ namespace Anaglyph.Menu
 			if (PreviewOnHover) SetHoveredIndex(-1);
 		}
 
+		private void HandleStickScroll(WheelEvent evt)
+		{
+			if (trackedPointers.Count == 0 || !enabledInHierarchy || evt.pressedButtons != 0) return;
+			float horizontal = Mathf.Abs(evt.delta.x);
+			if (horizontal < 0.5f || horizontal < Mathf.Abs(evt.delta.y)) return;
+			evt.StopPropagation();
+
+			// XRI sends scroll each frame while held, with no event at neutral.
+			int direction = evt.delta.x > 0 ? 1 : -1;
+			bool firstStep = direction != stickDirection || evt.timestamp - lastStickInput > StickReleaseGapMs;
+			lastStickInput = evt.timestamp;
+			if (!firstStep && evt.timestamp < nextStickRepeat) return;
+			nextStickRepeat = evt.timestamp + (firstStep ? StickRepeatDelayMs : StickRepeatIntervalMs);
+			stickDirection = direction;
+			// Keep the committed value visible until the ray moves to another mark.
+			suppressPreview = true;
+			Step(direction);
+		}
+
 		private void OnNavigationMove(NavigationMoveEvent evt)
 		{
 			int step = evt.direction switch
@@ -287,11 +334,22 @@ namespace Anaglyph.Menu
 			};
 			if (step == 0 || marks.childCount == 0)
 				return;
+			Step(step);
+			evt.StopPropagation();
+		}
+
+		private void Step(int step)
+		{
 			int previousValue = value;
-			value = Mathf.Clamp(value + step, 0, marks.childCount - 1);
+			int next = previousValue + step;
+			if (next < 0 || next >= marks.childCount)
+			{
+				Refresh();
+				return;
+			}
+			value = next;
 			FlashChosenMarks();
 			AnnounceChoiceFrom(previousValue);
-			evt.StopPropagation();
 		}
 	}
 

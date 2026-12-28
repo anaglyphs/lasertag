@@ -317,17 +317,18 @@
 }
 
 .match-palette {
-	width: 244px;
-	height: 376px;
-	padding: 6px 8px;
+	width: 324px;
+	height: 412px;
+	padding: 0 48px 24px;
 }
 
 #palette-shade {
 	position: absolute;
-	top: -12%;
-	bottom: -12%;
-	left: -20%;
-	right: -20%;
+	width: 640px;
+	height: 640px;
+	left: 50%;
+	top: 50%;
+	translate: -50% -50%;
 	background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/Game/PaletteShade.svg?fileID=7388822144124034973&guid=dee97cce8b0b4ea9893b2a6c50a52aec&type=3#PaletteShade");
 	background-size: 100% 100%;
 	background-repeat: no-repeat;
@@ -335,33 +336,20 @@
 
 #map-back-button {
 	background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/back%20chevron.svg?fileID=7388822144124034973&guid=ce2a202a9449e49a38f514f72b39cc20&type=3#back chevron");
-	margin-left: 0;
+	margin-left: -40px;
 	padding: 0;
-	width: 44px;
-	height: 56px;
+	width: 64px;
+	height: 80px;
 	flex-shrink: 0;
 	overflow: visible;
 	background-position: center;
-	background-size: auto 52px;
+	background-size: auto 76px;
 	background-repeat: no-repeat;
 	-unity-background-image-tint-color: var(--lilac);
 }
 
 #map-back-button:hover:enabled {
 	-unity-background-image-tint-color: var(--signal);
-}
-
-#map-heading {
-	position: absolute;
-	left: 44px;
-	top: -16px;
-	width: 184px;
-	height: 88px;
-	overflow: visible;
-	font-size: 84px;
-	color: white;
-	text-shadow: 0 0 0 transparent;
-	white-space: nowrap;
 }
 
 .recognizing-space-label {
@@ -485,30 +473,15 @@
 }
 
 .touch-screen #palette-shade {
-	top: -35%;
-	bottom: -35%;
-	left: -30%;
-	right: -30%;
+	width: 188%;
+	height: 180%;
 }
 
 .touch-screen #map-back-button {
-	background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/back%20chevron.svg?fileID=7388822144124034973&guid=ce2a202a9449e49a38f514f72b39cc20&type=3#back chevron");
 	margin-left: 8px;
-	width: auto;
+	width: 48px;
 	height: 48px;
-	padding: 0 6px 0 34px;
 	background-size: auto 24px;
-	background-position-x: left 4px;
-}
-
-.touch-screen #map-back-button > #map-heading {
-	position: relative;
-	left: 0;
-	top: 0;
-	width: auto;
-	height: auto;
-	font-size: 20px;
-	text-shadow: 0 1px 3px var(--ink);
 }
 
 .touch-screen #start-match-button {

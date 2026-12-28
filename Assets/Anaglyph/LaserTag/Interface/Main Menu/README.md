@@ -86,14 +86,20 @@ on narrow touchscreens. `PlayerMatchGrid` binds the controls to the same match
 settings the operator uses. Time and score share a slot. Start opens Map when
 required objects are missing.
 
+In XR, the hovering controller's horizontal scroll steps a detent from its selected
+value. Holding the stick repeats after 350 ms, then every 100 ms. The selected
+value stays visible until the ray moves to another mark.
+
 The XR menu samples its visibility curve from start to finish on both open and close.
 Changing direction starts from the current position.
 
-On the way to the off hand, Play fades first to clear the path for Map. The grid
-fades as the palette tools appear. The flight to the hand and the return use
-separate durations. On phones the tools dock below the reticle.
-The XR texture keeps its full resolution while
-its touch area follows the palette. With one controller, setup stays in the menu.
+The XR document hops toward the off hand and shrinks mostly on the descent.
+It returns in a straight line without the hop sound. The scan overlay follows
+the centered palette's opacity as it crossfades with the match page.
+The flight and return use separate durations. On phones the tools dock below the reticle.
+The XR texture keeps its full resolution while its touch area follows the palette.
+The hand carrying the palette suspends its ray and poke pointers until the palette
+leaves the hand. With one controller, setup stays in the menu.
 
 The headset's `maps-nav` still contains the loaded-space list, catalog and map editor.
 There is no player-facing entry to this section. The operator reaches the same

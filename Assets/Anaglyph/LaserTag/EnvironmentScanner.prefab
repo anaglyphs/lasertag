@@ -13,6 +13,7 @@ GameObject:
   - component: {fileID: 8862733854877386027}
   - component: {fileID: 3181667627902939140}
   - component: {fileID: 3443407413656384531}
+  - component: {fileID: 5127691153422776072}
   - component: {fileID: 6239849721511375241}
   - component: {fileID: 658164315331326434}
   - component: {fileID: 2828388200385001078}
@@ -146,6 +147,19 @@ MonoBehaviour:
   secondsBetweenChecks: 1
   boundsPadding: 1
   maxUpdateTilesPerAxis: 4
+--- !u!114 &5127691153422776072
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4658663475596877275}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a08549954bf14e42b1a88156bb4c661c, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Anaglyph.Lasertag::Anaglyph.LaserTag.MapEditor.ScanOverlay
+  material: {fileID: 2100000, guid: 1a5593c119954dd4899aa9ac8f55c56c, type: 2}
 --- !u!114 &6239849721511375241
 MonoBehaviour:
   m_ObjectHideFlags: 0

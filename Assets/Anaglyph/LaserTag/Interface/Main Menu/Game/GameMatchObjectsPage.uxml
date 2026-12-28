@@ -5,13 +5,7 @@
     <ui:VisualElement class="main-menu player-ui palette-page" style="align-items: center;">
         <ui:VisualElement name="match-palette" class="match-palette">
             <ui:VisualElement name="palette-shade" picking-mode="Ignore"/>
-            <Anaglyph.Menu.NavButton name="map-back-button" class="no-press-flash" style="align-self: flex-start; margin-top: 0; margin-right: 0; margin-bottom: 0;">
-                <ui:Label name="map-heading" picking-mode="Ignore" style="margin-top: 0; margin-right: 0; margin-bottom: 0; margin-left: 0; -unity-text-align: middle-left;">
-                    <Bindings>
-                        <UnityEngine.Localization.LocalizedString property="text" table="GameMenu" entry="match-objects.title"/>
-                    </Bindings>
-                </ui:Label>
-            </Anaglyph.Menu.NavButton>
+            <Anaglyph.Menu.NavButton name="map-back-button" class="no-press-flash" style="align-self: flex-start; margin-top: 0; margin-right: 0; margin-bottom: 0;"/>
             <ui:VisualElement name="palette-tools" style="flex-grow: 1; flex-basis: 0;">
                 <Anaglyph.Menu.FlashingLabel name="recognizing-space-label" class="body-copy recognizing-space-label">
                     <Bindings>

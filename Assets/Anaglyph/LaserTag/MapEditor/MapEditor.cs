@@ -10,6 +10,18 @@ namespace Anaglyph.LaserTag.MapEditor
 		public static bool IsActive { get; private set; }
 		public static event Action<bool> ActiveChanged = delegate { };
 
+		private static float? scanFade;
+		public static float ScanOpacity => scanFade ?? (IsActive ? 1 : 0);
+		public static event Action<float> ScanOpacityChanged = delegate { };
+
+		// The palette can reveal the scan before placement tools are armed.
+		public static void SetScanFade(float? opacity)
+		{
+			float previous = ScanOpacity;
+			scanFade = opacity;
+			if (previous != ScanOpacity) ScanOpacityChanged.Invoke(ScanOpacity);
+		}
+
 		/// <summary>Another interface offers the editor's tools: the hand palette stays away.</summary>
 		public static bool HandPaletteHidden { get; private set; }
 		public static event Action HandPaletteHiddenChanged = delegate { };
@@ -25,6 +37,8 @@ namespace Anaglyph.LaserTag.MapEditor
 		private static void Init()
 		{
 			ActiveChanged = delegate { };
+			ScanOpacityChanged = delegate { };
+			scanFade = null;
 			HandPaletteHiddenChanged = delegate { };
 			HandPaletteHidden = false;
 			SetActive(false);
@@ -42,6 +56,7 @@ namespace Anaglyph.LaserTag.MapEditor
 
 			WeaponSwitcher.Instance?.SetWeaponsPutAway(nameof(MapEditor), IsActive);
 
+			if (!scanFade.HasValue) ScanOpacityChanged.Invoke(ScanOpacity);
 			ActiveChanged.Invoke(active);
 		}
 	}

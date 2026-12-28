@@ -120,9 +120,9 @@ MonoBehaviour:
     m_RotationOrder: 4
   gamePanelScaleOnHand: 0.4
   gamePanelDistanceBesideHandInMeters: -0.15
-  gamePanelHandTransitionLength: 0.72
-  gamePanelReturnTransitionLength: 0.32
-  gamePanelJumpHeightInMeters: 0.035
+  gamePanelHandTransitionLength: 0.5
+  gamePanelReturnTransitionLength: 0.2
+  gamePanelJumpHeightInMeters: 0.3
   secretsPanel: {fileID: 4584396281080603223}
   secretsPanelGapBehindGamePanelInMeters: 0.01
   infiniteGrenadesSetting: {fileID: 11400000, guid: 2218fcd9c078f4a419f2c35d321efb05, type: 2}
