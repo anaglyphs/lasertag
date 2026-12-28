@@ -7,6 +7,7 @@ namespace Anaglyph.Rendering
 	public sealed class IndicatorRenderer
 	{
 		private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
+		private static readonly int BaseMapTransformId = Shader.PropertyToID("_BaseMap_ST");
 		private static readonly int LineWidthId = Shader.PropertyToID("_LineWidth");
 		private static readonly int ViewportSizeId = Shader.PropertyToID("_ViewportSize");
 		private readonly MaterialPropertyBlock properties = new();
@@ -16,11 +17,16 @@ namespace Anaglyph.Rendering
 		private Mesh Quad => quad ? quad : quad = Resources.Load<Mesh>("Indicators/Quad");
 
 		public void DrawMesh(Camera camera, Mesh mesh, Material material, Matrix4x4 transform,
-			Color color, int layer = 0, int submesh = 0)
+			Color color, int layer = 0, int submesh = 0, Vector2? textureOffset = null)
 		{
 			if (!camera || !mesh || !material) return;
 			properties.Clear();
 			properties.SetColor(BaseColorId, color);
+			if (textureOffset is Vector2 offset)
+			{
+				Vector2 scale = material.mainTextureScale;
+				properties.SetVector(BaseMapTransformId, new Vector4(scale.x, scale.y, offset.x, offset.y));
+			}
 			Submit(camera, mesh, material, transform, layer, submesh);
 		}
 
