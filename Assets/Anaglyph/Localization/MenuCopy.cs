@@ -25,6 +25,12 @@ namespace Anaglyph
 		public static LocalizedString String(string table, string key, params object[] arguments) =>
 			new LocalizedString(table, key) { Arguments = arguments };
 
+		public static void SetBinding(VisualElement element, BindingId property, string table, string key, params object[] arguments)
+		{
+			StaticMenuLocalization.Release(element, property);
+			element.SetBinding(property, String(table, key, arguments ?? Array.Empty<object>()));
+		}
+
 		public static void SetVariable(TextElement element, string name, string value)
 		{
 			var binding = element.GetBinding("text") as LocalizedString;

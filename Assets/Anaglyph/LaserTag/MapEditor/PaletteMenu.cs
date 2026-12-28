@@ -32,6 +32,9 @@ namespace Anaglyph.LaserTag.MapEditor
 
 		private MapObjectDatabase.Category selectedCategory;
 		private MapObject selectedPrefab;
+		private readonly StaticMenuLocalization staticCopy = new();
+
+		private void Start() => staticCopy.Bind(GetComponent<UIDocument>().rootVisualElement);
 
 		private void OnEnable()
 		{
@@ -43,6 +46,7 @@ namespace Anaglyph.LaserTag.MapEditor
 
 			// must happen before anything subscribes to Button.clicked
 			root.MakeButtonsActOnPress();
+			if (didStart) staticCopy.Bind(root);
 
 			categoryRail = Require<VisualElement>(root, "category-rail");
 			objectGrid = Require<ScrollView>(root, "object-grid");
@@ -59,6 +63,7 @@ namespace Anaglyph.LaserTag.MapEditor
 
 		private void OnDisable()
 		{
+			staticCopy.Dispose();
 			MenuCopy.Changed -= OnCopyChanged;
 			AnaglyphDebugging.DebugModeChanged -= OnDebugModeChanged;
 			MapEditorTool.ModeChanged -= OnToolModeChanged;

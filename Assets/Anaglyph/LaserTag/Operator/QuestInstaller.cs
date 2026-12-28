@@ -52,7 +52,7 @@ namespace Anaglyph.LaserTag.Operator
 			refresh.SetEnabled(true);
 			setup.SetEnabled(true);
 			devices.SetEnabled(true);
-			install.SetBinding("text", MenuCopy.String("OperatorMenu", "quest.install", buildNumber));
+			MenuCopy.SetBinding(install, "text", "OperatorMenu", "quest.install", buildNumber);
 			page.NavigatingHere += HandleNavigatingHere;
 			Application.focusChanged += HandleFocusChanged;
 			refresh.clicked += Refresh;
@@ -98,7 +98,7 @@ namespace Anaglyph.LaserTag.Operator
 		{
 			status.style.display = key == null ? DisplayStyle.None : DisplayStyle.Flex;
 			if (key != null)
-				status.SetBinding("text", MenuCopy.String("OperatorMenu", key, arguments));
+				MenuCopy.SetBinding(status, "text", "OperatorMenu", key, arguments);
 		}
 
 		private void Refresh() => RunAsync(DiscoverAsync).RunUntilCancelled();
@@ -225,16 +225,16 @@ namespace Anaglyph.LaserTag.Operator
 			CancellationToken token)
 		{
 			result.style.display = DisplayStyle.Flex;
-			result.SetBinding("text", MenuCopy.String("OperatorMenu", "quest.installing"));
+			MenuCopy.SetBinding(result, "text", "OperatorMenu", "quest.installing");
 			try
 			{
 				await adb.InstallAsync(headset, apk, token);
 				selected.SetValueWithoutNotify(false);
-				result.SetBinding("text", MenuCopy.String("OperatorMenu", "quest.installed", buildNumber));
+				MenuCopy.SetBinding(result, "text", "OperatorMenu", "quest.installed", buildNumber);
 			}
 			catch (Exception error) when (error is not OperationCanceledException && !token.IsCancellationRequested)
 			{
-				result.SetBinding("text", MenuCopy.String("OperatorMenu", "quest.failed", error.Message));
+				MenuCopy.SetBinding(result, "text", "OperatorMenu", "quest.failed", error.Message);
 			}
 		}
 	}

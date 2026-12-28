@@ -75,6 +75,7 @@ namespace Anaglyph.LaserTag.Operator
 		private const string SavedPasswordMask = "********";
 
 		private readonly UIEventBindings bindings = new();
+		private readonly StaticMenuLocalization staticCopy = new();
 		private CancellationTokenSource refreshCancellation;
 		private MapManagerUI mapManager;
 		private MatchSettingsBinder matchSettings;
@@ -122,7 +123,10 @@ namespace Anaglyph.LaserTag.Operator
 			disconnectButton = Require<Button>(networkNav, "disconnect-button");
 			showQrButton = Require<Button>(networkNav, "show-qr-button");
 			if (didStart)
+			{
+				staticCopy.Bind(root);
 				BindInstallers(root);
+			}
 
 			qrPopupBackdrop = Require<VisualElement>(root, "qr-popup-backdrop");
 			qrPopupImage = Require<Image>(qrPopupBackdrop, "qr-popup-image");
@@ -186,6 +190,7 @@ namespace Anaglyph.LaserTag.Operator
 
 		private void OnDisable()
 		{
+			staticCopy.Dispose();
 			refreshCancellation?.Cancel();
 			refreshCancellation?.Dispose();
 			refreshCancellation = null;
@@ -313,7 +318,9 @@ namespace Anaglyph.LaserTag.Operator
 
 		private void Start()
 		{
-			BindInstallers(GetComponent<UIDocument>().rootVisualElement);
+			VisualElement root = GetComponent<UIDocument>().rootVisualElement;
+			staticCopy.Bind(root);
+			BindInstallers(root);
 			StartSession().RunUntilCancelled();
 		}
 

@@ -203,10 +203,10 @@ namespace Anaglyph.LaserTag.Interface
 						: "discovery.preparing";
 			if (key == shownDiscoveryKey) return;
 			shownDiscoveryKey = key;
-			sessionDiscoveryStatus.SetBinding("text", MenuCopy.String("ConnectionMenu", key));
+			MenuCopy.SetBinding(sessionDiscoveryStatus, "text", "ConnectionMenu", key);
 			bool warning = key == unjoinableKey || key == "discovery.bluetooth-off";
 			sessionDiscoveryStatus.parent.EnableInClassList("warning", warning);
-			joinStatus.SetBinding("text", MenuCopy.String("ConnectionMenu", key));
+			MenuCopy.SetBinding(joinStatus, "text", "ConnectionMenu", key);
 			joinStatus.EnableInClassList("warning", warning);
 			joinThrobber.style.display = warning ? DisplayStyle.None : DisplayStyle.Flex;
 		}
@@ -416,7 +416,7 @@ namespace Anaglyph.LaserTag.Interface
 		{
 			string leaveKey = hosting ? "session.stop-hosting" : "ConnectionSessionPage.disconnect-button.text";
 			foreach (Button button in buttons)
-				button.SetBinding("text", MenuCopy.String("ConnectionMenu", leaveKey));
+				MenuCopy.SetBinding(button, "text", "ConnectionMenu", leaveKey);
 
 			return new Alert
 			{

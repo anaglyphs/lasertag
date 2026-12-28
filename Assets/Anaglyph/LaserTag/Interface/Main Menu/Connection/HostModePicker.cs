@@ -60,7 +60,7 @@ namespace Anaglyph.LaserTag.Interface
 				bool usable = !unusableReasonKeys.TryGetValue(mode, out string reasonKey);
 				button.EnableInClassList("host-mode--unusable", !usable);
 				string status = usable ? $"host-mode.{Key(mode)}.tagline" : reasonKey;
-				button.Q<Label>(className: "host-mode__status").SetBinding("text", MenuCopy.String(Table, status));
+				MenuCopy.SetBinding(button.Q<Label>(className: "host-mode__status"), "text", Table, status);
 			}
 		}
 

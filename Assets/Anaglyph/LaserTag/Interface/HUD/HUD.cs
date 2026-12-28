@@ -131,10 +131,19 @@ namespace Anaglyph.LaserTag.Interface.HUD
 		private float resultsHideTime;
 		private float readyHideTime;
 
-		private void Start() => menu = transform.root.GetComponentInChildren<MainMenuController>(true);
+		private readonly StaticMenuLocalization staticCopy = new();
+
+		private void Start()
+		{
+			menu = transform.root.GetComponentInChildren<MainMenuController>(true);
+			BindStaticCopy();
+		}
+
+		private void BindStaticCopy() => staticCopy.Bind(GetComponentInParent<UIDocument>(true).rootVisualElement);
 
 		private void OnEnable()
 		{
+			if (didStart) BindStaticCopy();
 			MenuCopy.Changed += InvalidateShownText;
 
 			messageHUD = HUDElement.Require<VisualElement>(this, "message-hud");
@@ -159,6 +168,7 @@ namespace Anaglyph.LaserTag.Interface.HUD
 
 		private void OnDisable()
 		{
+			staticCopy.Dispose();
 			MenuCopy.Changed -= InvalidateShownText;
 			ShowStyle(Style.None);
 		}

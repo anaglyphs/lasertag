@@ -87,6 +87,7 @@ namespace Anaglyph.LaserTag.Interface
 		private GateMenu.AccessState displayedAccess;
 		private bool initializedVisibility;
 		private readonly UIEventBindings secretsBindings = new();
+		private readonly StaticMenuLocalization staticCopy = new();
 		private Toggle infiniteGrenadesToggle;
 		private Toggle hostExperimentalFeaturesToggle;
 		private int protectedMenuPressCount;
@@ -457,6 +458,8 @@ namespace Anaglyph.LaserTag.Interface
 			HeadsetConfiguration.MenuAccessChanged += OnMenuAccessChanged;
 			NetcodeManagement.StateChanged += OnNetworkStateChanged;
 			BindNavigation();
+			staticCopy.Bind(gamePanel.GetComponent<UIDocument>().rootVisualElement);
+			staticCopy.Bind(secretsPanel.GetComponent<UIDocument>().rootVisualElement);
 			BindPlayerMasks();
 		}
 
@@ -480,6 +483,7 @@ namespace Anaglyph.LaserTag.Interface
 
 		private void OnDisable()
 		{
+			staticCopy.Dispose();
 			HandInput.Registered -= ListenForTrigger;
 			foreach (HandInput hand in HandInput.Hands.Values)
 				if (FindTrigger(hand) is InputAction trigger)
