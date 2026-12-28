@@ -32,7 +32,7 @@ namespace Anaglyph.LaserTag.Player
 			Sampling, Unaligned, NoPlayers, Busy, Outside, NoImage, Duplicate, InvalidFrame, NoCandidate, Reset
 		}
 
-		public enum Publication : byte { Rejected, Absent, Accepted, Expired, Cancelled }
+		public enum Publication : byte { Rejected, Absent, Accepted, Expired, Cancelled, LocalArm }
 
 		private readonly MaskRecordingFile file;
 		private readonly Dictionary<ulong, int> tracks = new();
@@ -67,7 +67,7 @@ namespace Anaglyph.LaserTag.Player
 
 			BinaryWriter w = file.Begin((byte)Kind.Session, start);
 			w.Write(0x534D544C); // LTMS
-			w.Write(1);
+			w.Write(2);
 			w.Write(NetcodeManagement.GameVersion);
 			w.Write(Application.buildGUID);
 			w.Write(model);
@@ -130,7 +130,8 @@ namespace Anaglyph.LaserTag.Player
 		}
 
 		public void Projection(long exposure, Pose camera, PinholeCamera lens, Vector2Int size,
-			int cameraIndex, List<PersonSegmenter.Device> devices, int candidates)
+			int cameraIndex, List<PersonSegmenter.Device> devices, int candidates, int preferredLens,
+			PersonSegmenter.Occluder left, PersonSegmenter.Occluder right)
 		{
 			BinaryWriter w = file.Begin((byte)Kind.Projection, HeadPoseHistory.MonotonicNs());
 			w.Write(exposure);
@@ -153,6 +154,9 @@ namespace Anaglyph.LaserTag.Player
 				w.Write(device.depth);
 				w.Write(device.handheld);
 			}
+			w.Write(preferredLens);
+			Write(w, left);
+			Write(w, right);
 			file.End();
 		}
 
@@ -293,6 +297,13 @@ namespace Anaglyph.LaserTag.Player
 			Write(w, hit.position);
 			w.Write(hit.damage.damage);
 			file.End();
+		}
+
+		private static void Write(BinaryWriter w, PersonSegmenter.Occluder region)
+		{
+			Write(w, region.start.x, region.start.y);
+			Write(w, region.end.x, region.end.y);
+			w.Write(region.radius);
 		}
 
 		private static void Write(BinaryWriter w, Vector3 value)

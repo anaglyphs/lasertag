@@ -55,7 +55,8 @@ namespace Anaglyph.XR.PassthroughCamera
 			Debug.Log($"[{nameof(PassthroughFrames)}] source {source}, camera subsystem {cameraManager?.subsystem?.GetType().FullName ?? "null"}");
 		}
 
-		public static bool TryAcquire(ARCameraManager cameraManager, out PassthroughFrame frame)
+		public static bool TryAcquire(ARCameraManager cameraManager, out PassthroughFrame frame,
+			LensPosition preferredLens = LensPosition.Left)
 		{
 			if (UsesCamera2(cameraManager))
 			{
@@ -64,7 +65,7 @@ namespace Anaglyph.XR.PassthroughCamera
 			}
 			LogSourceOnChange(SpacesPassthroughCamera.IsActive(cameraManager) ? "Spaces" : "Meta", cameraManager);
 			if (SpacesPassthroughCamera.IsActive(cameraManager)) return SpacesPassthroughCamera.TryAcquireFrame(cameraManager, out frame);
-			return MetaPassthroughCamera.TryAcquireFrame(cameraManager, out frame);
+			return MetaPassthroughCamera.TryAcquireFrame(cameraManager, out frame, preferredLens);
 		}
 	}
 }

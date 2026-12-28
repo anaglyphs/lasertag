@@ -4,6 +4,7 @@ using Anaglyph.Debugging;
 using Anaglyph.Netcode;
 using Anaglyph.XR;
 using Anaglyph.XR.DepthKit.Occlusion;
+using Anaglyph.XR.Input;
 using Anaglyph.XR.PassthroughCamera;
 using Anaglyph.XR.VisualLocalization;
 using UnityEngine;
@@ -45,6 +46,7 @@ namespace Anaglyph.LaserTag.Player
 
 		private Trial trial;
 		private bool trialChanged;
+		private readonly LocalArmHistory arms = new();
 		private readonly List<PlayerMask> players = new();
 		private readonly List<PersonSegmenter.Device> devices = new();
 		private readonly List<Request> candidates = new();
@@ -62,6 +64,7 @@ namespace Anaglyph.LaserTag.Player
 		private int hitFrame = -1;
 		private long lastExposure, order;
 		private LensPosition? lens;
+		private LensPosition preferredLens;
 		private Pose lensInHead;
 		private PinholeCamera intrinsics;
 		private bool suppliedPose;
@@ -93,6 +96,8 @@ namespace Anaglyph.LaserTag.Player
 
 		private void Subscribe()
 		{
+			preferredLens = NonDominantLens;
+			Dominance.Changed += HandleDominance;
 			MainXRRig.Recentered += Clear;
 			NetcodeManagement.StateChanged += HandleNetworkState;
 			AnaglyphDebugging.DebugModeChanged += HandleDebugMode;
@@ -109,6 +114,7 @@ namespace Anaglyph.LaserTag.Player
 
 		private void OnDisable()
 		{
+			Dominance.Changed -= HandleDominance;
 			MainXRRig.Recentered -= Clear;
 			NetcodeManagement.StateChanged -= HandleNetworkState;
 			AnaglyphDebugging.DebugModeChanged -= HandleDebugMode;
@@ -125,6 +131,16 @@ namespace Anaglyph.LaserTag.Player
 		private void HandleNetworkState(NetcodeState state)
 		{
 			if (state == NetcodeState.Disconnected) StopAndClear();
+		}
+
+		private static LensPosition NonDominantLens =>
+			Dominance.Eye == Handedness.Left ? LensPosition.Right : LensPosition.Left;
+
+		private void HandleDominance()
+		{
+			if (preferredLens == NonDominantLens) return;
+			preferredLens = NonDominantLens;
+			Clear();
 		}
 
 		private void OnApplicationPause(bool paused)
@@ -223,6 +239,7 @@ namespace Anaglyph.LaserTag.Player
 			hitFrame = -1;
 			foreach (PlayerMask player in players) player.Dispose();
 			players.Clear();
+			arms.Clear();
 			devices.Clear();
 			candidates.Clear();
 			System.Array.Clear(pending, 0, pendingCount);
@@ -277,6 +294,8 @@ namespace Anaglyph.LaserTag.Player
 			}
 
 			update.Counter("PlayerMasks.Eligible", players.Count);
+			if (players.Count > 0) arms.Record(now);
+			else arms.Clear();
 			if (model.Ready) CompletePredictions(false);
 			if (stopAfterBatch && pendingCount == 0) StopRecording();
 			if (players.Count == 0 || model.Busy)
@@ -306,12 +325,14 @@ namespace Anaglyph.LaserTag.Player
 				}
 				long age = completed - request.crop.time;
 				bool expired = age < 0 || age > PlayerMask.LifetimeNs;
-				PersonSegmenter.Observation result = expired ? PersonSegmenter.Observation.Rejected
+				bool foreground = model.ForegroundOnly(slot);
+				PersonSegmenter.Observation result = expired || foreground ? PersonSegmenter.Observation.Rejected
 					: request.player.Publish(model, slot, request.crop);
 				trace.Counter("PlayerMasks.ResultAgeUs", age / 1000);
 				trace.Counter("PlayerMasks.Observation", expired ? -1 : (int)result);
 				if (AnaglyphDebugging.DebugMode) CountCrop(result, age, expired);
-				Recording?.Prediction(model, slot, request.sample, completed, expired ? Publication.Expired : (Publication)result);
+				Recording?.Prediction(model, slot, request.sample, completed, expired ? Publication.Expired :
+					foreground ? Publication.LocalArm : (Publication)result);
 			}
 			pendingCount = 0;
 		}
@@ -369,7 +390,7 @@ namespace Anaglyph.LaserTag.Player
 			PassthroughFrame frame;
 			using (new AndroidTrace("PlayerMasks.Acquire"))
 			{
-				if (!PassthroughFrames.TryAcquire(cameraManager, out frame))
+				if (!PassthroughFrames.TryAcquire(cameraManager, out frame, preferredLens))
 				{
 					Recording?.SetState(RecordingState.NoImage);
 					return;
@@ -433,10 +454,14 @@ namespace Anaglyph.LaserTag.Player
 			// One render tick can see the same exposure as the last. Only unserved players remain eligible.
 			int count = Mathf.Min(PersonSegmenter.MaxBatch, candidates.Count);
 			trace.Counter("PlayerMasks.Candidates", candidates.Count);
+			PersonSegmenter.Occluder left = default, right = default;
+			// Controller positions share the camera's parent space, including any XR origin offset.
+			if (count > 0) arms.Project(time, view.transform.parent, head, camera, intrinsics, out left, out right);
 			if (Recording != null)
 			{
 				Recording.SetState(count == 0 ? RecordingState.NoCandidate : RecordingState.Sampling);
-				Recording.Projection(time, camera, intrinsics, imageSize, (int)frame.lensPosition, devices, candidates.Count);
+				Recording.Projection(time, camera, intrinsics, imageSize, (int)frame.lensPosition, devices, candidates.Count,
+					(int)preferredLens, left, right);
 			}
 			if (count == 0) return;
 			int priority = time > lastExposure ? NearestAim() : -1;
@@ -454,7 +479,7 @@ namespace Anaglyph.LaserTag.Player
 			lastExposure = time;
 			long submitted = Recording != null ? HeadPoseHistory.MonotonicNs() : 0;
 			PersonSegmenter.CameraPixels pixels = new(image);
-			model.Schedule(pixels, count);
+			model.Schedule(pixels, count, left, right);
 			if (Recording == null) return;
 			for (int slot = 0; slot < count; slot++)
 			{

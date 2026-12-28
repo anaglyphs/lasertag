@@ -40,7 +40,8 @@ namespace Anaglyph.XR.PassthroughCamera
 		/// </summary>
 		/// <returns>False if the per-eye API isn't available, in which case the
 		/// caller should fall back to <see cref="ARCameraManager"/>.</returns>
-		public static bool TryAcquireFrame(ARCameraManager cameraManager, out PassthroughFrame frame)
+		public static bool TryAcquireFrame(ARCameraManager cameraManager, out PassthroughFrame frame,
+			LensPosition preferredLens = LensPosition.Left)
 		{
 			frame = default;
 
@@ -52,34 +53,25 @@ namespace Anaglyph.XR.PassthroughCamera
 			if (RestartIfPermissionGrantedSinceLaunch(cameraManager)) return false;
 #endif
 
-			MetaOpenXRCameraSubsystem.AvailableCameras available = meta.GetAvailableCameras();
-
-			MetaOpenXRCameraSubsystem.CameraPosition position;
-
-			// The left eye camera is what the mono world-facing image uses, so
-			// prefer it to keep behaviour identical across both code paths.
-			if ((available & MetaOpenXRCameraSubsystem.AvailableCameras.LeftEye) != 0)
+			frame.lensPosition = SelectLens(meta.GetAvailableCameras(), preferredLens);
+			if (frame.lensPosition == LensPosition.Unknown)
 			{
-				position = MetaOpenXRCameraSubsystem.CameraPosition.LeftEye;
-				frame.lensPosition = LensPosition.Left;
-			}
-			else if ((available & MetaOpenXRCameraSubsystem.AvailableCameras.RightEye) != 0)
-			{
-				position = MetaOpenXRCameraSubsystem.CameraPosition.RightEye;
-				frame.lensPosition = LensPosition.Right;
-			}
-			else
-			{
-				calibration = default;
+				ResetCalibration();
 				return false;
 			}
 
+			// Stay on the chosen lens between exposures, even when the other lens has a newer frame.
+			bool useRight = frame.lensPosition == LensPosition.Right;
+			MetaOpenXRCameraSubsystem.CameraPosition position = useRight
+				? MetaOpenXRCameraSubsystem.CameraPosition.RightEye
+				: MetaOpenXRCameraSubsystem.CameraPosition.LeftEye;
 			// The provider checks its new-image flag here. The frame timestamp describes the last acquisition.
 			if (!meta.TryAcquireLatestCpuImageForPosition(position, out XRCpuImage.Cinfo cinfo))
 				return false;
 
 			frame.image = new XRCpuImage(meta.cpuImageApi, cinfo);
-			if (calibration.camera != meta || calibration.lens != frame.lensPosition || calibration.size != cinfo.dimensions)
+			ref Calibration calibration = ref (useRight ? ref rightCalibration : ref leftCalibration);
+			if (calibration.camera != meta || calibration.size != cinfo.dimensions)
 			{
 				using AndroidTrace trace = new("MetaPassthroughCamera.Intrinsics");
 				if (!meta.TryGetIntrinsicsForPosition(position, out XRCameraIntrinsics intrinsics) ||
@@ -90,7 +82,7 @@ namespace Anaglyph.XR.PassthroughCamera
 					frame = default;
 					return false;
 				}
-				calibration = (meta, frame.lensPosition, cinfo.dimensions, intrinsics);
+				calibration = new Calibration { camera = meta, size = cinfo.dimensions, intrinsics = intrinsics };
 			}
 			frame.intrinsics = calibration.intrinsics;
 
@@ -137,7 +129,7 @@ namespace Anaglyph.XR.PassthroughCamera
 			if (!Permission.HasUserAuthorizedPermission(HeadsetCameraPermission)) return false;
 
 			awaitingPermission = false;
-			calibration = default;
+			ResetCalibration();
 			Debug.Log($"[{nameof(MetaPassthroughCamera)}] camera permission granted after launch: restarting the camera");
 			cameraManager.enabled = false;
 			cameraManager.enabled = true;
@@ -146,10 +138,29 @@ namespace Anaglyph.XR.PassthroughCamera
 #endif
 
 #if META_OPENXR_2_6_OR_NEWER && (!UNITY_IOS && !UNITY_STANDALONE_LINUX || UNITY_EDITOR)
-		private static (MetaOpenXRCameraSubsystem camera, LensPosition lens, Vector2Int size, XRCameraIntrinsics intrinsics) calibration;
+		private struct Calibration
+		{
+			public MetaOpenXRCameraSubsystem camera;
+			public Vector2Int size;
+			public XRCameraIntrinsics intrinsics;
+		}
+
+		private static Calibration leftCalibration, rightCalibration;
+
+		private static LensPosition SelectLens(MetaOpenXRCameraSubsystem.AvailableCameras available, LensPosition preference)
+		{
+			bool left = (available & MetaOpenXRCameraSubsystem.AvailableCameras.LeftEye) != 0;
+			bool right = (available & MetaOpenXRCameraSubsystem.AvailableCameras.RightEye) != 0;
+			if (right && (!left || preference == LensPosition.Right)) return LensPosition.Right;
+			return left ? LensPosition.Left : LensPosition.Unknown;
+		}
 
 		[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-		private static void ResetCalibration() => calibration = default;
+		private static void ResetCalibration()
+		{
+			leftCalibration = default;
+			rightCalibration = default;
+		}
 
 		private static XRCameraParams GetCameraParams()
 		{

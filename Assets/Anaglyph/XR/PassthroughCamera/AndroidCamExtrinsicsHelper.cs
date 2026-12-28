@@ -53,12 +53,7 @@ namespace Anaglyph.XR.PassthroughCamera
 					// AR Foundation's mono image coming from the left eye.
 					return score + (position == LensPosition.Left ? 2 : 0);
 
-				if (position == wanted)
-					score += 16;
-				else if (position != LensPosition.Unknown)
-					score -= 16; // known to be the other eye
-
-				return score;
+				return score + (position == wanted ? 16 : 0);
 			}
 
 			public override string ToString() =>
@@ -97,6 +92,9 @@ namespace Anaglyph.XR.PassthroughCamera
 			}
 
 			Candidate best = null;
+			int bestScore = -1;
+			// Without vendor tags, prefer the physical offset on the requested side. Mono defaults to left.
+			float side = lensPosition == LensPosition.Right ? 1 : -1;
 
 			// Colour cameras pointing the right way, then anything pointing the
 			// right way, then anything at all -- so an unusual device still
@@ -113,12 +111,15 @@ namespace Anaglyph.XR.PassthroughCamera
 					if (!filter(c))
 						continue;
 
-					if (best == null || c.ScoreFor(lensPosition) > best.ScoreFor(lensPosition) ||
-					    // Break ties towards the leftmost lens: AR Foundation's
-					    // mono world camera on Quest is the left eye camera.
-					    (c.ScoreFor(lensPosition) == best.ScoreFor(lensPosition) &&
-					     c.extrinsics.position.x < best.extrinsics.position.x))
+					if (lensPosition != LensPosition.Unknown && c.position != LensPosition.Unknown && c.position != lensPosition)
+						continue;
+
+					int score = c.ScoreFor(lensPosition);
+					if (score > bestScore || (score == bestScore && side * c.extrinsics.position.x > side * best.extrinsics.position.x))
+					{
 						best = c;
+						bestScore = score;
+					}
 				}
 
 				if (best != null)

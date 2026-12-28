@@ -36,6 +36,26 @@ namespace Anaglyph.XR.VisualLocalization
 			public bool handheld;
 		}
 
+		// A foreground capsule in sensor pixels. Zero radius means no tracking.
+		public struct Occluder
+		{
+			public float2 start, end;
+			public float radius;
+
+			internal readonly bool Intersects(float2 center, float2 extent) =>
+				radius > 0 && math.all(math.min(start, end) - radius <= center + extent) &&
+				math.all(math.max(start, end) + radius >= center - extent);
+
+			public readonly bool Covers(float2 pixel)
+			{
+				if (radius <= 0) return false;
+				float2 offset = pixel - start;
+				float2 axis = end - start;
+				float t = math.saturate(math.dot(offset, axis) / math.max(1e-6f, math.lengthsq(axis)));
+				return math.lengthsq(offset - t * axis) <= radius * radius;
+			}
+		}
+
 		private struct Window
 		{
 			public float2 center, right, down;
@@ -51,6 +71,7 @@ namespace Anaglyph.XR.VisualLocalization
 		{
 			public Observation observation;
 			public float2 centroid;
+			public bool foregroundOnly;
 		}
 
 		private readonly Worker worker;
@@ -63,6 +84,7 @@ namespace Anaglyph.XR.VisualLocalization
 		private Tensor<float> logits, checks;
 		private AndroidTrace.Latency pendingInference;
 		private int2 lastPixel;
+		private Occluder first, second;
 		private int count;
 
 		public bool Busy => logits != null;
@@ -162,13 +184,15 @@ namespace Anaglyph.XR.VisualLocalization
 			while (used < end) guides[used++] = default;
 		}
 
-		public void Schedule(in CameraPixels image, int batch)
+		public void Schedule(in CameraPixels image, int batch, Occluder first = default, Occluder second = default)
 		{
 			if (Busy || batch < 1 || batch > MaxBatch) throw new InvalidOperationException();
 			using AndroidTrace trace = new("PersonSegmenter.Schedule");
 			trace.Counter("PersonSegmenter.BatchSize", batch);
 			using ProfilerMarker.AutoScope marker = ScheduleMarker.Auto();
 			lastPixel = image.lastPixel;
+			this.first = first;
+			this.second = second;
 			count = batch;
 
 			// Finish all reads from borrowed camera memory before returning it to the provider.
@@ -213,11 +237,14 @@ namespace Anaglyph.XR.VisualLocalization
 			new MaskJob
 			{
 				logits = logits.AsReadOnlyNativeArray(), checks = checks.AsReadOnlyNativeArray(),
-				windows = windows, lastPixel = lastPixel, pixels = binary, results = results, count = count
+				windows = windows, lastPixel = lastPixel, pixels = binary, results = results, count = count,
+				first = first, second = second
 			}.Run();
 			logits = null;
 			checks = null;
 		}
+
+		public bool ForegroundOnly(int slot) => results[slot].foregroundOnly;
 
 		public Observation CopyResult(int slot, NativeArray<byte> pixels, out Vector2 centroid)
 		{
@@ -445,6 +472,8 @@ namespace Anaglyph.XR.VisualLocalization
 		[BurstCompile]
 		private struct MaskJob : IJob
 		{
+			private const int MinSupport = 41;
+			public Occluder first, second;
 			[ReadOnly] public NativeArray<float>.ReadOnly logits, checks;
 			[ReadOnly] public NativeArray<Window> windows;
 			[WriteOnly] public NativeArray<byte> pixels;
@@ -474,6 +503,9 @@ namespace Anaglyph.XR.VisualLocalization
 				Window window = windows[slot];
 				float2 extent = (math.abs(window.right) + math.abs(window.down)) * 0.5f;
 				bool clipped = math.any(window.center - extent < 0) || math.any(window.center + extent > (float2)lastPixel);
+				bool checkFirst = first.Intersects(window.center, extent);
+				bool checkSecond = second.Intersects(window.center, extent);
+				int firstCount = 0, secondCount = 0;
 				int3 sums = 0;
 				for (int y = 0; y < Size; y++)
 				{
@@ -500,13 +532,28 @@ namespace Anaglyph.XR.VisualLocalization
 						float bottom = math.lerp(logits[y1 + x0], logits[y1 + x1], tx);
 						float value = math.lerp(top, bottom, ty);
 						pixels[pixel] = (byte)(value >= 0 ? 255 : 0);
-						if (value >= 1.046f) sums += new int3(x, y, 1);
+						if (!(value >= 1.046f)) continue;
+						sums += new int3(x, y, 1);
+						if (checkFirst || checkSecond)
+						{
+							float2 uv = (new float2(x, y) + 0.5f) / Size - 0.5f;
+							float2 p = window.center + uv.x * window.right + uv.y * window.down;
+							if (checkFirst && first.Covers(p)) firstCount++;
+							if (checkSecond && second.Covers(p)) secondCount++;
+						}
 					}
 				}
-				if (sums.z < 41) return default;
+				if (sums.z < MinSupport) return default;
 				float2 center = ((float2)sums.xy / sums.z + 0.5f) / Size - 0.5f;
 				if (math.abs(center.x) * 1.0472f > 0.245f) return default;
-				return new Result { observation = Observation.Accepted, centroid = center };
+				// A distant player can fit inside the projected hand. Require a hand-sized prediction too.
+				float supportArea = math.abs(window.right.x * window.down.y - window.right.y * window.down.x) * sums.z / MaskPixels;
+				return new Result
+				{
+					observation = Observation.Accepted, centroid = center,
+					foregroundOnly = (firstCount * 10 >= sums.z * 9 && supportArea >= first.radius * first.radius) ||
+					                 (secondCount * 10 >= sums.z * 9 && supportArea >= second.radius * second.radius)
+				};
 			}
 		}
 	}
