@@ -80,8 +80,8 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: d5a57f767e5e46a458fc5d3c628d0cbb, type: 3}
-  m_Name:
-  m_EditorClassIdentifier:
+  m_Name: 
+  m_EditorClassIdentifier: 
   GlobalObjectIdHash: 461517497
   InScenePlacedSourceGlobalObjectIdHash: 4012302400
   m_InScenePlacedDisabledByDefault: 0
@@ -107,8 +107,8 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 065fb88f6928a064f86e464bdb1b7956, type: 3}
-  m_Name:
-  m_EditorClassIdentifier:
+  m_Name: 
+  m_EditorClassIdentifier: 
   ShowTopMostFoldoutHeaderGroup: 1
   teamSync:
     UpdateTraits:
@@ -128,12 +128,13 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: b330ff1749b548d98cd4c54548323654, type: 3}
-  m_Name:
-  m_EditorClassIdentifier:
+  m_Name: 
+  m_EditorClassIdentifier: 
   ShowTopMostFoldoutHeaderGroup: 1
   stance: {fileID: 1204846901129740359}
   helmet: {fileID: 5853748344893477298}
   pose: {fileID: 5505298259401928890}
+  debrisPrefab: {fileID: 6948169003688216009, guid: 0b69cf364adee4a4589e845289896441, type: 3}
   weaponPrefab: {fileID: 8242900615192415701, guid: 2c9a29e259b6e4a5f8875bc0b55c30fc, type: 3}
   bulletPrefab: {fileID: 6335627118381249066, guid: adc581b48dccfb24ebccf6aaa9b8df75, type: 3}
 --- !u!195 &5269422346085259457
@@ -145,7 +146,7 @@ NavMeshAgent:
   m_GameObject: {fileID: 1881905762339889209}
   m_Enabled: 0
   m_AgentTypeID: 0
-  m_Radius: 0.38
+  m_Radius: 0.16
   m_Speed: 2.8
   m_Acceleration: 6
   avoidancePriority: 50
@@ -195,8 +196,8 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: e96cb6065543e43c4a752faaa1468eb1, type: 3}
-  m_Name:
-  m_EditorClassIdentifier:
+  m_Name: 
+  m_EditorClassIdentifier: 
   ShowTopMostFoldoutHeaderGroup: 1
   NetworkTransformExpanded: 0
   AutoOwnerAuthorityTickOffset: 1
@@ -334,8 +335,8 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: de906b0a9e4e02d4cb6ed9ea738b7abe, type: 3}
-  m_Name:
-  m_EditorClassIdentifier:
+  m_Name: 
+  m_EditorClassIdentifier: 
   defaultTeam: 0
   multiply: 1
   OnColorSet:
@@ -372,8 +373,8 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: b7dfcece3f4440058d1eb3e4956f63a0, type: 3}
-  m_Name:
-  m_EditorClassIdentifier:
+  m_Name: 
+  m_EditorClassIdentifier: 
   multiplier: 2
 --- !u!1001 &5236659218867469390
 PrefabInstance:

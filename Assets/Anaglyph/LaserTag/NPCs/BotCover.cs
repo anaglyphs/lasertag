@@ -38,6 +38,7 @@ namespace Anaglyph.LaserTag.NPCs
 		private readonly Bot self;
 		private readonly float scale;
 		private readonly float stepHeight;
+		private readonly float travelRadius;
 		private readonly BotSquad squad;
 		private Vector3 flank;
 		private NavMeshPath path = new();
@@ -79,11 +80,12 @@ namespace Anaglyph.LaserTag.NPCs
 			wallMask = LayerMask.GetMask(WallPiece.SolidLayerName);
 		}
 
-		public BotCover(Bot self, BotSquad squad, float stepHeight)
+		public BotCover(Bot self, BotSquad squad, NavMeshAgent agent)
 		{
 			this.self = self;
 			scale = self.BodyScale;
-			this.stepHeight = stepHeight;
+			stepHeight = NavMesh.GetSettingsByID(agent.agentTypeID).agentClimb;
+			travelRadius = agent.radius;
 			this.squad = squad;
 		}
 
@@ -177,7 +179,8 @@ namespace Anaglyph.LaserTag.NPCs
 			using AndroidTrace trace = new("BotCover.TryPatrol");
 			result = default;
 			travelDistance = 0;
-			if (!agent.CalculatePath(goal, route) || route.status != NavMeshPathStatus.PathComplete) return false;
+			// A partial path can guide patrol probes. Each chosen stop still needs a complete route.
+			if (!agent.CalculatePath(goal, route) || route.status == NavMeshPathStatus.PathInvalid) return false;
 			int length = route.GetCornersNonAlloc(corners);
 			if (length < 2) return false;
 
@@ -483,9 +486,9 @@ namespace Anaglyph.LaserTag.NPCs
 				if (!TryRoute(agent, candidate.stop, out int length, out float distance, 1.8f) ||
 				    distance > 13 || distance > Vector3.Distance(start, candidate.stop) * 1.65f + 1) continue;
 				bool clear = true;
-				for (int j = 1; j < length; j++)
+				for (int j = 1; j < length - 1; j++)
 				{
-					if (CanStand(corners[j])) continue;
+					if (CanPass(corners[j])) continue;
 					clear = false;
 					break;
 				}
@@ -541,12 +544,14 @@ namespace Anaglyph.LaserTag.NPCs
 
 		public bool CanStand(Vector3 feet) => FitsAt(feet, StandingHeight * scale);
 
-		public static bool FitsAt(Vector3 feet, float height = 1.76f) =>
+		private bool CanPass(Vector3 feet) => FitsAt(feet, StandingHeight * scale, travelRadius);
+
+		public static bool FitsAt(Vector3 feet, float height = 1.76f, float radius = 0.21f) =>
 			HasFloor(feet) &&
-			!Physics.CheckCapsule(feet + Vector3.up * 0.32f, feet + Vector3.up * (height - 0.21f),
-				0.21f, scanMask, QueryTriggerInteraction.Ignore) &&
-			!Physics.CheckCapsule(feet + Vector3.up * 0.18f, feet + Vector3.up * (height - 0.21f),
-				0.21f, wallMask, QueryTriggerInteraction.Ignore);
+			!Physics.CheckCapsule(feet + Vector3.up * (radius + 0.11f), feet + Vector3.up * (height - radius),
+				radius, scanMask, QueryTriggerInteraction.Ignore) &&
+			!Physics.CheckCapsule(feet + Vector3.up * (radius - 0.03f), feet + Vector3.up * (height - radius),
+				radius, wallMask, QueryTriggerInteraction.Ignore);
 
 		// A wall scanned from just one side can have triangles facing only that way.
 		public bool Clear(Vector3 from, Vector3 to) =>
@@ -558,19 +563,20 @@ namespace Anaglyph.LaserTag.NPCs
 		public bool CanTraverse(Vector3 from, Vector3 to, float height)
 		{
 			Vector3 step = to - from;
-			float top = Mathf.Max(0.18f, height - 0.18f);
-			float bottom = Mathf.Min(stepHeight + 0.18f, top);
+			float top = Mathf.Max(travelRadius, height - travelRadius);
+			float bottom = Mathf.Min(stepHeight + travelRadius, top);
 			return !Physics.CapsuleCast(from + Vector3.up * bottom, from + Vector3.up * top,
-				       0.18f, step, step.magnitude, scanMask, QueryTriggerInteraction.Ignore) &&
+				       travelRadius, step, step.magnitude, scanMask, QueryTriggerInteraction.Ignore) &&
 			       !CrossesWall(from, to, height);
 		}
 
 		// The scan allows stairs. Placed walls block even below the agent's step height.
-		private static bool CrossesWall(Vector3 from, Vector3 to, float height)
+		private bool CrossesWall(Vector3 from, Vector3 to, float height)
 		{
 			Vector3 step = to - from;
-			return Physics.CapsuleCast(from + Vector3.up * 0.18f, from + Vector3.up * Mathf.Max(0.18f, height - 0.18f),
-				0.18f, step, step.magnitude, wallMask, QueryTriggerInteraction.Ignore);
+			float top = Mathf.Max(travelRadius, height - travelRadius);
+			return Physics.CapsuleCast(from + Vector3.up * travelRadius, from + Vector3.up * top,
+				travelRadius, step, step.magnitude, wallMask, QueryTriggerInteraction.Ignore);
 		}
 
 		public bool BodyVisible(Vector3 feet, Vector3 up, float depth, Vector3 eye) =>
@@ -961,8 +967,7 @@ namespace Anaglyph.LaserTag.NPCs
 			for (int i = 1; length > 1 && i <= 3; i++)
 			{
 				Vector3 point = PointOnRoute(length, distance * i / 4, out _);
-				if (!TrySample(origin, point, 0.3f, out NavMeshHit hit) ||
-				    !CanStand(hit.position)) return;
+				if (!TrySample(origin, point, 0.3f, out NavMeshHit hit) || !CanPass(hit.position)) return;
 				point = hit.position;
 				candidate.score -= squad.Memory.Risk(point, out _) * 2;
 				candidate.score -= Mathf.Max(0, 1.8f - squad.Spacing(self, point)) * 1.5f;

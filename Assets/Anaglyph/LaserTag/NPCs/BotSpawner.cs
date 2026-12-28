@@ -17,9 +17,10 @@ namespace Anaglyph.LaserTag.NPCs
 
 		private readonly List<Bot> bots = new();
 		private readonly Queue<float> respawns = new();
+		private readonly Queue<(Base home, int probe)> spawnBases = new();
+		private Base lastSpawnBase;
 		private BotSquad squad;
 		private BulletPool bullets;
-		private NavMeshPath spawnPath;
 		private EnvMesher mesher;
 		private int scan;
 		private byte team;
@@ -57,8 +58,8 @@ namespace Anaglyph.LaserTag.NPCs
 		{
 			squad = new BotSquad(bots);
 			bullets = BulletPool.Instance;
-			spawnPath = new();
-			spawnSpacing = prefab.GetComponent<NavMeshAgent>().radius * 2 + 0.04f;
+			// Leave shoulder room at spawn even when agents can squeeze through narrower gaps.
+			spawnSpacing = Mathf.Max(0.56f, prefab.GetComponent<NavMeshAgent>().radius * 2 + 0.04f);
 			mesher = EnvMesher.Instance;
 			Subscribe();
 		}
@@ -111,6 +112,8 @@ namespace Anaglyph.LaserTag.NPCs
 
 		private void Clear()
 		{
+			spawnBases.Clear();
+			lastSpawnBase = null;
 			if (didStart) squad.Clear();
 			TrimTo(0);
 		}
@@ -160,16 +163,17 @@ namespace Anaglyph.LaserTag.NPCs
 		private void SpawnWave(int count)
 		{
 			using AndroidTrace trace = new("BotSpawner.SpawnWave");
-			Base home = null;
+			spawnBases.Clear();
+			int start = -1;
 			Base enemy = null;
-			int homes = 0, enemies = 0;
+			int enemies = 0;
 			foreach (Base location in Base.AllBases)
 			{
 				if (!location || !location.isActiveAndEnabled || location.Team == 0) continue;
 				if (location.Team == team)
 				{
-					homes++;
-					if (Random.Range(0, homes) == 0) home = location;
+					spawnBases.Enqueue((location, 0));
+					if (location == lastSpawnBase) start = spawnBases.Count;
 				}
 				else
 				{
@@ -178,34 +182,37 @@ namespace Anaglyph.LaserTag.NPCs
 				}
 			}
 
-			if (!home || !enemy || !TryBaseFloor(enemy, Vector3.zero, out Vector3 goal)) return;
+			if (spawnBases.Count == 0 || !enemy) return;
+			if (!TryBaseFloor(enemy, Vector3.zero, out Vector3 goal)) goal = enemy.transform.position;
+
+			// Continue the rotation across single-bot respawns and retries.
+			if (start < 0) start = Random.Range(0, spawnBases.Count);
+			for (int i = 0; i < start; i++) spawnBases.Enqueue(spawnBases.Dequeue());
 
 			float angle = Random.Range(0, 360f);
-			int first = bots.Count;
-			int slots = Mathf.Min(count, 7);
-			int pathsChecked = 0;
-			for (int i = 0; i <= slots + 7 && bots.Count - first < count; i++)
+			int slots = Mathf.Min(7, Mathf.CeilToInt((float)count / spawnBases.Count));
+			while (count > 0 && spawnBases.Count > 0)
+			{
+				(Base home, int probe) = spawnBases.Dequeue();
+				if (!TrySpawnAt(home, goal, angle, slots, ref probe)) continue;
+				lastSpawnBase = home;
+				count--;
+				spawnBases.Enqueue((home, probe));
+			}
+		}
+
+		private bool TrySpawnAt(Base home, Vector3 goal, float angle, int slots, ref int probe)
+		{
+			while (probe <= slots + 7)
 			{
 				// Fill a ring, then its center and any gaps left by obstacles.
-				bool center = i == (count == 1 ? 0 : slots);
+				int i = probe++;
+				bool center = i == (slots == 1 ? 0 : slots);
 				float yaw = i <= slots ? 360f * i / slots : 360f * (i - slots - 0.5f) / 7;
 				Vector3 direction = Quaternion.Euler(0, angle + yaw, 0) * Vector3.forward;
 				Vector3 offset = center ? Vector3.zero : direction * 0.95f;
 				if (!TryBaseFloor(home, offset, out Vector3 position) || !HasSeparation(position) ||
 				    !BotCover.FitsAt(position)) continue;
-
-				// A direct link to the first spawn establishes the same route to the enemy base.
-				if (bots.Count == first || NavMesh.Raycast(position, bots[first].transform.position, out _, NavMesh.AllAreas))
-				{
-					if (pathsChecked >= 2)
-					{
-						if (bots.Count == first) return;
-						continue;
-					}
-					pathsChecked++;
-					if (!NavMesh.CalculatePath(position, goal, NavMesh.AllAreas, spawnPath) ||
-					    spawnPath.status != NavMeshPathStatus.PathComplete) continue;
-				}
 
 				Vector3 facing = Vector3.ProjectOnPlane(goal - position, Vector3.up);
 				if (facing.sqrMagnitude < 0.01f) facing = direction;
@@ -213,7 +220,9 @@ namespace Anaglyph.LaserTag.NPCs
 				bots.Add(bot);
 				bot.Despawned += HandleDespawn;
 				bot.Spawn(team, goal, squad);
+				return true;
 			}
+			return false;
 		}
 
 		private bool TryBaseFloor(Base location, Vector3 offset, out Vector3 floor)

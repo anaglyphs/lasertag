@@ -22,6 +22,7 @@ namespace Anaglyph.LaserTag.NPCs
 		[SerializeField] private Transform stance;
 		[SerializeField] private Transform helmet;
 		[SerializeField] private BotPose pose;
+		[SerializeField] private BotDebris debrisPrefab;
 		[SerializeField] private WeaponVisual weaponPrefab;
 		[SerializeField] private GameObject bulletPrefab;
 		private const float StartingHealth = 150;
@@ -177,7 +178,7 @@ namespace Anaglyph.LaserTag.NPCs
 		{
 			bullets = BulletPool.Instance;
 			if (!IsOwner) return;
-			cover = new BotCover(this, squad, NavMesh.GetSettingsByID(agent.agentTypeID).agentClimb);
+			cover = new BotCover(this, squad, agent);
 			prediction = new BotPrediction(cover, bulletPrefab.GetComponent<Bullet>().MetersPerSecond);
 			path = new();
 			agent.enabled = true;
@@ -1344,7 +1345,7 @@ namespace Anaglyph.LaserTag.NPCs
 			Vector3? failedCover = Reserved is BotCover.Position spot && spot.hasCover &&
 			                       (spot.stop - transform.position).sqrMagnitude < 3 ? spot.stop : null;
 			squad.ReportLoss(this, shooter, transform.position, previousStep, failedCover);
-			ShowDeathRpc(hit);
+			BreakApartRpc(hit, agent.isOnNavMesh ? agent.velocity : Vector3.zero);
 			NetworkObject.Despawn();
 			MatchReferee.Instance.Score(shooter.Team, MatchReferee.Settings.pointsPerKill);
 		}
@@ -1360,11 +1361,13 @@ namespace Anaglyph.LaserTag.NPCs
 		}
 
 		[Rpc(SendTo.Everyone, InvokePermission = RpcInvokePermission.Owner)]
-		private void ShowDeathRpc(ProjectileHit hit)
+		private void BreakApartRpc(ProjectileHit hit, Vector3 velocity)
 		{
 			if (!PlayerHeadsetStatus.LocalViewAligned) return;
 			Vector3 impact = ShowHit(hit);
 			BulletPool.Instance.ShowDeath(impact, hit.damage.playerID);
+			BotDebris debris = Instantiate(debrisPrefab, stance.position, Quaternion.identity);
+			debris.Scatter(stance, helmet, impact, velocity, NetworkObjectId);
 		}
 	}
 }
