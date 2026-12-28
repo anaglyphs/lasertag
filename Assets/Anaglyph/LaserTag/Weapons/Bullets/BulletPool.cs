@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Anaglyph.LaserTag.Player;
 using Anaglyph.Netcode;
 using Anaglyph.Netcode.SyncVariables;
+using Anaglyph.XR;
 using UnityEngine;
 using UnityEngine.Pool;
 
@@ -21,6 +22,7 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 		[Tooltip("Every bullet a weapon may fire. Shots name their bullet by its place in this list, so it must match on every headset.")]
 		[SerializeField] private Bullet[] prefabs = Array.Empty<Bullet>();
 		[SerializeField, Min(0)] private int prewarmPerPrefab = 20;
+		[SerializeField] private HitMarker hitMarker = new();
 		private BulletHitEffects hitEffects;
 
 		private struct ShotMessage
@@ -133,9 +135,11 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 			ShotLaunched.Invoke(owner, message.shot);
 		}
 
-		public void ShowHit(ProjectileHit hit, bool surface = false)
+		public void ShowHit(ProjectileHit hit, bool surface = false, bool selfHit = false)
 		{
 			if (!PlayerHeadsetStatus.LocalViewAligned) return;
+			if (!selfHit && hit.damage.playerID == SyncBus.LocalClientId)
+				hitMarker.Show(hit.position, killed: false);
 			if (!surface) hitEffects.Flash(hit.position);
 			if (hit.direction == Vector3.zero) return;
 
@@ -156,7 +160,23 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 		public void ShowDeath(Vector3 point, ulong? killerId)
 		{
 			if (!PlayerHeadsetStatus.LocalViewAligned) return;
-			hitEffects.DeathBurst(point, killerId == SyncBus.LocalClientId);
+			bool localKill = killerId == SyncBus.LocalClientId;
+			if (localKill) hitMarker.Show(point, killed: true);
+			hitEffects.DeathBurst(point, localKill);
+		}
+
+		private void OnDisable() => hitMarker.Clear();
+
+		private void LateUpdate()
+		{
+			if (!hitMarker.Active) return;
+			Camera camera = MainXRRig.Camera;
+			if (!camera || !SyncBus.Active || !PlayerHeadsetStatus.LocalViewAligned)
+			{
+				hitMarker.Clear();
+				return;
+			}
+			hitMarker.Draw(camera);
 		}
 
 		public void Release(Bullet bullet)

@@ -310,7 +310,7 @@ namespace Anaglyph.LaserTag.Player
 				BotShotLanded.Invoke(this, hit.shotId);
 			if (!ApplyDamage(data.damage, data.playerID, hit.position)) return;
 			PlayerMasks.Recording?.Damage(this, hit);
-			BulletPool.Instance.ShowHit(hit);
+			BulletPool.Instance.ShowHit(hit, selfHit: data.playerID == OwnerClientId);
 			// A player caught in their own blast gets no hit sound.
 			if (NetworkManager.LocalClientId == data.playerID && data.playerID != OwnerClientId)
 				IDamageable.NotifyDamageDealt(hit.position, this, data);

@@ -233,6 +233,11 @@ MonoBehaviour:
   - {fileID: 1791812680202657357, guid: adc581b48dccfb24ebccf6aaa9b8df75, type: 3}
   - {fileID: 1791812680202657357, guid: 1044dfb14e2dc460fa988ddc9fafe43f, type: 3}
   prewarmPerPrefab: 20
+  hitMarker:
+    hitSpan: 0.2
+    strokeWidth: 0.009
+    hitSeconds: 0.1
+    killSeconds: 0.17
 --- !u!114 &3187926234773291253
 MonoBehaviour:
   m_ObjectHideFlags: 0
