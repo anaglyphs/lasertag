@@ -175,6 +175,14 @@ namespace Anaglyph.XR.SharedSpaces
 		private bool ownEdgesSolved;
 		// where this headset places its own newest knots itself, between the solves everyone shares: only its rig goes by it
 		private const int LocallyPlacedKnots = 6, MostOwnUntoldEdges = 64;
+		private readonly List<int> tipWindow = new(LocallyPlacedKnots);
+		private readonly List<int> tipEdgeIndices = new(64);
+		private readonly Dictionary<int, int> tipIndex = new(64);
+		private NativeList<KeyframeGraphKnot> placedKnots = new(64, Allocator.Persistent);
+		private NativeList<double4> placedState = new(64, Allocator.Persistent);
+		private NativeList<KeyframeEdge> placedEdges = new(64, Allocator.Persistent);
+		private NativeList<KeyframeEdgeWeight> placedWeights = new(64, Allocator.Persistent);
+		private NativeArray<double> tipStep = new(1, Allocator.Persistent);
 		private int localTipKnot = -1, localTipGeneration = -1;
 		private double4 localTip;
 		// edges have come since the tip was last placed
@@ -304,6 +312,11 @@ namespace Anaglyph.XR.SharedSpaces
 			inliersOfA.Dispose();
 			edgeResult.Dispose();
 			largestStep.Dispose();
+			placedKnots.Dispose();
+			placedState.Dispose();
+			placedEdges.Dispose();
+			placedWeights.Dispose();
+			tipStep.Dispose();
 			solveKnots.Dispose();
 			solveEdges.Dispose();
 			solveWeights.Dispose();
@@ -330,6 +343,8 @@ namespace Anaglyph.XR.SharedSpaces
 			knotByKey.Clear();
 			knotByPlace.Clear();
 			lastKnotGeneration = lastOwnKnot = tipKnot = localTipKnot = -1;
+			tipWindow.Clear();
+			tipEdgeIndices.Clear();
 			ownUntoldEdges.Clear();
 			ownEdgesSolved = false;
 			linkKey = 0;
@@ -381,6 +396,13 @@ namespace Anaglyph.XR.SharedSpaces
 			for (int e = edges.Length - 1; e >= 0; e--)
 				if (ByForgotten(keys[edges[e].knotA]) || ByForgotten(keys[edges[e].knotB]))
 					edges.RemoveAtSwapBack(e);
+
+			// Swap-back removals change the surviving edges' indices.
+			tipEdgeIndices.Clear();
+			for (int i = 0; i < edges.Length; i++)
+				if (TouchesTip(edges[i])) tipEdgeIndices.Add(i);
+			ownUntoldEdges.RemoveAll(e => ByForgotten(e.keyA) || ByForgotten(e.keyB));
+			tipIsStale = true;
 
 			if (ByForgotten(keyB)) ClearPasses();
 			waitingEdges.RemoveAll(e => ByForgotten(e.keyA) || ByForgotten(e.keyB));
@@ -448,6 +470,7 @@ namespace Anaglyph.XR.SharedSpaces
 			knotByPlace[place] = index;
 			lastKnotGeneration = generation;
 			lastOwnKnot = index;
+			AdvanceTip(index, newTrack);
 			if (SyncBus.Active)
 				knotsToSend.Add(new KnotMessage
 				{
@@ -582,7 +605,7 @@ namespace Anaglyph.XR.SharedSpaces
 		/// <summary>An edge any headset has measured. The authority takes it and tells everyone; anyone else sends it there, and holds it when it comes back.</summary>
 		public void AddEdge(ulong a, ulong b, in KeyframeEdge edge)
 		{
-			if (a == b) return;
+			if (a == b || IsForgotten(KnotKeys.Owner(a)) || IsForgotten(KnotKeys.Owner(b))) return;
 			EdgeMessage message = new() { keyA = a, keyB = b, edge = edge };
 			bool own = KnotKeys.Owner(a) == Owner || KnotKeys.Owner(b) == Owner;
 			if (!SyncBus.IsAuthority)
@@ -627,18 +650,32 @@ namespace Anaglyph.XR.SharedSpaces
 			e.knotB = indexB;
 			// past capacity one goes at random: what any one pair of views says is said again by others.
 			// What ties a track to the graph is said only once
-			if (edges.Length >= settings.maxEdges)
+			int slot = edges.Length;
+			if (edges.Length > 0 && edges.Length >= settings.maxEdges)
 			{
 				uint at = seed++ * 2654435761u % (uint)edges.Length;
 				int scanned = 0;
 				while (edges[(int)at].inliers < 0 && ++scanned < edges.Length) at = (at + 1) % (uint)edges.Length;
 				bool onlyTiesLeft = edges[(int)at].inliers < 0;
 				// with nothing left to replace, a tie still goes in and a view's edge is dropped
-				if (!onlyTiesLeft) edges[(int)at] = e;
-				else if (e.inliers < 0) edges.Add(e);
-				else return true;
+				if (!onlyTiesLeft) slot = (int)at;
+				else if (e.inliers >= 0) return true;
 			}
-			else edges.Add(e);
+			if (slot == edges.Length)
+			{
+				edges.Add(e);
+				if (TouchesTip(e)) tipEdgeIndices.Add(slot);
+			}
+			else
+			{
+				edges[slot] = e;
+				int i = tipEdgeIndices.BinarySearch(slot);
+				if (TouchesTip(e))
+				{
+					if (i < 0) tipEdgeIndices.Insert(~i, slot);
+				}
+				else if (i >= 0) tipEdgeIndices.RemoveAt(i);
+			}
 			edgesSinceSolve++;
 			Revision++;
 			return true;
@@ -823,6 +860,48 @@ namespace Anaglyph.XR.SharedSpaces
 			return true;
 		}
 
+		private bool TouchesTip(in KeyframeEdge edge) => edge.knotA != edge.knotB &&
+			(tipWindow.Contains(edge.knotA) && !knots[edge.knotA].isFixed ||
+			 tipWindow.Contains(edge.knotB) && !knots[edge.knotB].isFixed);
+
+		private void AdvanceTip(int knot, bool newTrack)
+		{
+			if (newTrack)
+			{
+				tipWindow.Clear();
+				tipEdgeIndices.Clear();
+			}
+			else if (tipWindow.Count == LocallyPlacedKnots)
+			{
+				tipWindow.RemoveAt(0);
+				// No existing edge can name the knot that was just created.
+				int kept = 0;
+				for (int i = 0; i < tipEdgeIndices.Count; i++)
+				{
+					int index = tipEdgeIndices[i];
+					if (TouchesTip(edges[index])) tipEdgeIndices[kept++] = index;
+				}
+				tipEdgeIndices.RemoveRange(kept, tipEdgeIndices.Count - kept);
+			}
+
+			tipWindow.Add(knot);
+		}
+
+		private int IncludeTipKnot(int index, bool fixedNeighbor)
+		{
+			if (index < 0) return -1;
+			if (tipIndex.TryGetValue(index, out int local)) return local;
+			local = placedKnots.Length;
+			tipIndex.Add(index, local);
+			KeyframeGraphKnot knot = knots[index];
+			knot.isFixed |= fixedNeighbor;
+			knot.previous = fixedNeighbor || knot.previous < 0 ? -1 : tipIndex[knot.previous];
+			knot.next = -1;
+			placedKnots.Add(knot);
+			placedState.Add(state[index]);
+			return local;
+		}
+
 		/// <summary>
 		/// Places this headset's newest knots against everything else as the latest solve left it,
 		/// with every edge this headset has measured since, a joiner's before the authority has solved
@@ -835,59 +914,47 @@ namespace Anaglyph.XR.SharedSpaces
 			localTipKnot = -1;
 			if (!settings.enabled || lastOwnKnot < 0) return;
 
-			NativeArray<KeyframeGraphKnot> placedKnots = new(knots.Length, Allocator.TempJob);
-			for (int k = 0; k < knots.Length; k++)
-			{
-				KeyframeGraphKnot knot = knots[k];
-				knot.isFixed = true;
-				placedKnots[k] = knot;
-			}
+			tipIndex.Clear();
+			placedKnots.Clear();
+			placedState.Clear();
+			placedEdges.Clear();
+			placedWeights.Clear();
+			// Keep the same free-knot and edge order as the full graph. Only the first
+			// predecessor and endpoints of incident edges can constrain this walk.
+			IncludeTipKnot(knots[tipWindow[0]].previous, true);
+			foreach (int knot in tipWindow) IncludeTipKnot(knot, false);
 
-			for (int k = lastOwnKnot, n = 0; k >= 0 && n < LocallyPlacedKnots; k = knots[k].previous, n++) placedKnots[k] = knots[k];
-
-			NativeList<KeyframeEdge> placedEdges = new(64, Allocator.TempJob);
-			NativeList<KeyframeEdgeWeight> placedWeights = new(64, Allocator.TempJob);
-			// a track's tie to the graph alone says nothing its alignment didn't
 			bool measured = false;
 			EdgeWeighting weighting = new(settings);
 			void Take(KeyframeEdge edge)
 			{
-				if (edge.knotA == edge.knotB || placedKnots[edge.knotA].isFixed && placedKnots[edge.knotB].isFixed) return;
-				placedEdges.Add(edge);
 				placedWeights.Add(weighting.WeightOf(edge, knots[edge.knotB].origin, (float)state[edge.knotB].w));
+				edge.knotA = IncludeTipKnot(edge.knotA, true);
+				edge.knotB = IncludeTipKnot(edge.knotB, true);
+				placedEdges.Add(edge);
 				measured |= edge.inliers != LinkInliers;
 			}
 
-			for (int e = 0; e < edges.Length; e++) Take(edges[e]);
+			foreach (int e in tipEdgeIndices) Take(edges[e]);
 			foreach (EdgeMessage untold in ownUntoldEdges)
 			{
 				if (!knotByKey.TryGetValue(untold.keyA, out int a) || !knotByKey.TryGetValue(untold.keyB, out int b)) continue;
 				KeyframeEdge edge = untold.edge;
 				edge.knotA = a;
 				edge.knotB = b;
-				Take(edge);
+				if (TouchesTip(edge)) Take(edge);
 			}
 
-			if (measured)
+			if (!measured) return;
+			for (int i = 0; i < math.max(settings.iterations, 1); i++)
 			{
-				NativeArray<double4> placedState = new(state.AsArray(), Allocator.TempJob);
-				NativeArray<double> step = new(1, Allocator.TempJob);
-				for (int i = 0; i < math.max(settings.iterations, 1); i++)
-				{
-					SolveStep(placedKnots, placedEdges.AsArray(), placedWeights.AsArray(), placedState, step).Run();
-					if (step[0] <= SettledStep) break;
-				}
-
-				localTip = placedState[lastOwnKnot];
-				localTipKnot = lastOwnKnot;
-				localTipGeneration = lastKnotGeneration;
-				placedState.Dispose();
-				step.Dispose();
+				SolveStep(placedKnots.AsArray(), placedEdges.AsArray(), placedWeights.AsArray(), placedState.AsArray(), tipStep).Run();
+				if (tipStep[0] <= SettledStep) break;
 			}
 
-			placedKnots.Dispose();
-			placedEdges.Dispose();
-			placedWeights.Dispose();
+			localTip = placedState[tipIndex[lastOwnKnot]];
+			localTipKnot = lastOwnKnot;
+			localTipGeneration = lastKnotGeneration;
 		}
 
 		/// <summary>Whether the graph has anything to place this headset's tracking with.</summary>
