@@ -10,7 +10,8 @@ namespace Anaglyph.LaserTag.MapEditor
 	/// <summary>Projects the synchronized physical camera views onto the tracked controller.</summary>
 	internal sealed class ControllerProjection
 	{
-		private const long MaxAgeNs = 120_000_000;
+		private const long MaxCaptureAgeNs = 120_000_000;
+		private const long SnapshotHoldNs = 250_000_000;
 
 		private static readonly int CameraLeft = Shader.PropertyToID("_CameraLeft");
 		private static readonly int CameraRight = Shader.PropertyToID("_CameraRight");
@@ -32,7 +33,8 @@ namespace Anaglyph.LaserTag.MapEditor
 		private bool leftHand;
 		private int preparedFrame = -1;
 		private long retryAfter;
-		private long snapshotTime;
+		private long snapshotExposure;
+		private long snapshotReceived;
 		private Matrix4x4 modelToGrip;
 		private Material projected;
 		private Camera renderingCamera;
@@ -48,6 +50,7 @@ namespace Anaglyph.LaserTag.MapEditor
 		{
 			count = 0;
 			preparedFrame = -1;
+			retryAfter = 0;
 			ReleasePair();
 			InvalidateSnapshot();
 		}
@@ -100,7 +103,8 @@ namespace Anaglyph.LaserTag.MapEditor
 			if (preparedFrame != Time.frameCount || camera != MainXRRig.Camera || !camera.stereoEnabled) return;
 			ReleasePair();
 			long now = HeadPoseHistory.MonotonicNs();
-			if (snapshotTime != 0 && (now - snapshotTime > MaxAgeNs ||
+			// Capture latency must not consume the time available to bridge missed renders.
+			if (snapshotReceived != 0 && (now - snapshotReceived > SnapshotHoldNs ||
 			    !snapshots[0].IsCreated() || !snapshots[1].IsCreated())) InvalidateSnapshot();
 			if (now < retryAfter || !pair.TryAcquire(manager, out MetaPassthroughCamera.GpuFrame left,
 				    out MetaPassthroughCamera.GpuFrame right)) return;
@@ -111,7 +115,7 @@ namespace Anaglyph.LaserTag.MapEditor
 			Matrix4x4 modelToHead;
 			if (exposure > 0)
 			{
-				if (exposure <= snapshotTime || now - exposure > MaxAgeNs || !TryGetGrip(exposure, out Pose grip) ||
+				if (exposure <= snapshotExposure || now - exposure > MaxCaptureAgeNs || !TryGetGrip(exposure, out Pose grip) ||
 				    !heads.TryGetLocalPose(exposure, out Pose head)) return;
 				modelToHead = Matrix4x4.TRS(head.position, head.rotation, Vector3.one).inverse
 					* Matrix4x4.TRS(grip.position, grip.rotation, Vector3.one) * modelToGrip;
@@ -126,7 +130,7 @@ namespace Anaglyph.LaserTag.MapEditor
 			if (!PrepareEye(0, left, LensPosition.Left, modelToHead) ||
 			    !PrepareEye(1, right, LensPosition.Right, modelToHead))
 			{
-				retryAfter = now + 1_000_000_000;
+				retryAfter = now + 50_000_000;
 				return;
 			}
 
@@ -141,7 +145,8 @@ namespace Anaglyph.LaserTag.MapEditor
 			{
 				RenderTexture.active = previous;
 			}
-			snapshotTime = exposure > 0 ? exposure : now;
+			snapshotExposure = exposure;
+			snapshotReceived = now;
 			projected.SetMatrixArray(ModelToLens, modelToLens);
 			projected.SetVectorArray(Intrinsics, intrinsics);
 			projected.SetTexture(CameraLeft, snapshots[0]);
@@ -204,8 +209,9 @@ namespace Anaglyph.LaserTag.MapEditor
 
 		private void InvalidateSnapshot()
 		{
-			if (snapshotTime == 0) return;
-			snapshotTime = 0;
+			if (snapshotReceived == 0) return;
+			snapshotReceived = 0;
+			snapshotExposure = 0;
 			projected.SetFloat(HasPair, 0);
 			projected.SetTexture(CameraLeft, null);
 			projected.SetTexture(CameraRight, null);

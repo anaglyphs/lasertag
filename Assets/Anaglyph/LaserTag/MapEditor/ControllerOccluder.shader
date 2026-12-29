@@ -13,7 +13,7 @@ Shader "Anaglyph/Lasertag/Controller Occluder"
 		Tags { "RenderPipeline" = "UniversalPipeline" "Queue" = "Transparent-1" }
 		Pass
 		{
-			Blend SrcAlpha OneMinusSrcAlpha, One OneMinusSrcAlpha
+			Blend One OneMinusSrcAlpha
 			ZWrite On
 			ZTest LEqual
 
@@ -36,7 +36,6 @@ Shader "Anaglyph/Lasertag/Controller Occluder"
 			struct Attributes
 			{
 				float3 positionOS : POSITION;
-				float3 normalOS : NORMAL;
 				UNITY_VERTEX_INPUT_INSTANCE_ID
 			};
 
@@ -44,7 +43,6 @@ Shader "Anaglyph/Lasertag/Controller Occluder"
 			{
 				float4 positionCS : SV_POSITION;
 				float3 lensPosition : TEXCOORD0;
-				half3 lensNormal : TEXCOORD1;
 				UNITY_VERTEX_OUTPUT_STEREO
 			};
 
@@ -56,7 +54,6 @@ Shader "Anaglyph/Lasertag/Controller Occluder"
 				output.positionCS = TransformObjectToHClip(input.positionOS);
 				float4x4 modelToLens = _ModelToLens[unity_StereoEyeIndex];
 				output.lensPosition = mul(modelToLens, float4(input.positionOS, 1)).xyz;
-				output.lensNormal = mul((float3x3)modelToLens, input.normalOS);
 				return output;
 			}
 
@@ -67,12 +64,10 @@ Shader "Anaglyph/Lasertag/Controller Occluder"
 				if (_HasPair == 0 || input.lensPosition.z <= 0) return 0;
 				float4 k = _Intrinsics[unity_StereoEyeIndex];
 				float2 uv = k.zw + k.xy * input.lensPosition.xy / input.lensPosition.z;
-				float2 edge = min(uv, 1 - uv);
-				float facing = dot(normalize(input.lensNormal), -normalize(input.lensPosition));
-				half coverage = smoothstep(0.0, 0.25, facing) * saturate(min(edge.x, edge.y) * 64);
+				if (any(uv < 0) || any(uv > 1)) return 0;
 				UNITY_BRANCH if (unity_StereoEyeIndex == 0)
-					return half4(SAMPLE_TEXTURE2D_LOD(_CameraLeft, sampler_CameraLeft, uv, 0).rgb, coverage);
-				return half4(SAMPLE_TEXTURE2D_LOD(_CameraRight, sampler_CameraRight, uv, 0).rgb, coverage);
+					return half4(SAMPLE_TEXTURE2D_LOD(_CameraLeft, sampler_CameraLeft, uv, 0).rgb, 1);
+				return half4(SAMPLE_TEXTURE2D_LOD(_CameraRight, sampler_CameraRight, uv, 0).rgb, 1);
 			}
 			ENDHLSL
 		}
