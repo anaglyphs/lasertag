@@ -454,6 +454,10 @@ MonoBehaviour:
     m_Key: quest.downloading-adb
     m_Metadata:
       m_Items: []
+  - m_Id: 30601998510350354
+    m_Key: error.lan-host-start
+    m_Metadata:
+      m_Items: []
   m_Metadata:
     m_Items: []
   m_KeyGenerator:

@@ -88,15 +88,14 @@ namespace Anaglyph.LaserTag.Operator
 		{
 			error = null;
 
-			if (NetcodeManagement.State != NetcodeState.Disconnected)
-			{
-				error = MenuCopy.String("OperatorMenu", "error.already-hosting");
-				return false;
-			}
-
 			if (NetworkManager.Singleton == null)
 			{
 				error = MenuCopy.String("OperatorMenu", "error.network-unavailable");
+				return false;
+			}
+			if (!NetcodeManagement.CanStart)
+			{
+				error = MenuCopy.String("OperatorMenu", "error.already-hosting");
 				return false;
 			}
 
@@ -111,8 +110,9 @@ namespace Anaglyph.LaserTag.Operator
 
 			try
 			{
-				NetcodeManagement.Host(NetcodeManagement.Protocol.LAN);
-				return true;
+				if (NetcodeManagement.TryStartLanHost()) return true;
+				error = MenuCopy.String("OperatorMenu", "error.lan-host-start", NetcodeManagement.port);
+				return false;
 			}
 			catch (Exception exception)
 			{

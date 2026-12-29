@@ -36,7 +36,7 @@ namespace Anaglyph.Netcode
 
 		private readonly Socket requests;
 		private readonly WifiDirectGroup ownGroup;
-		private readonly WifiDirectGroup joinerGroup = new();
+		private readonly WifiDirectGroup joinerGroup;
 		private readonly int gamePort;
 		private readonly byte[] received = new byte[DirectTwoWayLink.LargestMessageBytes];
 
@@ -53,7 +53,16 @@ namespace Anaglyph.Netcode
 			this.ownGroup = ownGroup;
 			this.gamePort = gamePort;
 			requests = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp) { Blocking = false };
-			requests.Bind(new IPEndPoint(IPAddress.Any, DirectTwoWayLink.PortFor(gamePort)));
+			try
+			{
+				requests.Bind(new IPEndPoint(IPAddress.Any, DirectTwoWayLink.PortFor(gamePort)));
+				joinerGroup = new WifiDirectGroup();
+			}
+			catch
+			{
+				requests.Dispose();
+				throw;
+			}
 		}
 
 		/// <summary>Once a frame while hosting.</summary>

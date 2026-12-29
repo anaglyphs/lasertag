@@ -26,7 +26,7 @@ namespace Anaglyph.Netcode
 
 	public static class NetcodeManagement
 	{
-		public enum ErrorKind { JoinFailed, VersionMismatch, ServicesUnavailable, DirectNeedsWifi }
+		public enum ErrorKind { JoinFailed, VersionMismatch, ServicesUnavailable, DirectNeedsWifi, HostFailed }
 
 		public readonly struct Error
 		{
@@ -179,6 +179,7 @@ namespace Anaglyph.Netcode
 			cooldownDoneTime = 0;
 
 			_state = NetcodeState.Disconnected;
+			IsHosting = false;
 			StateChanged = delegate { };
 			ErrorRaised = delegate { };
 
@@ -239,6 +240,7 @@ namespace Anaglyph.Netcode
 		private static void EndAttempt()
 		{
 			bool failedToJoin = isAttemptingConnection;
+			bool hosting = IsHosting;
 			isAttemptingConnection = false;
 
 			LeaveDirectGroup();
@@ -246,8 +248,9 @@ namespace Anaglyph.Netcode
 			// a room whose network dropped by itself still counts this device as a member
 			LeaveCurrentSession();
 
-			if (failedToJoin)
-				RaiseJoinFailureError();
+			if (!failedToJoin) return;
+			if (hosting) ErrorRaised.Invoke(new Error(ErrorKind.HostFailed));
+			else RaiseJoinFailureError();
 		}
 
 		/// <summary>
@@ -323,28 +326,45 @@ namespace Anaglyph.Netcode
 		/// <summary>True from <see cref="Host"/> until the session ends.</summary>
 		public static bool IsHosting { get; private set; }
 
-		public static async void Host(Protocol protocol)
+		public static bool CanStart => State == NetcodeState.Disconnected && manager != null &&
+			!manager.IsListening && !manager.ShutdownInProgress;
+
+		public static bool TryStartLanHost()
 		{
-			if (State == NetcodeState.Disconnected) IsHosting = true;
+			if (!CanStart) return false;
+			IsHosting = true;
+			bool started = false;
+			try
+			{
+				UseLanTransport();
+				transport.SetConnectionData(GetLocalIPv4() ?? DefaultIP, port, DefaultIP);
+				started = manager.StartHost();
+				return started;
+			}
+			finally
+			{
+				if (!started) EndAttempt();
+			}
+		}
+
+		public static void Host(Protocol protocol)
+		{
+			if (!CanStart) return;
 			switch (protocol)
 			{
 				case Protocol.LAN:
-					UseLanTransport();
-					transport.SetConnectionData(GetLocalIPv4(), port, DefaultIP);
-					manager.StartHost();
+					if (!TryStartLanHost()) ErrorRaised.Invoke(new Error(ErrorKind.HostFailed));
 					break;
 
 				case Protocol.UnityService:
+					IsHosting = true;
 					StartUnityServicesSession(null);
 					break;
 
 				case Protocol.Direct:
-					await StartDirectSession(OwnDirectSessionToken(), true);
+					StartDirectSession(OwnDirectSessionToken(), true).RunUntilCancelled();
 					break;
 			}
-
-			// the attempt never started
-			if (State == NetcodeState.Disconnected) IsHosting = false;
 		}
 
 		/// <summary>
@@ -365,13 +385,14 @@ namespace Anaglyph.Netcode
 		}
 
 		/// <summary>Joins the direct session a nearby host announced as <paramref name="sessionToken"/>.</summary>
-		public static async void ConnectDirect(string sessionToken) => await StartDirectSession(sessionToken, false);
+		public static void ConnectDirect(string sessionToken) =>
+			StartDirectSession(sessionToken, false).RunUntilCancelled();
 
-		private static async Task StartDirectSession(string sessionToken, bool asHost)
+		private static async Awaitable StartDirectSession(string sessionToken, bool asHost)
 		{
 			bool refusedRecently = sessionToken == directSessionTokenNotToJoin &&
 			                       Time.realtimeSinceStartup < refusedDirectJoinRetryTime;
-			if (State != NetcodeState.Disconnected || refusedRecently)
+			if (!CanStart || refusedRecently)
 				return;
 
 			if (!(asHost ? DirectHostingSupported : DirectJoiningSupported))
@@ -390,13 +411,14 @@ namespace Anaglyph.Netcode
 			}
 
 			CancellationToken ct = PrepareNextTask();
-			UseLanTransport();
-			DirectSessionToken = sessionToken;
-			State = NetcodeState.Connecting;
+			IsHosting = asHost;
 			isAttemptingConnection = true;
 
 			try
 			{
+				UseLanTransport();
+				DirectSessionToken = sessionToken;
+				State = NetcodeState.Connecting;
 				directGroup ??= new WifiDirectGroup();
 				if (asHost) directGroup.Create(networkName, passphrase);
 				else if (directJoinMethod == DirectJoinMethod.SystemPromptWithTwoWayLink) directGroup.Join(networkName, passphrase);
@@ -421,9 +443,21 @@ namespace Anaglyph.Netcode
 				if (asHost)
 				{
 					transport.SetConnectionData(directGroup.OwnerAddress, port, DefaultIP);
-					manager.StartHost();
-					directTwoWayLinkHost = new DirectTwoWayLinkHost(directGroup, port);
-					UpdateDirectTwoWayLinkHost(directTwoWayLinkHost);
+					// Older joiners can ask for a reverse link and fall back to the group if it is unavailable.
+					try
+					{
+						directTwoWayLinkHost = new DirectTwoWayLinkHost(directGroup, port);
+					}
+					catch (SocketException e)
+					{
+						Debug.LogWarning($"[DirectTwoWayLink] Hosting without a reverse link: {e.Message}");
+					}
+					if (!manager.StartHost())
+					{
+						EndAttempt();
+						return;
+					}
+					if (directTwoWayLinkHost != null) UpdateDirectTwoWayLinkHost(directTwoWayLinkHost);
 				}
 				else
 				{
@@ -439,20 +473,25 @@ namespace Anaglyph.Netcode
 
 					if (hostRelay != null) transport.SetConnectionData(hostRelay.Address.ToString(), (ushort)hostRelay.Port);
 					else transport.SetConnectionData(directGroup.OwnerAddress, port);
-					manager.StartClient();
+					if (!manager.StartClient())
+					{
+						EndAttempt();
+						return;
+					}
 				}
 
 				EndSessionWhenDirectGroupFails(ct);
 			}
-			catch (OperationCanceledException)
+			catch (OperationCanceledException) when (ct.IsCancellationRequested)
 			{
 				// whoever cancelled (Disconnect, a new attempt, app exit) owns the state now
 				Log($"Direct session {networkName} cancelled before it started");
-				LeaveDirectGroup();
 			}
 			catch (Exception e)
 			{
+				if (ct.IsCancellationRequested) return;
 				Debug.LogException(e);
+				if (manager.IsListening && !manager.ShutdownInProgress) manager.Shutdown();
 				if (directGroup != null && directGroup.UserRefused)
 				{
 					directSessionTokenNotToJoin = sessionToken;
@@ -525,6 +564,7 @@ namespace Anaglyph.Netcode
 
 		public static void ConnectLAN(string ip)
 		{
+			if (!CanStart) return;
 			UseLanTransport();
 
 			transport.SetConnectionData(ip, port);
@@ -532,7 +572,7 @@ namespace Anaglyph.Netcode
 			State = NetcodeState.Connecting;
 			isAttemptingConnection = true;
 
-			manager.StartClient();
+			if (!manager.StartClient()) EndAttempt();
 		}
 
 		/// <summary>
@@ -619,14 +659,15 @@ namespace Anaglyph.Netcode
 		private static async void StartUnityServicesSession(string roomCodeToJoin)
 		{
 			// checked before PrepareNextTask so a repeat call can't cancel the attempt in flight
-			if (State != NetcodeState.Disconnected)
+			if (!CanStart)
 				return;
 
+			CancellationToken ct = PrepareNextTask();
 			try
 			{
-				await StartUnityServicesSession(roomCodeToJoin, PrepareNextTask());
+				await StartUnityServicesSession(roomCodeToJoin, ct);
 			}
-			catch (OperationCanceledException)
+			catch (Exception) when (ct.IsCancellationRequested)
 			{
 				// whoever cancelled (Disconnect, a new attempt, app exit) owns the state now
 				Log("Cancelled connecting to Unity services");
@@ -691,10 +732,12 @@ namespace Anaglyph.Netcode
 
 			CurrentSession = session;
 			CurrentSessionName = session.Code ?? roomCodeToJoin ?? "";
-			CurrentSession.RemovedFromSession += delegate
+			session.RemovedFromSession += delegate
 			{
-				manager.Shutdown();
+				if (!ReferenceEquals(CurrentSession, session)) return;
 				CurrentSession = null;
+				if (manager.IsListening && !manager.ShutdownInProgress) manager.Shutdown();
+				EndAttempt();
 			};
 
 			if (manager.IsConnectedClient) MarkConnected();
@@ -755,7 +798,7 @@ namespace Anaglyph.Netcode
 		// completes once the room this device last left no longer counts it as a member
 		private static Task sessionLeave = Task.CompletedTask;
 
-		public static async void Disconnect()
+		public static void Disconnect()
 		{
 			taskCanceller?.Cancel();
 
@@ -763,18 +806,18 @@ namespace Anaglyph.Netcode
 			LeaveDirectGroup();
 			State = NetcodeState.Disconnected;
 
-			LeaveCurrentSession();
-			await sessionLeave;
-
-			manager.Shutdown();
+			// A services session stops its own transport before leaving the lobby.
+			if (CurrentSession != null) LeaveCurrentSession();
+			else if (manager.IsListening && !manager.ShutdownInProgress) manager.Shutdown();
 		}
 
 		private static void LeaveCurrentSession()
 		{
 			if (CurrentSession == null) return;
 
-			sessionLeave = LeaveIgnoringErrors(CurrentSession);
+			ISession session = CurrentSession;
 			CurrentSession = null;
+			sessionLeave = LeaveIgnoringErrors(session);
 		}
 
 		private static async Task LeaveIgnoringErrors(ISession session)
@@ -786,6 +829,9 @@ namespace Anaglyph.Netcode
 			catch (SessionException e)
 			{
 				Debug.LogException(e);
+				if (State == NetcodeState.Disconnected && manager && manager.NetworkConfig.UseCMBService &&
+					manager.IsListening && !manager.ShutdownInProgress)
+					manager.Shutdown();
 			}
 		}
 

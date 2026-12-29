@@ -39,6 +39,7 @@ namespace Anaglyph.LaserTag.Interface
 				NetcodeManagement.ErrorKind.VersionMismatch => "build",
 				NetcodeManagement.ErrorKind.ServicesUnavailable => "relay",
 				NetcodeManagement.ErrorKind.DirectNeedsWifi => "wifi-off",
+				NetcodeManagement.ErrorKind.HostFailed => "host",
 				_ => "join"
 			};
 			Show(LocalizedError("ConnectionMenu", $"error.{key}-title", $"error.{key}-details",

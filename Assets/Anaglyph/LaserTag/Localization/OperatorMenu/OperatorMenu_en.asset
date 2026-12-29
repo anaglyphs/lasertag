@@ -410,6 +410,10 @@ MonoBehaviour:
     m_Localized: 'Downloading ADB… {0}%'
     m_Metadata:
       m_Items: []
+  - m_Id: 30601998510350354
+    m_Localized: 'Could not host. Check that UDP port {0} is available.'
+    m_Metadata:
+      m_Items: []
   references:
     version: 2
     RefIds:
