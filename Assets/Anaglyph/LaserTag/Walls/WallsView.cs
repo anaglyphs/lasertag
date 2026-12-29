@@ -31,9 +31,7 @@ namespace Anaglyph.LaserTag.Walls
 
 		private readonly List<WallPiece> segmentPieces = new();
 		private readonly List<WallPiece> nodePieces = new();
-		private readonly Dictionary<int, WallNode> nodes = new();
 		private readonly Dictionary<int, float> nodeHeights = new();
-		private readonly List<(WallSegment segment, WallNode from, WallNode to)> segments = new();
 		// each node's walls, counterclockwise seen from above
 		private readonly Dictionary<int, List<Spoke>> spokes = new();
 		private readonly Stack<List<Spoke>> spareSpokeLists = new();
@@ -149,10 +147,9 @@ namespace Anaglyph.LaserTag.Walls
 
 		private void Rebuild()
 		{
-			Map map = SpaceManager.Instance != null ? SpaceManager.Instance.Map : null;
-			nodes.Clear();
+			MapWalls walls = SpaceManager.Instance.Walls;
+			IReadOnlyList<(WallSegment segment, WallNode from, WallNode to)> segments = walls.Segments;
 			nodeHeights.Clear();
-			segments.Clear();
 			foreach (List<Spoke> list in spokes.Values)
 			{
 				list.Clear();
@@ -160,18 +157,13 @@ namespace Anaglyph.LaserTag.Walls
 			}
 			spokes.Clear();
 
-			if (map != null)
+			for (int i = 0; i < segments.Count; i++)
 			{
-				foreach (WallNode node in map.wallNodes) nodes[node.id] = node;
-				foreach (WallSegment segment in map.wallSegments)
-				{
-					if (!nodes.TryGetValue(segment.from, out WallNode from) || !nodes.TryGetValue(segment.to, out WallNode to)) continue;
-					TallestAt(segment.from, segment.height);
-					TallestAt(segment.to, segment.height);
-					AddSpoke(segment.from, segments.Count, segment.height, to.position - from.position);
-					AddSpoke(segment.to, segments.Count, segment.height, from.position - to.position);
-					segments.Add((segment, from, to));
-				}
+				(WallSegment segment, WallNode from, WallNode to) = segments[i];
+				TallestAt(segment.from, segment.height);
+				TallestAt(segment.to, segment.height);
+				AddSpoke(segment.from, i, segment.height, to.position - from.position);
+				AddSpoke(segment.to, i, segment.height, from.position - to.position);
 			}
 			foreach (List<Spoke> list in spokes.Values) list.Sort((x, y) => x.angle.CompareTo(y.angle));
 
@@ -194,7 +186,7 @@ namespace Anaglyph.LaserTag.Walls
 			int nodeCount = 0;
 			if (MapEditor.MapEditor.IsActive)
 			{
-				foreach (WallNode node in nodes.Values)
+				foreach (WallNode node in walls.Nodes)
 				{
 					float height = nodeHeights.TryGetValue(node.id, out float tallest) ? tallest : MapEditorTool.WallHeight;
 					WallPiece piece = Piece(nodePieces, nodeCount++, nodePrefab);

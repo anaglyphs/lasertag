@@ -6,9 +6,8 @@ using UnityEngine;
 namespace Anaglyph.LaserTag.Maps
 {
 	/// <summary>
-	/// Edits the shown map's walls. The map document is the walls' only state: offline and on the
-	/// host an edit changes it at once; a client changes its copy at once too, so its own edits
-	/// show without a round trip, and asks the host, whose next publish replaces the copy.
+	/// Edits the shown map's walls. Drags and pending client edits use a separate preview.
+	/// Committing an edit or receiving the host's map replaces the preview.
 	/// Edit requests carry the map and its revision, so a request from a previous map is refused.
 	/// </summary>
 	public sealed class MapWalls
@@ -35,6 +34,11 @@ namespace Anaglyph.LaserTag.Maps
 
 		private readonly SpaceManager manager;
 		private readonly SyncEvent<Edit> editRequest = new("map.wall.edit", EventRoute.ToAuthority);
+		private readonly Map preview = new();
+		private bool previewing;
+		private bool resolved;
+		private readonly Dictionary<int, WallNode> nodes = new();
+		private readonly List<(WallSegment segment, WallNode from, WallNode to)> segments = new();
 
 		/// <summary>The shown map's walls changed here, by an edit or by its preview; a newly shown map raises <see cref="SpaceManager.MapChanged"/> instead.</summary>
 		public event Action Changed = delegate { };
@@ -43,7 +47,25 @@ namespace Anaglyph.LaserTag.Maps
 
 		public bool CanEdit => manager.Objects.CanEdit;
 
-		private Map Map => manager.Map;
+		private Map Map => previewing ? preview : manager.Map;
+
+		public Dictionary<int, WallNode>.ValueCollection Nodes
+		{
+			get
+			{
+				ResolveWalls();
+				return nodes.Values;
+			}
+		}
+
+		public IReadOnlyList<(WallSegment segment, WallNode from, WallNode to)> Segments
+		{
+			get
+			{
+				ResolveWalls();
+				return segments;
+			}
+		}
 
 		public void Register()
 		{
@@ -57,6 +79,12 @@ namespace Anaglyph.LaserTag.Maps
 			editRequest.Unregister();
 		}
 
+		public void MapReplaced()
+		{
+			previewing = false;
+			resolved = false;
+		}
+
 		/// <summary>An id no node of any map is likely to have; the requester picks it, so it can keep building on the node before the host answers.</summary>
 		public static int NewNodeId()
 		{
@@ -68,18 +96,30 @@ namespace Anaglyph.LaserTag.Maps
 
 		// ------- queries ---------------------------------------------
 
+		private void ResolveWalls()
+		{
+			if (resolved) return;
+			resolved = true;
+			nodes.Clear();
+			segments.Clear();
+			Map map = Map;
+			if (map == null) return;
+			foreach (WallNode node in map.wallNodes) nodes[node.id] = node;
+			foreach (WallSegment segment in map.wallSegments)
+				if (nodes.TryGetValue(segment.from, out WallNode from) && nodes.TryGetValue(segment.to, out WallNode to))
+					segments.Add((segment, from, to));
+		}
+
+		private void WallsChanged()
+		{
+			resolved = false;
+			Changed.Invoke();
+		}
+
 		public bool TryGetNode(int id, out WallNode node)
 		{
-			node = default;
-			Map map = Map;
-			if (map == null || id == 0) return false;
-			foreach (WallNode candidate in map.wallNodes)
-				if (candidate.id == id)
-				{
-					node = candidate;
-					return true;
-				}
-			return false;
+			ResolveWalls();
+			return nodes.TryGetValue(id, out node);
 		}
 
 		public bool HasSegments(int node)
@@ -112,32 +152,30 @@ namespace Anaglyph.LaserTag.Maps
 		/// <summary>How far <paramref name="point"/> is from the nearest wall's surface; 0 inside a wall, infinite with none.</summary>
 		public float Clearance(Vector3 point)
 		{
-			Map map = Map;
+			ResolveWalls();
 			float nearest = float.PositiveInfinity;
-			if (map == null) return nearest;
-			foreach (WallSegment segment in map.wallSegments)
+			Vector2 p = Flat(point);
+			foreach ((WallSegment segment, WallNode from, WallNode to) in segments)
 			{
-				if (!TryGetNode(segment.from, out WallNode from) || !TryGetNode(segment.to, out WallNode to)) continue;
-				Vector2 a = Flat(from.position), b = Flat(to.position), p = Flat(point);
+				Vector2 a = Flat(from.position), b = Flat(to.position);
 				Vector2 ab = b - a;
 				float along = ab.sqrMagnitude > 1e-8f ? Mathf.Clamp01(Vector2.Dot(p - a, ab) / ab.sqrMagnitude) : 0;
 				float sideways = Mathf.Max(0, Vector2.Distance(p, a + ab * along) - Thickness / 2);
 				float foot = Mathf.Lerp(from.position.y, to.position.y, along);
-				float upDown = Mathf.Max(0, foot - point.y, point.y - (foot + segment.height));
-				nearest = Mathf.Min(nearest, Mathf.Sqrt(sideways * sideways + upDown * upDown));
+				float upDown = Mathf.Max(0, Mathf.Max(foot - point.y, point.y - (foot + segment.height)));
+				nearest = Mathf.Min(nearest, sideways * sideways + upDown * upDown);
+				if (nearest == 0) return 0;
 			}
-			return nearest;
+			return Mathf.Sqrt(nearest);
 		}
 
 		/// <summary>Whether the straight path from <paramref name="start"/> to <paramref name="end"/> passes through the middle of a wall.</summary>
 		public bool Crosses(Vector3 start, Vector3 end)
 		{
-			Map map = Map;
-			if (map == null) return false;
+			ResolveWalls();
 			Vector2 p = Flat(start), pq = Flat(end) - p;
-			foreach (WallSegment segment in map.wallSegments)
+			foreach ((WallSegment segment, WallNode from, WallNode to) in segments)
 			{
-				if (!TryGetNode(segment.from, out WallNode from) || !TryGetNode(segment.to, out WallNode to)) continue;
 				Vector2 a = Flat(from.position), ab = Flat(to.position) - a;
 				float denominator = Cross(pq, ab);
 				if (Mathf.Abs(denominator) < 1e-8f) continue;
@@ -186,21 +224,50 @@ namespace Anaglyph.LaserTag.Maps
 		/// <summary>Shows a node somewhere else until <see cref="RequestMoveNode"/> commits it; nothing is saved or sent.</summary>
 		public void PreviewMoveNode(int id, Vector3 position)
 		{
-			if (!CanEdit || !Space.ValidPosition(position)) return;
-			if (SetNodePosition(Map, id, position)) Changed.Invoke();
+			if (!CanEdit || !Space.ValidPosition(position))
+			{
+				DiscardPreview();
+				return;
+			}
+			BeginPreview();
+			if (SetNodePosition(preview, id, position)) WallsChanged();
+		}
+
+		private void BeginPreview()
+		{
+			if (previewing) return;
+			previewing = true;
+			preview.wallNodes.Clear();
+			preview.wallNodes.AddRange(manager.Map.wallNodes);
+			preview.wallSegments.Clear();
+			preview.wallSegments.AddRange(manager.Map.wallSegments);
+			resolved = false;
+		}
+
+		private void DiscardPreview()
+		{
+			if (!previewing) return;
+			previewing = false;
+			WallsChanged();
 		}
 
 		private bool Request(Edit edit)
 		{
-			if (!CanEdit) return false;
+			if (!CanEdit)
+			{
+				DiscardPreview();
+				return false;
+			}
 			if (!SyncBus.Active || SyncBus.IsAuthority)
 			{
+				DiscardPreview();
 				if (!Apply(edit)) return false;
 				manager.WallsEdited();
 				return true;
 			}
-			edit.mapId = Map?.Id ?? Guid.Empty;
+			edit.mapId = manager.Map.Id;
 			edit.revision = manager.MapRevision;
+			BeginPreview();
 			Apply(edit);
 			editRequest.Raise(edit);
 			return true;
@@ -208,8 +275,14 @@ namespace Anaglyph.LaserTag.Maps
 
 		private void OnEditRequested(ulong sender, Edit edit)
 		{
-			if (edit.mapId != (Map?.Id ?? Guid.Empty) || edit.revision != manager.MapRevision || !CanEdit) return;
+			if (edit.mapId != (manager.Map?.Id ?? Guid.Empty) || edit.revision != manager.MapRevision || !CanEdit)
+			{
+				manager.Sync.ReaffirmMap();
+				return;
+			}
+			DiscardPreview();
 			if (Apply(edit)) manager.WallsEdited();
+			else manager.Sync.ReaffirmMap();
 		}
 
 		// ------- the document ----------------------------------------
@@ -227,7 +300,7 @@ namespace Anaglyph.LaserTag.Maps
 				EditKind.RemoveSegment => RemoveSegment(map, edit.node, edit.other),
 				_ => false
 			};
-			if (changed) Changed.Invoke();
+			if (changed) WallsChanged();
 			return changed;
 		}
 

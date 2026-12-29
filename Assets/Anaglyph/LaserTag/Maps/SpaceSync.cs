@@ -77,6 +77,14 @@ namespace Anaglyph.LaserTag.Maps
 
 		// ------- host -------------------------------------------------
 
+		// The authoritative lists are unchanged. A fresh header ends the requesting client's preview.
+		public void ReaffirmMap()
+		{
+			SpaceHeader value = header.Value;
+			value.revision = Guid.NewGuid();
+			header.Value = value;
+		}
+
 		/// <summary>Puts the shown space on the wire when anything in it changed since the last publish.</summary>
 		public void Publish(Space space, Map map, Guid mapRevision, bool changing)
 		{

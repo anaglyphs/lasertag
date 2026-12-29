@@ -350,6 +350,7 @@ namespace Anaglyph.LaserTag.Maps
 		private void SetMap(Map next)
 		{
 			map = next ?? (space != null ? AddMap(space) : null);
+			Walls.MapReplaced();
 			if (map != null) map.lastUsed = DateTime.UtcNow.Ticks;
 			MapRevision = Guid.NewGuid();
 			if (Role == SpaceRole.Host)
@@ -414,6 +415,7 @@ namespace Anaglyph.LaserTag.Maps
 				space.maps = incoming.maps;
 			}
 			map = next;
+			Walls.MapReplaced();
 			MapRevision = mapRevision;
 			SpaceChanged.Invoke();
 			if (mapChanged) MapChanged.Invoke();
@@ -477,6 +479,7 @@ namespace Anaglyph.LaserTag.Maps
 			RenewShownToken();
 			space = next;
 			map = nextMap;
+			Walls.MapReplaced();
 			RestartAlignment();
 			SpaceChanged.Invoke();
 			MapChanged.Invoke();
