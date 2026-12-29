@@ -19,6 +19,10 @@ MonoBehaviour:
     m_Items:
     - rid: 533178725424169071
   m_TableData:
+  - m_Id: 30587429126660097
+    m_Localized: Mic unavailable
+    m_Metadata:
+      m_Items: []
   - m_Id: 1034936320
     m_Localized: YOU DIED
     m_Metadata:

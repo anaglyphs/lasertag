@@ -398,7 +398,7 @@ namespace Anaglyph.LaserTag.Interface
 			if (hudDocument != null && hudDocument.rootVisualElement != null) Display(hudDocument.rootVisualElement, showGameplay);
 			foreach (VisualElement score in scoreRoots) Display(score, showGameplay);
 			if (editorPanel != null) editorPanel.SetVisible(IsEditorShown);
-			cameraScreen?.Refresh();
+			if (filming) cameraScreen.RefreshTime();
 			weaponPicker?.Refresh(granted && showGameplay);
 			IPanel panel = overlay.rootVisualElement.panel;
 			Vector2 panelSize = panel != null ? panel.visualTree.layout.size : Vector2.zero;

@@ -14,14 +14,16 @@ namespace Anaglyph.LaserTag.Interface
 	{
 		private const string Table = "HUDMenu";
 		private const float BarThickness = 96, EdgeMargin = 12;
-		private const float MessageSeconds = 5;
+		private const int MessageMilliseconds = 5000;
 		private const int UltraHighDefinitionLongSide = 3840;
 
 		private readonly CameraMode mode;
 		private readonly VisualElement root, view, bar, status, record;
 		private readonly Button done;
 		private readonly Label time, size, microphone, message;
-		private float messageUntil;
+		private IVisualElementScheduledItem hideMessage;
+		private int displayedSeconds = -1;
+		private string microphoneKey;
 
 		public CameraModeScreen(CameraMode mode, VisualElement parent)
 		{
@@ -37,7 +39,8 @@ namespace Anaglyph.LaserTag.Interface
 
 			message = new Label { name = "camera-mode-message", pickingMode = PickingMode.Ignore };
 			message.AddToClassList("camera-mode-message");
-			root.Add(message);
+			message.style.display = DisplayStyle.None;
+			parent.Add(message);
 
 			status = new VisualElement { name = "camera-mode-status", pickingMode = PickingMode.Ignore };
 			status.AddToClassList("camera-mode-status");
@@ -68,16 +71,23 @@ namespace Anaglyph.LaserTag.Interface
 			// keeps the record button in the middle
 			Slot();
 
-			mode.Recorder.Finished += OnRecordingFinished;
-			Anaglyph.MenuCopy.Changed += Label;
-			Label();
-			root.style.display = DisplayStyle.None;
+			Anaglyph.MenuCopy.SetBinding(done, "text", Table, "camera.done");
+			mode.Changed += RefreshControls;
+			mode.Recorder.Changed += RefreshControls;
+			mode.Recorder.Finished += HandleRecordingFinished;
+			Application.focusChanged += HandleFocusChanged;
+			root.RegisterCallback<GeometryChangedEvent>(HandleGeometryChanged);
+			RefreshControls();
 		}
 
 		public void Dispose()
 		{
-			mode.Recorder.Finished -= OnRecordingFinished;
-			Anaglyph.MenuCopy.Changed -= Label;
+			mode.Changed -= RefreshControls;
+			mode.Recorder.Changed -= RefreshControls;
+			mode.Recorder.Finished -= HandleRecordingFinished;
+			Application.focusChanged -= HandleFocusChanged;
+			root.UnregisterCallback<GeometryChangedEvent>(HandleGeometryChanged);
+			hideMessage?.Pause();
 		}
 
 		/// <summary>Leaves camera mode, as Done does; nothing while a video is being recorded.</summary>
@@ -102,7 +112,12 @@ namespace Anaglyph.LaserTag.Interface
 			return slot;
 		}
 
-		private void Label() => done.text = Anaglyph.MenuCopy.Get(Table, "camera.done");
+		private void HandleGeometryChanged(GeometryChangedEvent evt) => FitView();
+
+		private void HandleFocusChanged(bool focused)
+		{
+			if (focused) RefreshControls();
+		}
 
 		private void OnRecordPressed()
 		{
@@ -113,19 +128,24 @@ namespace Anaglyph.LaserTag.Interface
 			}
 
 			mode.ToggleRecording();
+			if (mode.Recorder.IsRecording && mode.RecordMicrophone && !mode.Recorder.IsRecordingMicrophone)
+				Show("camera.mic.unavailable");
 		}
 
-		private void OnRecordingFinished(bool saved, string error)
+		private void HandleRecordingFinished(bool saved, string error)
 		{
 			if (!saved) Debug.LogWarning($"[{nameof(CameraModeScreen)}] video not saved: {error}");
-			Show(saved ? "camera.saved" : "camera.failed", saved ? null : error);
+			if (!saved || mode.IsActive)
+				Show(saved ? "camera.saved" : "camera.failed", saved ? null : error);
 		}
 
 		// the device's own reason goes under ours, in the device's words
 		private void Show(string key, string reason = null)
 		{
 			message.text = string.IsNullOrEmpty(reason) ? Anaglyph.MenuCopy.Get(Table, key) : $"{Anaglyph.MenuCopy.Get(Table, key)}\n{reason}";
-			messageUntil = Time.unscaledTime + MessageSeconds;
+			message.style.display = DisplayStyle.Flex;
+			hideMessage ??= message.schedule.Execute(() => message.style.display = DisplayStyle.None);
+			hideMessage.ExecuteLater(MessageMilliseconds);
 		}
 
 		/// <summary>The safe area's insets in panel units, and which way the phone is turned.</summary>
@@ -155,7 +175,15 @@ namespace Anaglyph.LaserTag.Interface
 			status.style.bottom = barOnTop ? bottom + EdgeMargin : StyleKeyword.Auto;
 		}
 
-		public void Refresh()
+		public void RefreshTime()
+		{
+			int seconds = (int)mode.Recorder.RecordedSeconds;
+			if (seconds == displayedSeconds) return;
+			displayedSeconds = seconds;
+			time.text = $"{seconds / 60:00}:{seconds % 60:00}";
+		}
+
+		private void RefreshControls()
 		{
 			root.style.display = mode.IsActive ? DisplayStyle.Flex : DisplayStyle.None;
 			if (!mode.IsActive) return;
@@ -165,8 +193,7 @@ namespace Anaglyph.LaserTag.Interface
 			record.EnableInClassList("camera-mode-record--busy", recorder.IsSaving);
 			done.style.visibility = recorder.IsRecording ? Visibility.Hidden : Visibility.Visible;
 
-			int seconds = (int)recorder.RecordedSeconds;
-			time.text = $"{seconds / 60:00}:{seconds % 60:00}";
+			RefreshTime();
 			time.EnableInClassList("chip--critical", recorder.IsRecording);
 			time.EnableInClassList("chip--unknown", !recorder.IsRecording);
 
@@ -177,14 +204,19 @@ namespace Anaglyph.LaserTag.Interface
 			size.EnableInClassList("camera-mode-chip--switchable", canSwitch);
 			size.EnableInClassList("chip--unknown", !canSwitch);
 
-			bool microphoneBlocked = mode.RecordMicrophone && !VideoRecorder.MicrophoneAllowed;
-			microphone.text = Anaglyph.MenuCopy.Get(Table, !mode.RecordMicrophone ? "camera.mic.off" : microphoneBlocked ? "camera.mic.denied" : "camera.mic.on");
+			bool microphoneBlocked = mode.RecordMicrophone &&
+			                         (recorder.IsRecording ? !recorder.IsRecordingMicrophone : !VideoRecorder.MicrophoneAllowed);
+			string key = !mode.RecordMicrophone ? "camera.mic.off" : !microphoneBlocked ? "camera.mic.on" :
+				recorder.IsRecording ? "camera.mic.unavailable" : "camera.mic.denied";
+			if (key != microphoneKey)
+			{
+				microphoneKey = key;
+				Anaglyph.MenuCopy.SetBinding(microphone, "text", Table, key);
+			}
 			bool canSwitchMicrophone = !recorder.IsRecording && !recorder.IsSaving;
 			microphone.EnableInClassList("camera-mode-chip--switchable", canSwitchMicrophone && !microphoneBlocked);
 			microphone.EnableInClassList("chip--low", microphoneBlocked);
 			microphone.EnableInClassList("chip--unknown", !canSwitchMicrophone && !microphoneBlocked);
-
-			message.style.display = Time.unscaledTime < messageUntil ? DisplayStyle.Flex : DisplayStyle.None;
 
 			FitView();
 		}
@@ -194,7 +226,7 @@ namespace Anaglyph.LaserTag.Interface
 		{
 			RenderTexture filmed = mode.View;
 			Vector2 screen = root.layout.size;
-			if (filmed == null || screen.x <= 0 || screen.y <= 0) return;
+			if (filmed == null || !(screen.x > 0 && screen.y > 0)) return;
 
 			if (view.style.backgroundImage.value.renderTexture != filmed)
 				view.style.backgroundImage = Background.FromRenderTexture(filmed);

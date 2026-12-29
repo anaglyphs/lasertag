@@ -15,6 +15,10 @@ MonoBehaviour:
   m_TableCollectionName: HUDMenu
   m_TableCollectionNameGuidString: 2cb10e2673f844566a9e0da797152e49
   m_Entries:
+  - m_Id: 30587429126660097
+    m_Key: camera.mic.unavailable
+    m_Metadata:
+      m_Items: []
   - m_Id: 1034936320
     m_Key: death.headline
     m_Metadata:
