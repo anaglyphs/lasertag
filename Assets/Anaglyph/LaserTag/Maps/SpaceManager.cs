@@ -125,8 +125,6 @@ namespace Anaglyph.LaserTag.Maps
 			spaces.AddRange(store.LoadAll());
 			visualMaps = new VisualMapPersistence(store);
 			envScans = new EnvScanPersistence(store);
-			// the scan lives and dies with the visual map: written while it is, restored once it relocalizes
-			visualMaps.Saving += envScans.Save;
 			visualMaps.Relocalized += HandleRelocalized;
 			Objects = new MapObjects(this, objectDatabase);
 			Walls = new MapWalls(this);
@@ -137,6 +135,7 @@ namespace Anaglyph.LaserTag.Maps
 		private void Start()
 		{
 			UpdateFrameProtection();
+			envScans.StartWatching();
 			Objects.Register();
 			Walls.Register();
 			Sync.Register();
@@ -158,6 +157,7 @@ namespace Anaglyph.LaserTag.Maps
 		{
 			if (!didStart) return;
 			UpdateFrameProtection();
+			envScans.StartWatching();
 			MatchReferee.StateChanged += HandleMatchStateChanged;
 			ColocationManager.LocalizedChanged += HandleLocalizedChanged;
 			HandleLocalizedChanged(ColocationManager.IsLocalized);
@@ -172,13 +172,21 @@ namespace Anaglyph.LaserTag.Maps
 		{
 			MatchReferee.StateChanged -= HandleMatchStateChanged;
 			ColocationManager.LocalizedChanged -= HandleLocalizedChanged;
-			if (Instance == this) visualMaps.CancelAutosave();
+			if (Instance != this) return;
+			visualMaps.CancelAutosave();
+			envScans.StopWatching();
+		}
+
+		private void CancelAutosaves()
+		{
+			visualMaps.CancelAutosave();
+			envScans.CancelAutosave();
 		}
 
 		private void HandleMatchStateChanged(MatchState state)
 		{
 			UpdateFrameProtection();
-			if (state is MatchState.Countdown or MatchState.Playing) visualMaps.CancelAutosave();
+			if (state is MatchState.Countdown or MatchState.Playing) CancelAutosaves();
 			// Let the round teardown and results UI finish their first frames.
 			if (state is MatchState.RoundBreak or MatchState.NotPlaying)
 				nextVisualSaveCheck = Time.time + 0.5f;
@@ -243,7 +251,7 @@ namespace Anaglyph.LaserTag.Maps
 
 		private void SaveSynchronously()
 		{
-			visualMaps.CancelAutosave();
+			CancelAutosaves();
 			if (showingSessionSpace)
 			{
 				KeepSessionSpace(forceVisualSave: true, synchronousVisual: true);
@@ -324,7 +332,7 @@ namespace Anaglyph.LaserTag.Maps
 				provisionalSpaceId = null;
 				MarkDirty();
 			}
-			envScans.Restore(restored, shown.Token);
+			envScans.Restore(restored, shown.Token).RunUntilCancelled();
 		}
 
 		/// <summary>
@@ -594,6 +602,7 @@ namespace Anaglyph.LaserTag.Maps
 			{
 				spaces.Remove(space);
 				visualMaps.Invalidate();
+				envScans.CancelAutosave();
 				Discovery.Forget(space.id);
 			}
 			SpacesChanged.Invoke();
@@ -604,6 +613,9 @@ namespace Anaglyph.LaserTag.Maps
 			if (space.id == provisionalSpaceId) return;
 			if (!force && !synchronous && (!isActiveAndEnabled || RoundInProgress)) return;
 			visualMaps.Save(space, force, synchronous, shown.Token);
+			// A switch or pause keeps the last complete scan. A fresh GPU capture needs several frames.
+			if (!force && !synchronous && visualMaps.CanSaveScan(space))
+				envScans.Checkpoint(space, visualMaps.SaveInterval, shown.Token);
 		}
 
 		private bool ShownSpaceIsReplaceable => space != null && space.id == replaceableSpaceId &&
@@ -882,7 +894,7 @@ namespace Anaglyph.LaserTag.Maps
 
 		private void OnBusDeactivated()
 		{
-			visualMaps.CancelAutosave();
+			CancelAutosaves();
 			sessionGeneration++;
 			changingMap = false;
 			KeepSessionSpace(forceVisualSave: true);

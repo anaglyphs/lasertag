@@ -16,45 +16,83 @@ namespace Anaglyph.LaserTag.Maps
 	public sealed class EnvScanPersistence
 	{
 		private readonly SpaceStore store;
-		private bool capturing;
+		private EnvScanner scanner;
+		private CancellationTokenSource capture;
+		private long revision, savedRevision;
+		private float lastCheckpoint = float.NegativeInfinity;
 		// a restore in progress: the live map is still filling, and saving it now would cut the file short
-		private string restoringSpace;
+		private CancellationToken? restoring;
 		// what was restored for a space: a live map with fewer chunks lost the restored one
 		// to a clear, and must not overwrite the file it came from
-		private string restoredSpace;
+		private SpaceFrame restoredFrame;
 		private int restoredChunks;
-		private int writeSequence;
-		private int writtenSequence;
-		private readonly object commitLock = new();
 
 		public EnvScanPersistence(SpaceStore store) => this.store = store;
 
 		public bool HasScan(Space space) => space != null && File.Exists(store.EnvScanPath(space.id));
 
-		/// <summary>Captures the live map and saves it for the space. Skipped while a capture or a restore is under way.</summary>
-		public async void Save(Space space)
+		public void StartWatching()
 		{
-			EnvScanner scanner = EnvScanner.Instance;
-			if (space == null || !scanner || capturing || restoringSpace != null) return;
+			scanner = EnvScanner.Instance;
+			if (!scanner) return;
+			scanner.Updated += HandleUpdated;
+			scanner.ChunkUploaded += HandleChunkUploaded;
+			scanner.Cleared += HandleCleared;
+			if (scanner.ChunkTable != null) revision++;
+		}
+
+		public void StopWatching()
+		{
+			CancelAutosave();
+			if (!scanner) return;
+			scanner.Updated -= HandleUpdated;
+			scanner.ChunkUploaded -= HandleChunkUploaded;
+			scanner.Cleared -= HandleCleared;
+		}
+
+		private void HandleUpdated() => revision++;
+
+		private void HandleChunkUploaded(int index)
+		{
+			if (restoring == null) revision++;
+		}
+
+		private void HandleCleared()
+		{
+			CancelAutosave();
+			savedRevision = revision;
+			lastCheckpoint = float.NegativeInfinity;
+		}
+
+		public void CancelAutosave() => capture?.Cancel();
+
+		public void Checkpoint(Space space, float interval, CancellationToken token)
+		{
+			if (!scanner || capture != null || restoring != null || revision == savedRevision ||
+				token.IsCancellationRequested || Time.realtimeSinceStartup - lastCheckpoint < interval) return;
+			capture = CancellationTokenSource.CreateLinkedTokenSource(token, scanner.destroyCancellationToken);
+			Save(space, revision, capture.Token).RunUntilCancelled();
+		}
+
+		private async Awaitable Save(Space space, long capturedRevision, CancellationToken token)
+		{
 			string spaceId = space.id, frameId = space.frameId;
 			string path = store.EnvScanPath(spaceId);
-
-			capturing = true;
 			try
 			{
-				EnvScan scan = await EnvScan.CaptureAsync(scanner, space.name, encodesPerFrame: 2);
+				EnvScan scan = await EnvScan.CaptureAsync(scanner, space.name, encodesPerFrame: 2, token: token);
 				if (scan == null || scan.ChunkCount == 0) return;
-				if (spaceId == restoredSpace && scan.ChunkCount < restoredChunks)
+				if (space.Frame == restoredFrame && scan.ChunkCount < restoredChunks)
 				{
 					Debug.Log($"[{nameof(EnvScanPersistence)}] the live map has {scan.ChunkCount} chunks, fewer than the {restoredChunks} restored: not saved over");
 					return;
 				}
 
-				int sequence = ++writeSequence;
 				await Awaitable.BackgroundThreadAsync();
 				try
 				{
-					string temp = $"{path}.{sequence}.tmp";
+					if (token.IsCancellationRequested) return;
+					string temp = path + ".tmp";
 					Directory.CreateDirectory(Path.GetDirectoryName(path)!);
 					using (FileStream f = new(temp, FileMode.Create, FileAccess.Write))
 					using (BinaryWriter w = new(f))
@@ -62,45 +100,32 @@ namespace Anaglyph.LaserTag.Maps
 						w.Write(frameId ?? "");
 						scan.Write(f);
 					}
-					if (Commit(temp, path, sequence))
-						Debug.Log($"[{nameof(EnvScanPersistence)}] saved {scan.ChunkCount} chunks for space {spaceId} ({new FileInfo(path).Length / 1024} KB)");
+					if (token.IsCancellationRequested) File.Delete(temp);
+					else SpaceStore.ReplaceFile(temp, path);
 				}
 				finally
 				{
 					await Awaitable.MainThreadAsync();
 				}
+				if (token.IsCancellationRequested) return;
+				savedRevision = capturedRevision;
+				lastCheckpoint = Time.realtimeSinceStartup;
 			}
-			catch (Exception e) { Debug.LogException(e); }
-			finally { capturing = false; }
-		}
-
-		private bool Commit(string temp, string path, int sequence)
-		{
-			lock (commitLock)
+			finally
 			{
-				if (sequence < writtenSequence)
-				{
-					File.Delete(temp);
-					return false;
-				}
-				SpaceStore.ReplaceFile(temp, path);
-				writtenSequence = sequence;
-				return true;
+				capture.Dispose();
+				capture = null;
 			}
 		}
 
-		/// <summary>
-		/// Fuses the space's saved scan, if it is in the space's current frame, into the live
-		/// map. Stops when <paramref name="token"/> is cancelled or the live map is cleared
-		/// </summary>
-		public async void Restore(Space space, CancellationToken token)
+		public async Awaitable Restore(Space space, CancellationToken token)
 		{
-			EnvScanner scanner = EnvScanner.Instance;
-			if (!HasScan(space) || !scanner || restoringSpace != null) return;
+			EnvScanner scanner = this.scanner;
+			if (!HasScan(space) || !scanner || restoring?.IsCancellationRequested == false) return;
 			string spaceId = space.id, frameId = space.frameId;
 			string path = store.EnvScanPath(spaceId);
 
-			restoringSpace = spaceId;
+			restoring = token;
 			try
 			{
 				EnvScan scan;
@@ -132,12 +157,15 @@ namespace Anaglyph.LaserTag.Maps
 				}
 
 				int uploaded = await scan.UploadIntoAsync(scanner, token);
-				restoredSpace = spaceId;
-				restoredChunks = uploaded;
+				if (token.IsCancellationRequested || !scanner) return;
+				restoredFrame = space.Frame;
+				restoredChunks = scan.ChunkCount;
 				Debug.Log($"[{nameof(EnvScanPersistence)}] restored {uploaded} of {scan.ChunkCount} chunks for space {spaceId}");
 			}
-			catch (Exception e) { Debug.LogException(e); }
-			finally { restoringSpace = null; }
+			finally
+			{
+				if (restoring == token) restoring = default;
+			}
 		}
 	}
 }

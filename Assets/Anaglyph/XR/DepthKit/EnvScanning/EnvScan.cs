@@ -114,9 +114,11 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		/// main rig when it exists. Null when the scanner was cleared meanwhile: what was read
 		/// is in a frame that no longer exists
 		/// </summary>
-		public static async Awaitable<EnvScan> CaptureAsync(EnvScanner scanner, string label = "", int encodesPerFrame = ChunksPerBatch)
+		public static async Awaitable<EnvScan> CaptureAsync(EnvScanner scanner, string label = "",
+			int encodesPerFrame = ChunksPerBatch, CancellationToken token = default)
 		{
 			if (encodesPerFrame < 1) throw new ArgumentOutOfRangeException(nameof(encodesPerFrame));
+			if (token.IsCancellationRequested) return null;
 			scanner.EnsureGpuResources();
 
 			EnvScan scan = NewFor(scanner);
@@ -144,7 +146,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			try
 			{
 				List<int> stored = await scanner.ReadbackStoredChunks();
-				if (cleared) return null;
+				if (cleared || !scanner || token.IsCancellationRequested) return null;
 				if (stored == null) throw new InvalidOperationException("chunk table readback failed");
 
 				for (int i = 0; i < math.min(ChunksPerBatch, stored.Count); i++)
@@ -159,9 +161,15 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 					// every readback dispatches before the first is awaited: one GPU round trip per batch
 					for (int i = 0; i < n; i++) reads[i] = scanner.ReadbackChunkInto(stored[start + i], readbacks[i]);
 
+					// Drain every dispatched read before releasing any of the batch's buffers.
+					bool failed = false;
 					for (int i = 0; i < n; i++)
-						keep[i] = await reads[i] && AnyIntegrated(readbacks[i].data);
-					if (cleared) return null;
+					{
+						if (!await reads[i]) failed = true;
+						keep[i] = !failed && !cleared && !token.IsCancellationRequested && AnyIntegrated(readbacks[i].data);
+					}
+					if (cleared || !scanner || token.IsCancellationRequested) return null;
+					if (failed) throw new InvalidOperationException("chunk readback failed");
 
 					// The readback buffers belong to this capture until all encoders finish.
 					int scheduled = 0;
@@ -173,7 +181,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 							do await Awaitable.NextFrameAsync();
 							while (!coding.IsCompleted);
 							coding.Complete();
-							if (cleared) return null;
+							if (cleared || !scanner || token.IsCancellationRequested) return null;
 							scheduled = 0;
 						}
 
@@ -184,7 +192,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 					while (!coding.IsCompleted) await Awaitable.NextFrameAsync();
 					coding.Complete();
 
-					if (cleared) return null;
+					if (cleared || !scanner || token.IsCancellationRequested) return null;
 					for (int i = 0; i < n; i++)
 						if (keep[i]) scan.chunks[stored[start + i]] = coded[i].AsArray().ToArray();
 				}
