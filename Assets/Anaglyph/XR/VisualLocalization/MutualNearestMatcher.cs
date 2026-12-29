@@ -25,52 +25,77 @@ namespace Anaglyph.XR.VisualLocalization
 			float minCosine = 0.82f, int rowsPerFrame = DefaultRowsPerFrame, bool includeConfidence = true)
 		{
 			if (a == null || b == null || a.Count == 0 || b.Count == 0) return (null, null);
-			rowsPerFrame = math.clamp(rowsPerFrame, 1, a.Count);
+			using Query query = new(a, b.Count);
+			return await query.MatchAsync(b, minCosine, rowsPerFrame, includeConfidence);
+		}
 
-			// persistent: the job may outlive the four frames a TempJob allocation is allowed
-			NativeArray<half> descA = new(a.descriptors, Allocator.Persistent);
-			NativeArray<float4> rowsB = new(b.Count * Widths, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
-			NativeArray<int> bestForA = new(a.Count, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
-			NativeArray<float> bestSimForA = new(a.Count, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
-			NativeArray<int> bestForB = new(b.Count, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
-			NativeArray<float> bestSimForB = new(b.Count, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
-			JobHandle slice = default;
-			try
+		/// <summary>One view matched against its neighbors in sequence, sharing the query and scratch buffers.</summary>
+		internal sealed class Query : IDisposable
+		{
+			private readonly NativeArray<half> descA, descB;
+			private readonly NativeArray<float4> rowsB;
+			private readonly NativeArray<int> bestForA, bestForB;
+			private readonly NativeArray<float> bestSimForA, bestSimForB;
+
+			public Query(FeatureSet a, int maxNeighborFeatures)
 			{
-				NativeArray<half> descB = new(b.descriptors, Allocator.Persistent);
-				slice = new PrepareJob { descriptors = descB, rows = rowsB, best = bestForB, bestSimilarity = bestSimForB }.Schedule();
-				descB.Dispose(slice);
+				// A sliced comparison can outlive TempJob's four-frame limit.
+				descA = new(a.descriptors, Allocator.Persistent);
+				descB = new(maxNeighborFeatures * FeatureSet.DescriptorSize, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
+				rowsB = new(maxNeighborFeatures * Widths, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
+				bestForA = new(a.Count, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
+				bestSimForA = new(a.Count, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
+				bestForB = new(maxNeighborFeatures, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
+				bestSimForB = new(maxNeighborFeatures, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
+			}
 
-				// a slice of rows a frame: one job holding a worker for tens of milliseconds
-				// holds up the engine's own jobs behind it, and the frame with them
-				for (int row = 0; row < a.Count; row += rowsPerFrame)
+			public async Awaitable<(int[] matches, float[] confidence)> MatchAsync(FeatureSet b, float minCosine,
+				int rowsPerFrame, bool includeConfidence, Func<bool> current = null)
+			{
+				if (b == null || b.Count == 0) return (null, null);
+				int count = bestForA.Length;
+				rowsPerFrame = math.clamp(rowsPerFrame, 1, count);
+				NativeArray<half>.Copy(b.descriptors, descB, b.Count * FeatureSet.DescriptorSize);
+				NativeArray<float4> rows = rowsB.GetSubArray(0, b.Count * Widths);
+				NativeArray<int> best = bestForB.GetSubArray(0, b.Count);
+				NativeArray<float> similarity = bestSimForB.GetSubArray(0, b.Count);
+				JobHandle slice = new PrepareJob { descriptors = descB, rows = rows, best = best, bestSimilarity = similarity }.Schedule();
+				try
 				{
-					slice = new NearestSliceJob
+					for (int row = 0; row < count; row += rowsPerFrame)
 					{
-						descA = descA, rowsB = rowsB, first = row, end = math.min(row + rowsPerFrame, a.Count),
-						bestForA = bestForA, bestSimForA = bestSimForA, bestForB = bestForB, bestSimForB = bestSimForB,
-					}.Schedule(slice);
-					JobHandle.ScheduleBatchedJobs();
-					while (!slice.IsCompleted) await Awaitable.NextFrameAsync();
+						slice = new NearestSliceJob
+						{
+							descA = descA, rowsB = rows, first = row, end = math.min(row + rowsPerFrame, count),
+							bestForA = bestForA, bestSimForA = bestSimForA, bestForB = best, bestSimForB = similarity,
+						}.Schedule(slice);
+						JobHandle.ScheduleBatchedJobs();
+						while (!slice.IsCompleted) await Awaitable.NextFrameAsync();
+						slice.Complete();
+						if (current != null && !current()) return (null, null);
+					}
+
+					int[] matches = new int[count];
+					float[] confidence = includeConfidence ? new float[count] : null;
+					for (int i = 0; i < count; i++)
+					{
+						int j = bestForA[i];
+						bool mutual = j >= 0 && best[j] == i && bestSimForA[i] >= minCosine;
+						matches[i] = mutual ? j : -1;
+						if (includeConfidence) confidence[i] = mutual ? bestSimForA[i] : 0;
+					}
+					return (matches, confidence);
+				}
+				finally
+				{
 					slice.Complete();
 				}
-
-				int[] matches = new int[a.Count];
-				float[] confidence = includeConfidence ? new float[a.Count] : null;
-				for (int i = 0; i < a.Count; i++)
-				{
-					int j = bestForA[i];
-					bool mutual = j >= 0 && bestForB[j] == i && bestSimForA[i] >= minCosine;
-					matches[i] = mutual ? j : -1;
-					if (includeConfidence) confidence[i] = mutual ? bestSimForA[i] : 0;
-				}
-
-				return (matches, confidence);
 			}
-			finally
+
+			public void Dispose()
 			{
-				slice.Complete();
 				descA.Dispose();
+				descB.Dispose();
 				rowsB.Dispose();
 				bestForA.Dispose();
 				bestSimForA.Dispose();

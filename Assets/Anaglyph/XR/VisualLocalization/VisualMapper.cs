@@ -341,16 +341,26 @@ namespace Anaglyph.XR.VisualLocalization
 			if (!current()) return;
 
 			// the views that share enough with it, those that share the most first: a feature takes the first track it matches
-			List<(VisualKeyframe neighbor, int[] matches, int mutual)> matched = new();
+			List<(VisualKeyframe neighbor, int[] matches, int mutual)> matched = new(neighbors.Count);
+			int maxFeatures = 0;
 			foreach ((VisualKeyframe neighbor, int _) in neighbors)
+				maxFeatures = math.max(maxFeatures, neighbor.features.Count);
+			if (maxFeatures > 0)
 			{
-				(int[] matches, _) = await MutualNearestMatcher.MatchAsync(keyframe.features, neighbor.features, settings.trackMinCosine, settings.trackRowsPerFrame, includeConfidence: false);
-				if (!current()) return;
-				if (matches == null) continue;
-				int mutual = 0;
-				foreach (int match in matches)
-					if (match >= 0) mutual++;
-				if (mutual >= owner.MinMutual) matched.Add((neighbor, matches, mutual));
+				using MutualNearestMatcher.Query query = new(keyframe.features, maxFeatures);
+				foreach ((VisualKeyframe neighbor, int _) in neighbors)
+				{
+					if (!Map.Holds(neighbor)) continue;
+					bool StillNeeded() => current() && Map.Holds(neighbor);
+					(int[] matches, _) = await query.MatchAsync(neighbor.features, settings.trackMinCosine,
+						settings.trackRowsPerFrame, includeConfidence: false, current: StillNeeded);
+					if (!current()) return;
+					if (matches == null) continue;
+					int mutual = 0;
+					foreach (int match in matches)
+						if (match >= 0) mutual++;
+					if (mutual >= owner.MinMutual) matched.Add((neighbor, matches, mutual));
+				}
 			}
 
 			matched.Sort((a, b) => b.mutual.CompareTo(a.mutual));
