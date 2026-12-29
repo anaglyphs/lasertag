@@ -21,6 +21,8 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 		private const float MaxTravelDist = 100;
 		private static float SharedTime => SharedNetworkTime.TimeAsFloat;
 
+		[SerializeField] private bool createOnDemand;
+		public bool CreateOnDemand => createOnDemand;
 		[SerializeField] private float metersPerSecond;
 		[SerializeField, Min(0)] private float collisionRadius;
 		[SerializeField] private AnimationCurve damageOverDistance = AnimationCurve.Constant(0, MaxTravelDist, 50f);
@@ -65,6 +67,7 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 
 		private BulletVisuals visuals;
 		private float releaseAt;
+		private float travelDistance;
 
 		private void Awake() => visuals = GetComponent<BulletVisuals>();
 
@@ -78,6 +81,7 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 			Shot = shot;
 			isAlive = true;
 			firstCast = true;
+			travelDistance = 0;
 
 			// start at the muzzle so the first Update casts the whole path flown before this headset heard of the shot
 			FlightRotation = Quaternion.LookRotation(shot.ray.direction);
@@ -97,8 +101,9 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 			}
 
 			Vector3 prevPos = transform.position;
-			float travelDist = metersPerSecond * Shot.GetFlightTime();
-			Vector3 position = Shot.ray.GetPoint(travelDist);
+			// A backwards clock adjustment can pause a bolt but never reverse it.
+			travelDistance = Mathf.Max(travelDistance, metersPerSecond * Shot.GetFlightTime());
+			Vector3 position = Shot.ray.GetPoint(travelDistance);
 			transform.SetPositionAndRotation(position, FlightRotation);
 
 			if (TryCastAlongFlight(prevPos, position, out RaycastHit physHit, out Component target))
@@ -112,7 +117,7 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 				return;
 			}
 
-			if (travelDist > MaxTravelDist && (!Shot.fromBot || !HasPlayerAhead()))
+			if (travelDistance > MaxTravelDist && (!Shot.fromBot || !HasPlayerAhead()))
 				Release();
 		}
 
@@ -282,7 +287,7 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 			releaseAt = Time.time + Mathf.Max(secondsShownAfterImpact, lifetime);
 		}
 
-		private void Release()
+		internal void Release()
 		{
 			if (isAlive) PlayerMasks.Recording?.EndShot(this, transform.position, false);
 			isAlive = false;

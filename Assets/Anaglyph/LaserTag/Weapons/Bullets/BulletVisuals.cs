@@ -157,7 +157,7 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 			// once stopped, the tip keeps the speed it would have had in flight
 			float headDistance = flying
 				? DistanceAlongShot(pos)
-				: bullet.MetersPerSecond * bullet.Shot.GetFlightTime();
+				: Mathf.Max(hitDistance, bullet.MetersPerSecond * bullet.Shot.GetFlightTime());
 			UpdateLaserBody(headDistance);
 		}
 

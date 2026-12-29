@@ -158,7 +158,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   PooledPrefabsList:
   - Prefab: {fileID: 2461548798482640612, guid: cdbc5f88494804658a46486164414247, type: 3}
-    PrewarmCount: 20
+    PrewarmCount: 0
   - Prefab: {fileID: 793076488038798558, guid: 2af74696a5ee54ae6ad7fd276f039cfe, type: 3}
     PrewarmCount: 4
   - Prefab: {fileID: 7931300315933637578, guid: d36bdde39c51d49bb8815195931bc0a4, type: 3}

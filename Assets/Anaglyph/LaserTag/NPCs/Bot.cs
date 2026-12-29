@@ -1250,7 +1250,8 @@ namespace Anaglyph.LaserTag.NPCs
 			lastBlaster = blaster;
 			lastFiredAt = target;
 			lastFired = Time.time;
-			FireRpc(blaster == leftBlaster);
+			if (SyncBus.MayHaveRemotePeers) FireRpc(blaster == leftBlaster);
+			else PlayFire(blaster == leftBlaster);
 			if ((close && visible) || --shotsLeft > 0)
 			{
 				nextShot = Time.time + (both ? 0.067f : 0.1f);
@@ -1290,7 +1291,9 @@ namespace Anaglyph.LaserTag.NPCs
 		}
 
 		[Rpc(SendTo.Everyone, InvokePermission = RpcInvokePermission.Owner)]
-		private void FireRpc(bool left)
+		private void FireRpc(bool left) => PlayFire(left);
+
+		private void PlayFire(bool left)
 		{
 			if (PlayerHeadsetStatus.LocalViewAligned) (left ? leftBlaster : primary).Visual.PlayFire();
 		}

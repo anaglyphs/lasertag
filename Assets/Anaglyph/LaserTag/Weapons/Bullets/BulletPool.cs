@@ -45,18 +45,31 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 				pools[i] = CreatePool(i);
 
 			shotEvent.Register();
+		}
+
+		private void Start() => Subscribe();
+
+		private void OnEnable()
+		{
+			if (didStart) Subscribe();
+		}
+
+		private void Subscribe()
+		{
 			shotEvent.Received += OnShotReceived;
+			SyncBus.Deactivated += ClearShots;
 		}
 
 		private void OnDestroy()
 		{
-			shotEvent.Received -= OnShotReceived;
 			shotEvent.Unregister();
+			if (Instance == this) Instance = null;
 		}
 
 		private ObjectPool<Bullet> CreatePool(int prefabIndex)
 		{
 			Bullet prefab = prefabs[prefabIndex];
+			int prewarm = prefab.CreateOnDemand ? 0 : prewarmPerPrefab;
 			ObjectPool<Bullet> pool = new(
 				() =>
 				{
@@ -71,9 +84,10 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 					// the editor clears every pool on leaving play mode, after the scene has destroyed its bullets
 					if (bullet) Destroy(bullet.gameObject);
 				},
-				defaultCapacity: prewarmPerPrefab);
+				defaultCapacity: prewarm);
 
-			Bullet[] prewarmed = new Bullet[prewarmPerPrefab];
+			if (prewarm == 0) return pool;
+			Bullet[] prewarmed = new Bullet[prewarm];
 			for (int i = 0; i < prewarmed.Length; i++) prewarmed[i] = pool.Get();
 			foreach (Bullet bullet in prewarmed) pool.Release(bullet);
 			return pool;
@@ -103,7 +117,7 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 			};
 
 			Launch(SyncBus.LocalClientId, message, firingBot);
-			shotEvent.Raise(message);
+			if (SyncBus.MayHaveRemotePeers) shotEvent.Raise(message);
 			return message.shotId;
 		}
 
@@ -161,7 +175,26 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 			bullet.ShowDeath(hit.position, localKill);
 		}
 
-		private void OnDisable() => hitMarker.Clear();
+		private void OnDisable()
+		{
+			if (!didStart) return;
+			shotEvent.Received -= OnShotReceived;
+			SyncBus.Deactivated -= ClearShots;
+			ClearShots();
+		}
+
+		private void ClearShots()
+		{
+			hitMarker.Clear();
+			// Death effects may have borrowed a bullet without a shot ID.
+			for (int i = 0; i < transform.childCount; i++)
+			{
+				Transform child = transform.GetChild(i);
+				if (child.gameObject.activeSelf && child.TryGetComponent(out Bullet bullet))
+					bullet.Release();
+			}
+			flying.Clear();
+		}
 
 		private void LateUpdate()
 		{

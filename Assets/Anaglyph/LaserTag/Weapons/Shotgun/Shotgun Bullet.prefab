@@ -77,6 +77,10 @@ PrefabInstance:
       value: 10
       objectReference: {fileID: 0}
     - target: {fileID: 6606369252371184621, guid: 24fe9491462961f4091217e62ff6ff84, type: 3}
+      propertyPath: createOnDemand
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 6606369252371184621, guid: 24fe9491462961f4091217e62ff6ff84, type: 3}
       propertyPath: metersPerSecond
       value: 100
       objectReference: {fileID: 0}
