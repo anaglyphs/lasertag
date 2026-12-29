@@ -29,6 +29,7 @@ namespace Anaglyph.LaserTag.Weapons
 		public void Track()
 		{
 			Transform head = LocalRig.Instance != null ? LocalRig.Instance.Head : null;
+			// Muzzle paths stay in world space. A correction must not push a gun through cover.
 			passage.Track(muzzle.position, head != null ? head.position : (Vector3?)null);
 		}
 	}

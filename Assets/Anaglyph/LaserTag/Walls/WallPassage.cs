@@ -12,9 +12,17 @@ namespace Anaglyph.LaserTag.Walls
 	{
 		public enum Place : byte { Clear, InWall, Through }
 
+		private static int currentFrameOfReference;
+		private int lastFrameOfReference;
 		private Vector3 lastClear;
+		private Transform trackingSpace;
 		private bool hasLastClear;
 		private int trackedFrame = -1;
+
+		[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+		private static void ResetStatics() => currentFrameOfReference = 0;
+
+		public static void ForgetAll() => currentFrameOfReference++;
 
 		public Place Where { get; private set; }
 		/// <summary>Distance to the nearest wall's surface at the last tracked position; infinite with no walls.</summary>
@@ -24,8 +32,14 @@ namespace Anaglyph.LaserTag.Walls
 		/// Moves the point to <paramref name="position"/>. Call every frame: a frame missed forgets the path it took.
 		/// A clear straight line from <paramref name="seenFrom"/>, when given, also counts as a way there.
 		/// </summary>
-		public Place Track(Vector3 position, Vector3? seenFrom = null)
+		public Place Track(Vector3 position, Vector3? seenFrom = null, Transform relativeTo = null)
 		{
+			if (lastFrameOfReference != currentFrameOfReference || trackingSpace != relativeTo)
+			{
+				Forget();
+				lastFrameOfReference = currentFrameOfReference;
+				trackingSpace = relativeTo;
+			}
 			if (trackedFrame == Time.frameCount) return Where;
 			if (trackedFrame != Time.frameCount - 1) hasLastClear = false;
 			trackedFrame = Time.frameCount;
@@ -38,26 +52,17 @@ namespace Anaglyph.LaserTag.Walls
 			}
 
 			Clearance = walls.Clearance(position);
-			bool cameAlong = hasLastClear && !walls.Crosses(lastClear, position);
-			bool seen = seenFrom.HasValue && !walls.Crosses(seenFrom.Value, position);
-			bool fresh = !hasLastClear && !seenFrom.HasValue;
+			bool fresh = !hasLastClear;
+			if (fresh && seenFrom.HasValue) SetClear(seenFrom.Value);
+			if (Clearance <= 0) return Where = Place.InWall;
+			if (!hasLastClear) return SetClear(position);
 
-			if (Clearance <= 0)
-			{
-				if (!hasLastClear && seenFrom.HasValue)
-				{
-					lastClear = seenFrom.Value;
-					hasLastClear = true;
-				}
-				return Where = Place.InWall;
-			}
-			if (cameAlong || seen || fresh) return SetClear(position);
+			// A rig correction moves the previous head sample along with the current one.
+			Vector3 previous = trackingSpace ? trackingSpace.TransformPoint(lastClear) : lastClear;
+			if (!walls.Crosses(previous, position) ||
+			    (!fresh && seenFrom.HasValue && !walls.Crosses(seenFrom.Value, position)))
+				return SetClear(position);
 
-			if (!hasLastClear)
-			{
-				lastClear = seenFrom.Value;
-				hasLastClear = true;
-			}
 			return Where = Place.Through;
 		}
 
@@ -74,7 +79,7 @@ namespace Anaglyph.LaserTag.Walls
 
 		private Place SetClear(Vector3 position)
 		{
-			lastClear = position;
+			lastClear = trackingSpace ? trackingSpace.InverseTransformPoint(position) : position;
 			hasLastClear = true;
 			return Where = Place.Clear;
 		}

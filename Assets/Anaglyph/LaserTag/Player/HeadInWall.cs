@@ -1,5 +1,7 @@
-using Anaglyph.LaserTag.Walls;
+using Anaglyph.LaserTag.Maps;
 using Anaglyph.LaserTag.Matches;
+using Anaglyph.LaserTag.Walls;
+using Anaglyph.XR;
 using UnityEngine;
 
 namespace Anaglyph.LaserTag.Player
@@ -32,8 +34,30 @@ namespace Anaglyph.LaserTag.Player
 			fade = new MaterialPropertyBlock();
 		}
 
+		private void Start() => Subscribe();
+
+		private void OnEnable()
+		{
+			if (didStart) Subscribe();
+		}
+
+		private void Subscribe()
+		{
+			MainXRRig.Recentered += WallPassage.ForgetAll;
+			SpaceManager.MapChanged += WallPassage.ForgetAll;
+			SpaceManager.FrameChanged += WallPassage.ForgetAll;
+			ColocationManager.LocalizedChanged += HandleAlignment;
+		}
+
+		private static void HandleAlignment(bool localized) => WallPassage.ForgetAll();
+
 		private void OnDisable()
 		{
+			if (!didStart) return;
+			MainXRRig.Recentered -= WallPassage.ForgetAll;
+			SpaceManager.MapChanged -= WallPassage.ForgetAll;
+			SpaceManager.FrameChanged -= WallPassage.ForgetAll;
+			ColocationManager.LocalizedChanged -= HandleAlignment;
 			player.IsHeadInWall = false;
 			passage.Forget();
 			if (fadeRenderer != null) fadeRenderer.gameObject.SetActive(false);
@@ -42,7 +66,8 @@ namespace Anaglyph.LaserTag.Player
 		private void LateUpdate()
 		{
 			Transform head = LocalRig.Instance != null ? LocalRig.Instance.Head : null;
-			if (head == null || !player.IsAlive || MapEditor.MapEditor.IsActive)
+			if (head == null || !player.IsAlive || MapEditor.MapEditor.IsActive ||
+			    !PlayerHeadsetStatus.LocalViewAligned || !ColocationManager.TrackingReady)
 			{
 				player.IsHeadInWall = false;
 				passage.Forget();
@@ -50,7 +75,7 @@ namespace Anaglyph.LaserTag.Player
 				return;
 			}
 
-			WallPassage.Place place = passage.Track(head.position);
+			WallPassage.Place place = passage.Track(head.position, relativeTo: MainXRRig.TrackingSpace);
 			player.IsHeadInWall = passage.Clearance <= headRadius;
 			ShowFade(1 - Mathf.Clamp01((passage.Clearance - headRadius) / warningDistance));
 
