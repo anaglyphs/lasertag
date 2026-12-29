@@ -78,6 +78,15 @@ namespace Anaglyph.LaserTag.Maps
 		public Guid FrameId => cachedFrameId.Read(frameId);
 		public SpaceFrame Frame => new(Id, FrameId);
 
+		public Space Copy()
+		{
+			Space copy = (Space)MemberwiseClone();
+			copy.accessPoints = new(accessPoints);
+			copy.maps = new(maps.Count);
+			foreach (Map map in maps) copy.maps.Add(map.Copy());
+			return copy;
+		}
+
 		public static string NewId() => Guid.NewGuid().ToString("N");
 
 		public static Space Create(string name) => new()
@@ -152,6 +161,15 @@ namespace Anaglyph.LaserTag.Maps
 		public Guid Id => cachedId.Read(id);
 		public bool HasObjects => objects.Count > 0 || wallSegments.Count > 0;
 
+		public Map Copy()
+		{
+			Map copy = (Map)MemberwiseClone();
+			copy.objects = new(objects);
+			copy.wallNodes = new(wallNodes);
+			copy.wallSegments = new(wallSegments);
+			return copy;
+		}
+
 		public static Map Create(string name) => new() { id = Space.NewId(), name = name ?? "", lastUsed = DateTime.UtcNow.Ticks };
 
 		public void Sanitize(string where)
@@ -177,15 +195,17 @@ namespace Anaglyph.LaserTag.Maps
 
 	/// <summary>A wall endpoint. Ids are unique within a map; 0 means none.</summary>
 	[Serializable]
-	public struct WallNode
+	public struct WallNode : IEquatable<WallNode>
 	{
 		public int id;
 		public Vector3 position;
+
+		public readonly bool Equals(WallNode other) => id == other.id && position.Equals(other.position);
 	}
 
 	/// <summary>A wall standing between two <see cref="WallNode"/>s, rising <see cref="height"/> above each.</summary>
 	[Serializable]
-	public struct WallSegment
+	public struct WallSegment : IEquatable<WallSegment>
 	{
 		public const float MinHeight = .1f;
 		public const float MaxHeight = 5f;
@@ -193,6 +213,9 @@ namespace Anaglyph.LaserTag.Maps
 		public int from;
 		public int to;
 		public float height;
+
+		public readonly bool Equals(WallSegment other) =>
+			from == other.from && to == other.to && height.Equals(other.height);
 
 		public bool Joins(int node) => from == node || to == node;
 		public bool Joins(int a, int b) => (from == a && to == b) || (from == b && to == a);

@@ -64,7 +64,7 @@ namespace Anaglyph.LaserTag.Maps
 		private Space localSpace;
 		// startup guessed localSpace and this headset never aligned in it: it may be another room, so it is not replaced
 		private bool localSpaceIsUnconfirmedGuess;
-		private string keptSessionSpaceJson;
+		private bool sessionCopyPending, sessionCopyAligned;
 		private int sessionGeneration;
 		// the host is replacing the session's map: objects are being retired and spawned
 		private bool changingMap;
@@ -146,6 +146,7 @@ namespace Anaglyph.LaserTag.Maps
 			SyncBus.AuthorityChanged += OnAuthorityChanged;
 			MainXRRig.Recentered += OnRecentered;
 			MatchReferee.StateChanged += HandleMatchStateChanged;
+			ColocationManager.LocalizedChanged += HandleLocalizedChanged;
 			nextVisualSaveCheck = Time.time + VisualSaveCheckInterval;
 			ReplaceWithRecognizedSpaces(lifetime.Token).RunUntilCancelled();
 			Startup(lifetime.Token).RunUntilCancelled();
@@ -158,6 +159,8 @@ namespace Anaglyph.LaserTag.Maps
 			if (!didStart) return;
 			UpdateFrameProtection();
 			MatchReferee.StateChanged += HandleMatchStateChanged;
+			ColocationManager.LocalizedChanged += HandleLocalizedChanged;
+			HandleLocalizedChanged(ColocationManager.IsLocalized);
 		}
 
 		private void UpdateFrameProtection()
@@ -168,6 +171,7 @@ namespace Anaglyph.LaserTag.Maps
 		private void OnDisable()
 		{
 			MatchReferee.StateChanged -= HandleMatchStateChanged;
+			ColocationManager.LocalizedChanged -= HandleLocalizedChanged;
 			if (Instance == this) visualMaps.CancelAutosave();
 		}
 
@@ -190,7 +194,10 @@ namespace Anaglyph.LaserTag.Maps
 			if (Time.time >= nextVisualSaveCheck)
 			{
 				nextVisualSaveCheck = Time.time + VisualSaveCheckInterval;
-				if (showingSessionSpace) KeepSessionSpace(forceVisualSave: false);
+				if (showingSessionSpace)
+				{
+					if (!dirty) KeepSessionSpace(forceVisualSave: false);
+				}
 				else if (space != null && store.Keeps(space) && ColocationManager.HoldsSharedFrame)
 					SaveVisualMap(false, false);
 			}
@@ -376,6 +383,7 @@ namespace Anaglyph.LaserTag.Maps
 		internal void ShowSessionSpace(Space incoming, Guid mapRevision, bool changing)
 		{
 			if (Role != SpaceRole.Client) return;
+			if (sessionCopyAligned && !ColocationManager.IsLocalized) KeepSessionSpace(forceVisualSave: false);
 			if (!showingSessionSpace)
 			{
 				// The host supplies the visual map even when the space and frame IDs match.
@@ -400,7 +408,7 @@ namespace Anaglyph.LaserTag.Maps
 				ShowSession(incoming, next);
 				return;
 			}
-			bool mapChanged = map?.id != next?.id;
+			bool mapChanged = map?.id != next?.id || MapRevision != mapRevision;
 			// Even in the same frame, the saved copy must stay separate until alignment.
 			if (space == localSpace)
 			{
@@ -417,9 +425,24 @@ namespace Anaglyph.LaserTag.Maps
 			map = next;
 			Walls.MapReplaced();
 			MapRevision = mapRevision;
+			QueueSessionCopy();
 			SpaceChanged.Invoke();
 			if (mapChanged) MapChanged.Invoke();
-			KeepSessionSpace(forceVisualSave: false);
+		}
+
+		private void QueueSessionCopy()
+		{
+			sessionCopyPending = space != null && space.HasPlacedObjects;
+			sessionCopyAligned = false;
+			HandleLocalizedChanged(ColocationManager.IsLocalized);
+		}
+
+		private void HandleLocalizedChanged(bool localized)
+		{
+			if (!localized || !showingSessionSpace || !sessionCopyPending) return;
+			// A disconnect can drop tracking before the pending layout is flushed.
+			sessionCopyAligned = true;
+			MarkDirty();
 		}
 
 		/// <summary>
@@ -431,7 +454,7 @@ namespace Anaglyph.LaserTag.Maps
 		private void KeepSessionSpace(bool forceVisualSave, bool synchronousVisual = false)
 		{
 			if (!showingSessionSpace || space == null) return;
-			if (!space.HasPlacedObjects || !ColocationManager.IsLocalized)
+			if (!space.HasPlacedObjects || (!sessionCopyAligned && !ColocationManager.IsLocalized))
 			{
 				// Only local preferences can be saved before alignment.
 				if (!dirty) return;
@@ -439,15 +462,13 @@ namespace Anaglyph.LaserTag.Maps
 				Space saved = FindSpace(space.id);
 				if (saved == null) return;
 				saved.matchSettings = space.matchSettings;
-				keptSessionSpaceJson = null;
 				if (!store.Save(saved)) MarkDirty();
 				return;
 			}
-			dirty = false;
-			string json = JsonUtility.ToJson(space);
-			if (json != keptSessionSpaceJson)
+			if (dirty || sessionCopyPending)
 			{
-				Space kept = JsonUtility.FromJson<Space>(json);
+				dirty = false;
+				Space kept = space.Copy();
 				kept.lastUsed = DateTime.UtcNow.Ticks;
 				kept.NoteAccessPoint(ConnectedAccessPoint.Id);
 				if (!store.Save(kept))
@@ -455,7 +476,8 @@ namespace Anaglyph.LaserTag.Maps
 					MarkDirty();
 					return;
 				}
-				keptSessionSpaceJson = json;
+				sessionCopyPending = false;
+				sessionCopyAligned = false;
 				Space replaced = localSpaceIsUnconfirmedGuess ? null : localSpace;
 				localSpaceIsUnconfirmedGuess = false;
 				spaces.RemoveAll(saved => saved.id == kept.id || saved == replaced);
@@ -464,7 +486,7 @@ namespace Anaglyph.LaserTag.Maps
 				if (replaced != null && replaced.id != kept.id) Forget(replaced);
 				SpacesChanged.Invoke();
 			}
-			SaveVisualMap(forceVisualSave, synchronousVisual);
+			if (ColocationManager.IsLocalized) SaveVisualMap(forceVisualSave, synchronousVisual);
 		}
 
 		private void ShowSession(Space next, Map nextMap)
@@ -481,6 +503,7 @@ namespace Anaglyph.LaserTag.Maps
 			map = nextMap;
 			Walls.MapReplaced();
 			RestartAlignment();
+			QueueSessionCopy();
 			SpaceChanged.Invoke();
 			MapChanged.Invoke();
 		}
@@ -863,7 +886,8 @@ namespace Anaglyph.LaserTag.Maps
 			sessionGeneration++;
 			changingMap = false;
 			KeepSessionSpace(forceVisualSave: true);
-			keptSessionSpaceJson = null;
+			sessionCopyPending = false;
+			sessionCopyAligned = false;
 			if (!showingSessionSpace) Save();
 			RestoreAfterSession(sessionGeneration, lifetime.Token).RunUntilCancelled();
 			SpaceChanged.Invoke();
@@ -912,7 +936,7 @@ namespace Anaglyph.LaserTag.Maps
 		private void KeepShowingSessionSpace(Space local)
 		{
 			bool kept = local != null && local.id == space.id && local.frameId == space.frameId;
-			space = kept ? local : JsonUtility.FromJson<Space>(JsonUtility.ToJson(space));
+			space = kept ? local : space.Copy();
 			space.lastUsed = DateTime.UtcNow.Ticks;
 			RenewShownToken();
 			provisionalSpaceId = null;

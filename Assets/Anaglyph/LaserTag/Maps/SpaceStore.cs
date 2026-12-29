@@ -148,8 +148,12 @@ namespace Anaglyph.LaserTag.Maps
 			if (space == null) throw new ArgumentNullException(nameof(space));
 			if (!Space.ValidId(space.id)) throw new ArgumentException("A space needs a valid id to be saved.", nameof(space));
 			if (!Keeps(space)) return Delete(space.id);
-			Space kept = JsonUtility.FromJson<Space>(JsonUtility.ToJson(space));
-			kept.maps.RemoveAll(map => !map.HasObjects);
+			Space kept = space;
+			if (space.maps.Exists(map => !map.HasObjects))
+			{
+				kept = space.Copy();
+				kept.maps.RemoveAll(map => !map.HasObjects);
+			}
 			return WriteAtomically(SpacePath(space.id), JsonUtility.ToJson(kept, true));
 		}
 

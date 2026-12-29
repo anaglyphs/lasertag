@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Anaglyph.Netcode.SyncVariables;
 using Unity.Collections;
 using UnityEngine;
@@ -25,14 +26,17 @@ namespace Anaglyph.LaserTag.Maps
 	/// <summary>
 	/// The session's space on the wire. The host publishes the shown space and map: the
 	/// objects, then the header that commits them, both on the bus's ordered channel. Clients
-	/// render whatever the header describes and never save it.
+	/// render whatever the header describes and can keep a local copy once aligned.
 	/// </summary>
 	public sealed class SpaceSync
 	{
-		private struct ObjectRecord
+		private struct ObjectRecord : IEquatable<ObjectRecord>
 		{
 			public FixedString64Bytes prefabId;
 			public Pose pose;
+
+			public readonly bool Equals(ObjectRecord other) => prefabId.Equals(other.prefabId) &&
+				pose.position.Equals(other.pose.position) && pose.rotation.Equals(other.pose.rotation);
 		}
 
 		private readonly SpaceManager manager;
@@ -40,7 +44,7 @@ namespace Anaglyph.LaserTag.Maps
 		private readonly SyncList<WallNode> wallNodes = new("space.wall.nodes");
 		private readonly SyncList<WallSegment> wallSegments = new("space.wall.segments");
 		private readonly SyncVariable<SpaceHeader> header = new("space.header");
-		private string published;
+		private readonly List<ObjectRecord> placements = new();
 
 		public SpaceSync(SpaceManager manager) => this.manager = manager;
 
@@ -59,12 +63,10 @@ namespace Anaglyph.LaserTag.Maps
 			header.Register();
 			header.Changed += OnHeaderChanged;
 			header.Synced += OnHeaderSynced;
-			SyncBus.Deactivated += OnDeactivated;
 		}
 
 		public void Unregister()
 		{
-			SyncBus.Deactivated -= OnDeactivated;
 			header.Synced -= OnHeaderSynced;
 			header.Changed -= OnHeaderChanged;
 			header.Unregister();
@@ -72,8 +74,6 @@ namespace Anaglyph.LaserTag.Maps
 			wallNodes.Unregister();
 			objects.Unregister();
 		}
-
-		private void OnDeactivated() => published = null;
 
 		// ------- host -------------------------------------------------
 
@@ -85,42 +85,58 @@ namespace Anaglyph.LaserTag.Maps
 			header.Value = value;
 		}
 
-		/// <summary>Puts the shown space on the wire when anything in it changed since the last publish.</summary>
 		public void Publish(Space space, Map map, Guid mapRevision, bool changing)
 		{
 			if (!SyncBus.Active || !SyncBus.IsAuthority) return;
-			string wire = space == null ? "" :
-				$"{space.id}|{space.frameId}|{space.name}|{JsonUtility.ToJson(map)}|{mapRevision}|{changing}";
-			if (wire == published) return;
-			published = wire;
-			objects.Clear();
-			wallNodes.Clear();
-			wallSegments.Clear();
-			if (space == null)
-			{
-				header.Value = default;
-				return;
-			}
+			SpaceHeader previous = header.Value;
+			bool replace = space == null || previous.mapRevision != mapRevision;
+			placements.Clear();
 			if (map != null)
 				foreach (MapObjectRecord record in map.objects)
 				{
 					ObjectRecord entry = new() { pose = record.pose };
 					entry.prefabId.CopyFromTruncated(record.prefabId ?? "");
-					objects.Add(entry);
+					placements.Add(entry);
 				}
-			if (map != null)
+			bool changed = PublishList(objects, placements, replace);
+			changed |= PublishList(wallNodes, map?.wallNodes, replace);
+			changed |= PublishList(wallSegments, map?.wallSegments, replace);
+			if (space == null)
 			{
-				foreach (WallNode node in map.wallNodes) wallNodes.Add(node);
-				foreach (WallSegment segment in map.wallSegments) wallSegments.Add(segment);
+				header.Value = default;
+				return;
 			}
 			SpaceHeader value = new()
 			{
 				spaceId = space.Id, frameId = space.FrameId,
-				mapId = map?.Id ?? Guid.Empty, mapRevision = mapRevision, revision = Guid.NewGuid(), changing = changing
+				mapId = map?.Id ?? Guid.Empty, mapRevision = mapRevision, changing = changing
 			};
 			value.spaceName.CopyFromTruncated(space.name ?? "");
 			value.mapName.CopyFromTruncated(map?.name ?? "");
+			if (!changed && !replace && value.spaceId == previous.spaceId && value.frameId == previous.frameId &&
+				value.mapId == previous.mapId && value.changing == previous.changing &&
+				value.spaceName.Equals(previous.spaceName) && value.mapName.Equals(previous.mapName)) return;
+			value.revision = Guid.NewGuid();
 			header.Value = value;
+		}
+
+		private static bool PublishList<T>(SyncList<T> target, List<T> source, bool replace)
+			where T : unmanaged, IEquatable<T>
+		{
+			int count = source?.Count ?? 0;
+			bool changed = target.Count != count;
+			if ((replace || count == 0) && target.Count > 0) target.Clear();
+			for (int i = 0; i < count; i++)
+			{
+				T item = source[i];
+				if (i == target.Count) target.Add(item);
+				else if (target[i].Equals(item)) continue;
+				else if (target.Count > count && target[i + 1].Equals(item)) target.RemoveAt(i);
+				else target.Set(i, item);
+				changed = true;
+			}
+			while (target.Count > count) target.RemoveAt(target.Count - 1);
+			return changed;
 		}
 
 		// ------- client -----------------------------------------------
