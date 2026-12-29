@@ -15,11 +15,7 @@ using Action = System.Action;
 namespace Anaglyph.XR.DepthKit.EnvScanning
 {
 	/// <summary>
-	/// Fuses depth into a chunked TSDF volume on the GPU. The unit of integration is
-	/// a <see cref="DepthFrameHeader">depth frame</see>: the live sensor is first
-	/// captured into one (downsampled, filtered, quantized), and that frame is then
-	/// integrated exactly as a frame received from another headset would be. Every
-	/// headset that integrates the same frames holds the same volume.
+	/// Fuses full-resolution local depth and decoded peer frames into a chunked TSDF volume on the GPU.
 	/// </summary>
 	public class EnvScanner : MonoBehaviour
 	{
@@ -63,7 +59,12 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		private int maxNumChunks;
 		[SerializeField] private int3 chunkDataDims = new(8, 8, 8);
 
+		// Maximum chunks per culling batch. Larger views run in several batches.
 		[SerializeField] private int maxNumVisibleChunks = 256;
+		private int cullBatchSize;
+		private int blocksPerChunk;
+		private static readonly int cullStartID = Shader.PropertyToID("cullStart");
+		private static readonly int cullSizeID = Shader.PropertyToID("cullSize");
 
 		public float VoxSize => voxSize;
 		public float DistanceTruncationBand => distanceTruncationBand;
@@ -86,7 +87,6 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		private ComputeBuffer dirtyChunksCount;
 		private ComputeBuffer dirtyChunksReadback;
 		private ComputeBuffer dirtyChangeSumsReadback;
-		private ComputeBuffer integrateDispatchDims;
 		private ComputeBuffer integrateBlocks;
 		private ComputeBuffer integrateBlockDispatchDims;
 
@@ -316,7 +316,6 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			compute.SetInt(nameof(voxPerChunkDim), voxPerChunkDim);
 			compute.SetInts(nameof(chunkTableDims), ctd.x, ctd.y, ctd.z);
 			compute.SetInt(nameof(chunkTableLength), chunkTableLength);
-			compute.SetInt(nameof(maxNumVisibleChunks), maxNumVisibleChunks);
 			compute.SetInt(nameof(maxNumChunks), maxNumChunks);
 
 			captureKernel = new ComputeKernel(compute, "CaptureFrame");
@@ -337,16 +336,16 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			foreach (ComputeKernel kernel in new[] { integrateSensorKernel, integrateKernel })
 				kernel.Bind(frameChangeID, frameChange);
 
-			integrateDispatchDims = new ComputeBuffer(3, sizeof(uint), ComputeBufferType.IndirectArguments);
 			int groupsPerChunkDim = voxPerChunkDim / integrateKernel.groupSize.x;
 			int groupsPerChunkDimLog2 = math.tzcnt(groupsPerChunkDim);
 			compute.SetInt(nameof(groupsPerChunkDimLog2), groupsPerChunkDimLog2);
-			int groupsPerChunk = groupsPerChunkDim * groupsPerChunkDim * groupsPerChunkDim;
-			integrateDispatchDims.SetData(new uint[] { 0, (uint)groupsPerChunk, 1 });
+			blocksPerChunk = groupsPerChunkDim * groupsPerChunkDim * groupsPerChunkDim;
+			// Each retained block becomes one X group of the indirect integration dispatch.
+			cullBatchSize = math.clamp(maxNumVisibleChunks, 1, 65535 / blocksPerChunk);
 
 			// matches IntegrateBlock in EnvScanner.compute
 			const int integrateBlockStride = 3 * sizeof(float) + 3 * sizeof(uint) + sizeof(int);
-			integrateBlocks = new ComputeBuffer(maxNumVisibleChunks * groupsPerChunk, integrateBlockStride, ComputeBufferType.Append);
+			integrateBlocks = new ComputeBuffer(cullBatchSize * blocksPerChunk, integrateBlockStride, ComputeBufferType.Append);
 			integrateBlockDispatchDims = new ComputeBuffer(3, sizeof(uint), ComputeBufferType.IndirectArguments);
 			integrateBlockDispatchDims.SetData(new uint[] { 0, 1, 1 });
 			foreach (ComputeKernel kernel in new[] { cullBlocksSensorKernel, cullBlocksKernel })
@@ -370,7 +369,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 
 			// freshly allocated GPU memory holds whatever was there before. listeners are not
 			// told about this — they hold chunks meshed from peers, which no local scan owns
-			live = new EnvVolume(this, chunkDataDims, voxPerChunkDim, chunkTableLength, maxNumVisibleChunks, "EnvScanner Live Volume");
+			live = new EnvVolume(this, chunkDataDims, voxPerChunkDim, chunkTableLength, "EnvScanner Live Volume");
 			live.Clear();
 		}
 
@@ -392,7 +391,6 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			{
 				kernel.Bind("reservedChunkCounter", volume.ReservedChunkCounter);
 				kernel.Bind("chunkTable", volume.ChunkTable);
-				kernel.Bind("visibleChunksAppend", volume.VisibleChunks);
 			}
 
 			foreach (ComputeKernel kernel in new[] { integrateSensorKernel, integrateKernel, collectDirtyChunksKernel })
@@ -406,10 +404,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			}
 
 			foreach (ComputeKernel kernel in new[] { cullBlocksSensorKernel, cullBlocksKernel })
-			{
 				kernel.Bind("chunkTable", volume.ChunkTable);
-				kernel.Bind("visibleChunks", volume.VisibleChunks);
-			}
 
 			clearKernel.Bind("chunkData", volume.ChunkData);
 			dataReadbackKernel.Bind("chunkTable", volume.ChunkTable);
@@ -458,7 +453,6 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		private static readonly int[] EmptyCounterArray = new int[1];
 		private static readonly uint[] EmptyChangeArray = new uint[1];
 		private static int[] EmptyChunkTableArray;
-		private static int[] EmptyVisibleChunksArray;
 		private static uint[] EmptyDirtyBitsArray;
 
 		internal void ClearVolume(EnvVolume volume)
@@ -468,16 +462,12 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			if (EmptyChunkTableArray == null || EmptyChunkTableArray.Length != chunkTableLength)
 				EmptyChunkTableArray = new int[chunkTableLength];
 
-			if (EmptyVisibleChunksArray == null || EmptyVisibleChunksArray.Length != maxNumVisibleChunks)
-				EmptyVisibleChunksArray = new int[maxNumVisibleChunks];
-
 			if (EmptyDirtyBitsArray == null || EmptyDirtyBitsArray.Length != volume.DirtyChunkBits.count)
 				EmptyDirtyBitsArray = new uint[volume.DirtyChunkBits.count];
 
 			volume.ReservedChunkCounter.SetData(EmptyCounterArray);
 			volume.ChunkTable.SetData(EmptyChunkTableArray);
 			volume.ChunkChangeSums.SetData(EmptyChunkTableArray);
-			volume.VisibleChunks.SetData(EmptyVisibleChunksArray);
 			volume.DirtyChunkBits.SetData(EmptyDirtyBitsArray);
 
 			Use(volume);
@@ -511,9 +501,6 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		{
 			DepthKitDriver.AvailabilityChanged -= OnDepthAvailabilityChanged;
 
-			if (GpuResourcesCreated && EmptyVisibleChunksArray != null)
-				live.VisibleChunks.SetData(EmptyVisibleChunksArray);
-
 			updateLoopTknSrc?.Cancel();
 		}
 
@@ -537,7 +524,6 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			live?.Dispose();
 			live = null;
 			bound = null;
-			integrateDispatchDims?.Release();
 			integrateBlocks?.Release();
 			integrateBlockDispatchDims?.Release();
 			dirtyChunksCount?.Release();
@@ -632,7 +618,6 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		{
 			using AndroidTrace trace = new("EnvScanner.IntegrateSensor");
 			Use(volume);
-			volume.VisibleChunks.SetCounterValue(0);
 
 			markSensorKernel.Bind(DepthKitDriver.depthTexID, dkd.DepthTex);
 			markSensorKernel.Bind(envMaskTexID, maskTex);
@@ -642,17 +627,30 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			integrateSensorKernel.Bind(DepthKitDriver.normTexID, dkd.NormTex);
 			integrateSensorKernel.Bind(envMaskTexID, maskTex);
 			integrateSensorKernel.Bind(depthJumpNearID, depthJumpNear);
-			CullAndIntegrateBlocks(cullBlocksSensorKernel, integrateSensorKernel);
+			Vector3 eye = dkd.ViewInv[0].GetColumn(3);
+			CullAndIntegrateBlocks(cullBlocksSensorKernel, integrateSensorKernel, eye, maxDist);
 		}
 
-		private void CullAndIntegrateBlocks(ComputeKernel cullKernel, ComputeKernel integrateBlocksKernel)
+		private void CullAndIntegrateBlocks(ComputeKernel cullKernel, ComputeKernel integrateBlocksKernel,
+			float3 eye, float range)
 		{
-			ComputeBuffer.CopyCount(bound.VisibleChunks, integrateDispatchDims, 0);
-			integrateBlocks.SetCounterValue(0);
-			cullKernel.DispatchIndirect(integrateDispatchDims);
+			// Include duplicate border voxels in both chunks at each seam.
+			float reach = range + voxSize;
+			int3 start = math.max(WorldPosToChunkCoord(eye - reach), 0);
+			int3 end = math.min(WorldPosToChunkCoord(eye + reach) + 1, chunkTableDims);
+			int3 size = end - start;
+			if (math.any(size <= 0)) return;
 
-			ComputeBuffer.CopyCount(integrateBlocks, integrateBlockDispatchDims, 0);
-			integrateBlocksKernel.DispatchIndirect(integrateBlockDispatchDims);
+			compute.SetVector(cullSizeID, new Vector4(size.x, size.y, size.z, 0));
+			int count = size.x * size.y * size.z;
+			for (int offset = 0; offset < count; offset += cullBatchSize)
+			{
+				compute.SetVector(cullStartID, new Vector4(start.x, start.y, start.z, offset));
+				integrateBlocks.SetCounterValue(0);
+				cullKernel.DispatchFit(math.min(cullBatchSize, count - offset), blocksPerChunk);
+				ComputeBuffer.CopyCount(integrateBlocks, integrateBlockDispatchDims, 0);
+				integrateBlocksKernel.DispatchIndirect(integrateBlockDispatchDims);
+			}
 		}
 
 		private DepthFrameHeader BuildLocalHeader(DepthKitDriver dkd)
@@ -699,7 +697,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		}
 
 		// decode → normals → mark → integrate, for a frame received from a peer
-		private void IntegrateBoundFrame(ComputeBuffer packed, int2 size)
+		private void IntegrateBoundFrame(ComputeBuffer packed, int2 size, in DepthFrameHeader header)
 		{
 			compute.SetInt(collectFrameChangeID, 0);
 			decodeKernel.Bind(framePackedID, packed);
@@ -707,14 +705,12 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			normalsKernel.DispatchFit(size.x, size.y);
 
 			Use(live);
-			// reset visible chunks counter
-			live.VisibleChunks.SetCounterValue(0);
 
 			// mark active chunks
 			markKernel.DispatchFit(size.x, size.y);
 
 			// integrate into active chunks
-			CullAndIntegrateBlocks(cullBlocksKernel, integrateKernel);
+			CullAndIntegrateBlocks(cullBlocksKernel, integrateKernel, header.position, header.eyeDistanceRange.y);
 
 			Updated.Invoke();
 		}
@@ -767,7 +763,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			SetFrameUniforms(header);
 
 			remotePacked.SetData(codes);
-			IntegrateBoundFrame(remotePacked, size);
+			IntegrateBoundFrame(remotePacked, size, header);
 			return true;
 		}
 

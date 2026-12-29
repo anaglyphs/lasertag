@@ -74,11 +74,11 @@ namespace Anaglyph.XR.DepthKit.EnvScanning.Encoding
 			weight >= 1 &&
 			width >= 4 && height >= 1 && width % 4 == 0 &&
 			width <= 1024 && height <= 1024 &&
-			zRange.x > 0 && zRange.y > zRange.x &&
-			eyeDistanceRange.x >= 0 && eyeDistanceRange.y > eyeDistanceRange.x &&
+			zRange.x > 0 && zRange.y > zRange.x && math.isfinite(zRange.y) &&
+			eyeDistanceRange.x >= 0 && eyeDistanceRange.y > eyeDistanceRange.x && math.isfinite(eyeDistanceRange.y) &&
 			minSurfaceDot >= -1 && minSurfaceDot <= 1 &&
 			tangents.y > tangents.x && tangents.w > tangents.z &&
-			math.all(math.isfinite(position)) && math.all(math.isfinite(rotation.value)) &&
+			math.all(math.isfinite(position)) && math.abs(math.lengthsq(rotation.value) - 1f) < 0.01f &&
 			math.all(math.isfinite(tangents));
 
 		// mirrors DepthKitDriver: a GL-style view matrix is a Unity TRS with Z flipped

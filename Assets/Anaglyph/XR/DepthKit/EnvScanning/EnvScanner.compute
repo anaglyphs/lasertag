@@ -46,8 +46,7 @@ static const float depthTexCropMax = 0.9;
 
 // a chunk table entry is a packed int representing:
 #define     INDEX_MASK 0x8FFFFFFF // negative bit = invalid flag + first 28 bits = indirect chunk data index
-#define VISIBILITY_BIT 0x10000000 // visibility bit, set atomically
-#define   RESERVED_BIT 0x20000000 // is reserved bit, also set atomically
+#define   RESERVED_BIT 0x20000000
 #define    INVALID_BIT 0x80000000 // aka negative bit
 
 RWStructuredBuffer<int> reservedChunkCounter; // single element buffer functioning as counter
@@ -65,10 +64,9 @@ RWTexture3D<float2> chunkData;
 uint3 chunkDataDimsLog2; // chunks per axis in chunkData are powers of two (NOT VOXELS PER AXIS)
 uint maxNumChunks; // maximum possible number of chunks allowed by data size
 
-AppendStructuredBuffer<int> visibleChunksAppend;
-RWStructuredBuffer<int> visibleChunks; // indexing the TABLE, not DATA
 RWStructuredBuffer<uint> dirtyChunkBits; // one bit per chunkTable entry: voxels changed since CollectDirtyChunks last ran
-int maxNumVisibleChunks;
+float4 cullStart; // first table coordinate and linear offset into the box
+float4 cullSize;
 
 // distance from the depth eye to the nearest invisible mask surface, per depth texel.
 // rendered by EnvScanner from the depth sensor's viewpoint (eye 0). anything
@@ -374,16 +372,6 @@ int chunkCoordToChunkIndex(const int3 coord)
 		coord.z * chunkTableDims.x * chunkTableDims.y;
 }
 
-int3 chunkIndexToChunkCoord(int chunkIndex)
-{
-	int3 coord;
-	coord.x = chunkIndex % (int)chunkTableDims.x;
-	coord.y = chunkIndex / (int)chunkTableDims.x % (int)chunkTableDims.y;
-	coord.z = chunkIndex / (int)(chunkTableDims.x * chunkTableDims.y);
-	return coord;
-}
-
-// DOES check for valid output index
 int worldPosToChunkIndex(const float3 world)
 {
 	return chunkCoordToChunkIndex(worldPosToChunkCoord(world));
@@ -403,11 +391,9 @@ int3 dataIndexToDataStartCoord(int dataIndex)
 	return coord * voxPerChunkDim;
 }
 
-// does NOT check for valid index
-// negative values = invalid
-int readChunkDataIndex(int chunkIndex)
+bool storedChunk(const int tableVal)
 {
-	return chunkTable[chunkIndex] & INDEX_MASK;
+	return (tableVal & (RESERVED_BIT | INVALID_BIT)) == RESERVED_BIT && (uint)(tableVal & INDEX_MASK) < maxNumChunks;
 }
 
 // an snorm channel has 255 levels, so a count spans 0..254: 255 values would give
@@ -473,6 +459,7 @@ void CaptureFrame(uint3 id : SV_DispatchThreadID)
 		if (any(uv < depthTexCropMin) || any(uv > depthTexCropMax)) continue;
 
 		const float depthNDC = agDepthSample(uv);
+		if (!agDepthIsKnown(depthNDC)) continue;
 		const float3 pos = agDepthNDCtoWorld(float3(uv, depthNDC));
 		const float3 eyeToPos = pos - eye;
 		const float dist = length(eyeToPos);
@@ -586,35 +573,21 @@ void FrameNormals(uint3 id : SV_DispatchThreadID)
 }
 
 // ---- mark -------------------------------------------------------------------
-// reserves chunk data and marks chunks as visible for integration.
-// MarkSensor walks the live depth texture (full resolution); Mark walks a decoded
-// frame. both feed the same visible-chunk list the integrate kernels consume
-
-void markWorldPos(const float3 pos)
+// Only surface endpoints can allocate a chunk. The cull pass also visits existing
+// chunks between the eye and the surface so a removed obstacle can be erased.
+void reserveChunk(const int chunkIdx)
 {
-	const int chunkIdx = worldPosToChunkIndex(pos);
-	if (chunkIdx & INVALID_BIT) return;
-	if (chunkTable[chunkIdx] & VISIBILITY_BIT) return;
+	if (chunkIdx < 0) return;
+	if (chunkTable[chunkIdx] & RESERVED_BIT) return;
 
-	// try claim visibility
-	int prevTableEntryValue;
-	InterlockedOr(chunkTable[chunkIdx], VISIBILITY_BIT, prevTableEntryValue);
-	// return if claim failed aka prev value already had vis flag
-	if (prevTableEntryValue & VISIBILITY_BIT) return;
+	int previous;
+	InterlockedOr(chunkTable[chunkIdx], RESERVED_BIT, previous);
+	if (previous & RESERVED_BIT) return;
 
-	// only the single thread that claimed visibility on this chunk continues
-	visibleChunksAppend.Append(chunkIdx);
-
-	// if chunk requires reservation, reserve it
-	if ((prevTableEntryValue & RESERVED_BIT) == 0)
-	{
-		int dataIndex;
-		InterlockedAdd(reservedChunkCounter[0], 1, dataIndex);
-		if (dataIndex >= (int)maxNumChunks) dataIndex |= INVALID_BIT;
-
-		// chunk is both visible and reserved at this point, so mark as such
-		chunkTable[chunkIdx] = dataIndex & INDEX_MASK | RESERVED_BIT | VISIBILITY_BIT;
-	}
+	int dataIndex;
+	InterlockedAdd(reservedChunkCounter[0], 1, dataIndex);
+	if (dataIndex >= (int)maxNumChunks) dataIndex |= INVALID_BIT;
+	chunkTable[chunkIdx] = (dataIndex & INDEX_MASK) | RESERVED_BIT;
 }
 
 #pragma kernel MarkSensor
@@ -625,19 +598,14 @@ void MarkSensor(uint3 id : SV_DispatchThreadID)
 {
 	if (any(id.xy >= agDepthTexSize)) return;
 
-	const float3 depthPos = agDepthSampleIdxToWorld(id.xy);
-
-	// ignore surfaces outside of integration range. todo: use square dist
-	const float3 depthEyePos = agDepthEyePos();
-	const float dist = distance(depthPos, depthEyePos);
-	const bool inRange = dist >= minDist && dist <= maxDist; // to guard against NaN
-	if (!inRange) return;
-
-	// masked depth samples must not mark chunks visible —
-	// especially not RESERVE them, since reservations are permanent
-	if (isMasked(agIdxToUV(id.xy), dist)) return;
-
-	markWorldPos(depthPos);
+	const float2 uv = agIdxToUV(id.xy);
+	if (any(uv < depthTexCropMin) || any(uv > depthTexCropMax)) return;
+	const float depth = agDepthSample(uv);
+	if (!agDepthIsKnown(depth)) return;
+	const float3 depthPos = agDepthNDCtoWorld(float3(uv, depth));
+	const float dist = distance(depthPos, agDepthEyePos());
+	if (!(dist >= minDist && dist <= maxDist) || isMasked(uv, dist)) return;
+	reserveChunk(worldPosToChunkIndex(depthPos));
 }
 
 #pragma kernel Mark
@@ -648,25 +616,14 @@ void Mark(uint3 id : SV_DispatchThreadID)
 {
 	if (any(id.xy >= frameSize)) return;
 
-	// the sender already dropped out-of-range, masked and grazing samples
 	const float z = frameDepth[id.xy];
-	if (z == 0) return;
-
-	// a mask pixel (negative) still marks the chunk its surface falls in, so free space
-	// in front of the player gets carved where the sensor path would carve it
-	markWorldPos(framePixelToWorld(id.xy, abs(z)));
+	if (z <= 0) return;
+	reserveChunk(worldPosToChunkIndex(framePixelToWorld(id.xy, z)));
 }
 
 // ---- integrate --------------------------------------------------------------
 //
-// if each chunk is 32cubed voxels, and the integrate kernel group size is 8cubed,
-// it takes (32cubed/8cubed) = 64 (4cubed) blocks per chunk.
-// so for the cull kernels' indirect dispatch dimension arg buffer
-// X = visibleChunks count
-// Y = 64 (4 cubed) = num blocks per chunk
-// Z = 1
-// the cull kernels list the blocks in view, and the integrate kernels run one group per block
-//
+// One 64-lane group culls all 4×4×4 blocks in a 32³ chunk.
 // IntegrateSensor fuses the live depth texture at full resolution and precision;
 // Integrate fuses a decoded frame (what peers receive). both share the voxel
 // addressing and the TSDF update below
@@ -686,20 +643,21 @@ AppendStructuredBuffer<IntegrateBlock> integrateBlocksAppend;
 RWStructuredBuffer<IntegrateBlock> integrateBlocks;
 
 // the block this cull thread owns. false when the chunk has no data
-bool resolveBlock(const uint3 groupID, out IntegrateBlock block)
+bool resolveBlock(const uint3 id, out IntegrateBlock block)
 {
 	block = (IntegrateBlock)0;
-	if (groupID.x >= (uint)maxNumVisibleChunks) return false;
+	const uint perChunkBlockID = id.y;
+	if (perChunkBlockID >= (1u << (groupsPerChunkDimLog2 * 3))) return false;
 
-	const int chunkIdx = visibleChunks[groupID.x];
-	const uint perChunkBlockID = groupID.y;
-
-	// runs once per chunk: clear visibility for the next cycle
-	if (perChunkBlockID == 0) InterlockedAnd(chunkTable[chunkIdx], ~VISIBILITY_BIT);
-
-	const int dataIdx = readChunkDataIndex(chunkIdx);
-	if (dataIdx & INVALID_BIT) return false; //invalid test
-
+	const uint3 size = (uint3)cullSize.xyz;
+	const uint linearIndex = id.x + (uint)cullStart.w;
+	const int3 chunkCoord = (int3)cullStart.xyz + int3(linearIndex % size.x,
+		(linearIndex / size.x) % size.y, linearIndex / (size.x * size.y));
+	const int chunkIdx = chunkCoordToChunkIndex(chunkCoord);
+	if (chunkIdx < 0) return false;
+	const int tableVal = chunkTable[chunkIdx];
+	if (!storedChunk(tableVal)) return false;
+	const int dataIdx = tableVal & INDEX_MASK;
 	const uint blocksPerChunkDimMask = (1u << groupsPerChunkDimLog2) - 1;
 	uint3 blockCoord;
 	blockCoord.x = perChunkBlockID & blocksPerChunkDimMask;
@@ -709,7 +667,7 @@ bool resolveBlock(const uint3 groupID, out IntegrateBlock block)
 
 	block.chunkIdx = chunkIdx;
 	block.dataCoord = dataIndexToDataStartCoord(dataIdx) + voxelOffset;
-	block.cornerWorldPos = chunkCoordToCornerWorldPos(chunkIndexToChunkCoord(chunkIdx)) + (float3)voxelOffset * voxSize;
+	block.cornerWorldPos = chunkCoordToCornerWorldPos(chunkCoord) + (float3)voxelOffset * voxSize;
 	return true;
 }
 
@@ -732,11 +690,11 @@ bool blockOutOfRange(const IntegrateBlock block, const float3 eyePos)
 // Skipping it writes nothing the integrate kernels would have: they return for those voxels
 #pragma kernel CullBlocksSensor
 
-[numthreads(1, 1, 1)]
-void CullBlocksSensor(uint3 groupID : SV_GroupID)
+[numthreads(1, 64, 1)]
+void CullBlocksSensor(uint3 id : SV_DispatchThreadID)
 {
 	IntegrateBlock block;
-	if (!resolveBlock(groupID, block)) return;
+	if (!resolveBlock(id, block)) return;
 	if (blockOutOfRange(block, agDepthEyePos())) return;
 
 	// the crop window in clip space, where a uv maps to x / w * 0.5 + 0.5
@@ -761,11 +719,11 @@ void CullBlocksSensor(uint3 groupID : SV_GroupID)
 
 #pragma kernel CullBlocks
 
-[numthreads(1, 1, 1)]
-void CullBlocks(uint3 groupID : SV_GroupID)
+[numthreads(1, 64, 1)]
+void CullBlocks(uint3 id : SV_DispatchThreadID)
 {
 	IntegrateBlock block;
-	if (!resolveBlock(groupID, block)) return;
+	if (!resolveBlock(id, block)) return;
 	if (blockOutOfRange(block, frameEyePos())) return;
 
 	uint outsideEverySide = 0x1F;
@@ -877,7 +835,7 @@ void IntegrateSensor(uint3 threadID : SV_GroupThreadID, uint3 groupID : SV_Group
 	const float4 voxHCS = agDepthWorldToHCS(voxCenterPos);
 
 	// ignore any voxel BEHIND the depth eye
-	if (voxHCS.w < 0) return;
+	if (voxHCS.w <= 0) return;
 
 	const float3 voxNDC = agDepthHCStoNDC(voxHCS);
 
@@ -1029,14 +987,7 @@ StructuredBuffer<uint> uploadBuffer; // same packing as readbackBuffer
 [numthreads(1, 1, 1)]
 void ChunkReserve(uint3 id : SV_DispatchThreadID)
 {
-	const int tableVal = chunkTable[uploadChunkIndex];
-	if (tableVal & RESERVED_BIT) return;
-
-	int dataIndex;
-	InterlockedAdd(reservedChunkCounter[0], 1, dataIndex);
-	if (dataIndex >= (int)maxNumChunks) dataIndex |= INVALID_BIT;
-
-	chunkTable[uploadChunkIndex] = dataIndex & INDEX_MASK | RESERVED_BIT;
+	reserveChunk(uploadChunkIndex);
 }
 
 #pragma kernel ChunkDataUpload
