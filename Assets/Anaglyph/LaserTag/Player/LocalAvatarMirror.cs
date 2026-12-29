@@ -92,7 +92,7 @@ namespace Anaglyph.LaserTag.Player
 				return;
 
 			if (killer.IsRoundParticipant && killer.Team != avatar.Team)
-				MatchReferee.Instance.Score(killer.Team, MatchReferee.Settings.pointsPerKill);
+				MatchReferee.Instance.Score(killer.Team, MatchReferee.Settings.pointsPerKill, killer);
 		}
 	}
 }

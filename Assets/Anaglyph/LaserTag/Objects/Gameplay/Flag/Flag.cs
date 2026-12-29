@@ -228,7 +228,7 @@ namespace Anaglyph.LaserTag.Objects.Gameplay.Flag
 			// idempotent: duplicate or delayed requests fail the holder/epoch checks.
 			holderSync.Value = default;
 
-			MatchReferee.Instance.Score(player.Team, MatchReferee.Settings.pointsPerFlagCapture);
+			MatchReferee.Instance.Score(player.Team, MatchReferee.Settings.pointsPerFlagCapture, player);
 			AnnounceCapturedRpc(sender);
 		}
 

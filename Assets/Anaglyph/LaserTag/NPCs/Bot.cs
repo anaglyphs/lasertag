@@ -1350,7 +1350,7 @@ namespace Anaglyph.LaserTag.NPCs
 			squad.ReportLoss(this, shooter, transform.position, previousStep, failedCover);
 			BreakApartRpc(hit, agent.isOnNavMesh ? agent.velocity : Vector3.zero);
 			NetworkObject.Despawn();
-			MatchReferee.Instance.Score(shooter.Team, MatchReferee.Settings.pointsPerKill);
+			MatchReferee.Instance.Score(shooter.Team, MatchReferee.Settings.pointsPerKill, shooter);
 		}
 
 		[Rpc(SendTo.Everyone, InvokePermission = RpcInvokePermission.Owner)]

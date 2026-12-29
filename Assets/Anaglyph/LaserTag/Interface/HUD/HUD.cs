@@ -301,9 +301,18 @@ namespace Anaglyph.LaserTag.Interface.HUD
 			return new Message(Style.Death, youDied, Text.Formatted("respawn.countdown", tenths / 10f));
 		}
 
+		private string ResultsTitleKey()
+		{
+			if (MatchReferee.State != MatchState.NotPlaying) return "results.round";
+			if (matchRoundCount != 1 || MatchReferee.RoundsPlayed == 0) return "results.match";
+			if (MatchReferee.GetTeamRoundWins(Teams.Red) > 0) return "results.red-wins";
+			if (MatchReferee.GetTeamRoundWins(Teams.Blue) > 0) return "results.blue-wins";
+			return "results.draw";
+		}
+
 		private void RefreshResultsTitle()
 		{
-			string titleKey = MatchReferee.State == MatchState.NotPlaying ? "results.match" : "results.round";
+			string titleKey = ResultsTitleKey();
 			if (titleKey == shownResultsTitleKey) return;
 
 			shownResultsTitleKey = titleKey;

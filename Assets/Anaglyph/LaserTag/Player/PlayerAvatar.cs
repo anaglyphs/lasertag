@@ -360,9 +360,12 @@ namespace Anaglyph.LaserTag.Player
 		}
 
 		[Rpc(SendTo.Owner)]
-		public void ResetScoreRpc()
+		public void CreditScoreRpc(int points, float roundStarted, RpcParams rpc = default)
 		{
-			scoreSync.Value = 0;
+			if (!IsOwner || !SyncBus.Active || rpc.Receive.SenderClientId != SyncBus.Current.OwnerClientId) return;
+			if (roundStarted != MatchReferee.TimeRoundStarted ||
+			    MatchReferee.State is MatchState.Mustering or MatchState.Countdown) return;
+			scoreSync.Value += points;
 		}
 
 		public void ResetScoreLocally()

@@ -142,8 +142,10 @@ namespace Anaglyph.LaserTag.Matches
 
 		private struct ScoreMsg
 		{
-			public byte team;
+			public ulong scorer;
+			public float roundStarted;
 			public int points;
+			public byte team;
 		}
 
 		// ALWAYS change state LAST after other match related variables.
@@ -303,28 +305,32 @@ namespace Anaglyph.LaserTag.Matches
 
 		// Called by whoever detects the scoring (kill, point held, flag capture);
 		// only the authority receives it and accumulates into the replicated list.
-		public void Score(byte team, int points)
+		public void Score(byte team, int points, PlayerAvatar scorer = null)
 		{
-			if (team == 0 || points == 0) return;
-			scoreEvent.Raise(new ScoreMsg { team = team, points = points });
+			if (State != MatchState.Playing || team == 0 || points <= 0) return;
+			scoreEvent.Raise(new ScoreMsg
+			{
+				scorer = scorer != null ? scorer.OwnerClientId : ulong.MaxValue,
+				roundStarted = TimeRoundStarted,
+				points = points,
+				team = team
+			});
 		}
 
 		// ---- authority reactions -------------------------------------------------
 
 		private void OnScoreSubmitted(ulong sender, ScoreMsg msg)
 		{
-			if (msg.team == 0 || msg.team >= Teams.NumTeams || msg.points == 0) return;
+			if (State != MatchState.Playing || msg.roundStarted != TimeRoundStarted) return;
+			if (msg.team == 0 || msg.team >= Teams.NumTeams || msg.points <= 0) return;
 
 			teamScoresSync.Set(msg.team, GetTeamScore(msg.team) + msg.points);
+			if (PlayerAvatar.All.TryGetValue(msg.scorer, out PlayerAvatar scorer) &&
+			    scorer.IsRoundParticipant && scorer.Team == msg.team)
+				scorer.CreditScoreRpc(msg.points, msg.roundStarted);
 
-			if (State == MatchState.Playing)
-			{
-				bool canWinByScore = Settings.CheckWinByScore();
-				bool isWinningScore = GetTeamScore(msg.team) >= Settings.scoreTarget;
-
-				if (canWinByScore && isWinningScore)
-					EndRound(msg.team);
-			}
+			if (Settings.CheckWinByScore() && GetTeamScore(msg.team) >= Settings.scoreTarget)
+				EndRound(msg.team);
 		}
 
 		// Close out the current round, then either muster the next one or finish

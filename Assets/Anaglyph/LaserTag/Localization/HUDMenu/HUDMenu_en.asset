@@ -19,6 +19,18 @@ MonoBehaviour:
     m_Items:
     - rid: 533178725424169071
   m_TableData:
+  - m_Id: 30587429126660098
+    m_Localized: RED WINS
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30587429126660099
+    m_Localized: BLUE WINS
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30587429126660100
+    m_Localized: DRAW
+    m_Metadata:
+      m_Items: []
   - m_Id: 30587429126660097
     m_Localized: Mic unavailable
     m_Metadata:
