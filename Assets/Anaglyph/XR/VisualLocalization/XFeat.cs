@@ -628,6 +628,7 @@ namespace Anaglyph.XR.VisualLocalization
 			int countB = math.min(bIndices.Count, FeatureInput.Capacity);
 			if (countA < MinKeypoints || countB < MinKeypoints) return (null, null);
 
+			Tensor<float> matches = null, scores = null;
 			IsBusy = true;
 			try
 			{
@@ -643,16 +644,24 @@ namespace Anaglyph.XR.VisualLocalization
 				await XFeatModels.ScheduleAsync(worker, commands, layerCount, framesPerRun ?? FramesPerRun, "LighterGlue.ScheduleBatch");
 				if (disposed) return (null, null);
 
-				// both requested before either is awaited, so they come back together
+				// Both downloads must finish before the worker can reuse its outputs, even if one fails.
 				Awaitable<Tensor<float>> matchesReadback = ((Tensor<float>)worker.PeekOutput("matches0")).ReadbackAndCloneAsync();
-				Awaitable<Tensor<float>> scoresReadback = ((Tensor<float>)worker.PeekOutput("mscores0")).ReadbackAndCloneAsync();
-				using Tensor<float> matches = await matchesReadback;
-				using Tensor<float> scores = await scoresReadback;
+				try
+				{
+					scores = await ((Tensor<float>)worker.PeekOutput("mscores0")).ReadbackAndCloneAsync();
+				}
+				finally
+				{
+					matches = await matchesReadback;
+				}
 
+				if (disposed) return (null, null);
 				return ToMatches(matches, scores, countA);
 			}
 			finally
 			{
+				matches?.Dispose();
+				scores?.Dispose();
 				IsBusy = false;
 				if (disposed) Release();
 			}
