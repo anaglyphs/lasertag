@@ -166,12 +166,7 @@
     color: var(--ivory);
 }
 
-.dominance-icons {
-    flex-direction: row;
-    flex-shrink: 0;
-}
-
-.dominance-icons > .dominance-button {
+.dominance-row > .dominance-button {
     width: 68px;
     height: 88px;
     margin: 0;

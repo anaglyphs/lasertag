@@ -87,24 +87,6 @@
 	-unity-text-align: middle-center;
 }
 
-/* Chevron backgrounds and their words share a shadow. Only the outer group filters them. */
-.player-ui .action-list,
-.player-ui .settings-categories,
-.player-ui .topology,
-.player-ui .nav-button,
-.touch-screen .player-ui .match-palette .nav-button,
-.touch-screen .player-ui .match-palette .match-action {
-	filter: drop-shadow(0px 1px 3px var(--ink));
-}
-
-/* The XR overlay draws the palette shade over separately filtered controls. */
-.player-ui .match-palette .nav-button,
-.player-ui .action-list > .nav-button,
-.player-ui .settings-categories > .nav-button,
-.player-ui .nav-button.page-back {
-	filter: none;
-}
-
 .player-ui .action-list {
 	flex-direction: column;
 	align-items: flex-start;
@@ -137,21 +119,13 @@
 	color: var(--ivory);
 	font-size: var(--action-size);
 	-unity-text-align: middle-left;
-	text-shadow: 0 0 0 transparent;
+	text-shadow: 0 1px 3px var(--ink);
 }
 
 .player-ui .action-list .action-word {
 	margin: 0 0 0 -3px;
 	padding: 0;
 	overflow: visible;
-}
-
-.player-ui .match-palette .match-action {
-	text-shadow: 0 1px 3px var(--ink);
-}
-
-.touch-screen .player-ui .match-palette .match-action {
-	text-shadow: 0 0 0 transparent;
 }
 
 .player-ui .action-list > .unity-button:hover:enabled,
@@ -277,7 +251,7 @@
 	background-color: transparent;
 	color: var(--ivory);
 	-unity-background-image-tint-color: var(--lilac);
-	text-shadow: 0 0 0 transparent;
+	text-shadow: 0 1px 3px var(--ink);
 }
 
 .main-menu .nav-button:hover:enabled {
@@ -330,7 +304,7 @@
 	padding-right: var(--back-gutter);
 }
 
-/* Keep the oversized XR title outside the chevron filter. */
+/* The XR word extends beyond the chevron's hit area. */
 .main-menu .unity-button.page-back {
 	align-self: flex-start;
 	flex-shrink: 0;
@@ -340,25 +314,17 @@
 	margin: 0 0 0 -120px;
 	overflow: visible;
 	background-color: transparent;
-	background-image: none;
-	margin-bottom: var(--heading-overlap);
-}
-
-.page-back-icon {
-	position: absolute;
-	left: 0;
-	top: 0;
-	right: 0;
-	bottom: 0;
 	background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/back%20chevron.svg");
 	background-size: contain;
 	background-repeat: no-repeat;
 	background-position: center;
 	-unity-background-image-tint-color: var(--lilac);
+	margin-bottom: var(--heading-overlap);
 }
 
-.main-menu .unity-button.page-back:hover:enabled > .page-back-icon {
+.main-menu .unity-button.page-back:hover:enabled {
 	-unity-background-image-tint-color: var(--signal);
+	background-color: transparent;
 }
 
 .main-menu .menu-word,
@@ -437,11 +403,6 @@
 	min-height: 48px;
 	margin: 0;
 	padding: 0 10px 0 32px;
-}
-
-.touch-screen .page-back-icon {
-	right: auto;
-	width: 32px;
 	background-position-x: left 6px;
 	background-size: auto 22px;
 }
