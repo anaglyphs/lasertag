@@ -127,7 +127,7 @@ namespace Anaglyph.LaserTag.Maps
 			envScans = new EnvScanPersistence(store);
 			// the scan lives and dies with the visual map: written while it is, restored once it relocalizes
 			visualMaps.Saving += envScans.Save;
-			visualMaps.Relocalized += restored => { if (restored == space && shown != null) envScans.Restore(restored, shown.Token); };
+			visualMaps.Relocalized += HandleRelocalized;
 			Objects = new MapObjects(this, objectDatabase);
 			Walls = new MapWalls(this);
 			Discovery = new SpaceDiscovery(colocationManager, visualMaps);
@@ -136,6 +136,7 @@ namespace Anaglyph.LaserTag.Maps
 
 		private void Start()
 		{
+			UpdateFrameProtection();
 			Objects.Register();
 			Walls.Register();
 			Sync.Register();
@@ -154,7 +155,14 @@ namespace Anaglyph.LaserTag.Maps
 
 		private void OnEnable()
 		{
-			if (didStart) MatchReferee.StateChanged += HandleMatchStateChanged;
+			if (!didStart) return;
+			UpdateFrameProtection();
+			MatchReferee.StateChanged += HandleMatchStateChanged;
+		}
+
+		private void UpdateFrameProtection()
+		{
+			if (colocationManager.VisualProvider) colocationManager.VisualProvider.KeepFrame = RoundInProgress;
 		}
 
 		private void OnDisable()
@@ -165,6 +173,7 @@ namespace Anaglyph.LaserTag.Maps
 
 		private void HandleMatchStateChanged(MatchState state)
 		{
+			UpdateFrameProtection();
 			if (state is MatchState.Countdown or MatchState.Playing) visualMaps.CancelAutosave();
 			// Let the round teardown and results UI finish their first frames.
 			if (state is MatchState.RoundBreak or MatchState.NotPlaying)
@@ -246,15 +255,20 @@ namespace Anaglyph.LaserTag.Maps
 
 		// ------- showing ---------------------------------------------
 
-		/// <summary>Shows one of this device's spaces and one of its maps: a new frame, so colocation starts over.</summary>
-		private void Show(Space next, Map nextMap)
+		private void RenewShownToken()
 		{
-			ForgetShownMapIfEmpty();
-			Space left = space;
 			shown?.Cancel();
 			shown?.Dispose();
 			shown = new CancellationTokenSource();
-			provisionalSpaceId = null;
+		}
+
+		private void Show(Space next, Map nextMap, bool guessed = false)
+		{
+			ForgetShownMapIfEmpty();
+			Space left = space;
+			RenewShownToken();
+			provisionalSpaceId = guessed ? next.id : null;
+			if (guessed) provisionalLastUsed = next.lastUsed;
 			replaceableSpaceId = null;
 			space = next;
 			if (space != null) space.lastUsed = DateTime.UtcNow.Ticks;
@@ -271,6 +285,7 @@ namespace Anaglyph.LaserTag.Maps
 		private void RestartAlignment()
 		{
 			colocationManager.StopAlignment();
+			visualMaps.Invalidate(changingFrame: true);
 			// before alignment starts again: what was built in the old frame must not be there to relocalize against
 			FrameChanged.Invoke();
 			if (space != null) colocationManager.StartAlignment();
@@ -294,6 +309,17 @@ namespace Anaglyph.LaserTag.Maps
 			if (space != null) OnRelocalizationFailed(space);
 		}
 
+		private void HandleRelocalized(Space restored)
+		{
+			if (restored != space || shown == null) return;
+			if (restored.id == provisionalSpaceId)
+			{
+				provisionalSpaceId = null;
+				MarkDirty();
+			}
+			envScans.Restore(restored, shown.Token);
+		}
+
 		/// <summary>
 		/// The shown space's map didn't relocalize: the headset is not in it. It is rejected for
 		/// this room. A space startup only guessed at is backed out of, and startup guesses again;
@@ -312,7 +338,7 @@ namespace Anaglyph.LaserTag.Maps
 			dirty = false;
 			bool guessed = failed.id == provisionalSpaceId;
 			if (guessed) failed.lastUsed = provisionalLastUsed;
-			store.Save(failed);
+			else store.Save(failed);
 			if (guessed && Role == SpaceRole.Offline)
 			{
 				Show(null, null);
@@ -356,7 +382,9 @@ namespace Anaglyph.LaserTag.Maps
 				ForgetShownMapIfEmpty();
 				Save();
 				localSpace = space;
-				localSpaceIsUnconfirmedGuess = space != null && space.id == provisionalSpaceId && !ColocationManager.IsLocalized;
+				localSpaceIsUnconfirmedGuess = space != null && space.id == provisionalSpaceId;
+				provisionalSpaceId = null;
+				Objects.RemoveLocalObjects();
 				showingSessionSpace = true;
 			}
 			if (incoming == null)
@@ -375,6 +403,8 @@ namespace Anaglyph.LaserTag.Maps
 			// Even in the same frame, the saved copy must stay separate until alignment.
 			if (space == localSpace)
 			{
+				RenewShownToken();
+				visualMaps.Invalidate(changingFrame: true);
 				incoming.matchSettings = space.matchSettings;
 				space = incoming;
 			}
@@ -435,7 +465,6 @@ namespace Anaglyph.LaserTag.Maps
 			SaveVisualMap(forceVisualSave, synchronousVisual);
 		}
 
-		// the session's objects are the host's, spawned by it; only objects placed offline leave
 		private void ShowSession(Space next, Map nextMap)
 		{
 			if (dirty) KeepSessionSpace(forceVisualSave: false);
@@ -445,12 +474,9 @@ namespace Anaglyph.LaserTag.Maps
 				Space previous = space?.id == next.id ? space : FindSpace(next.id);
 				if (previous != null) next.matchSettings = previous.matchSettings;
 			}
-			shown?.Cancel();
-			shown?.Dispose();
-			shown = new CancellationTokenSource();
+			RenewShownToken();
 			space = next;
 			map = nextMap;
-			Objects.RemoveLocalObjects();
 			RestartAlignment();
 			SpaceChanged.Invoke();
 			MapChanged.Invoke();
@@ -513,6 +539,12 @@ namespace Anaglyph.LaserTag.Maps
 			if (showingSessionSpace) return true;
 			dirty = false;
 			if (space == null) return true;
+			if (space.id == provisionalSpaceId)
+			{
+				forceVisualSave = false;
+				Publish();
+				return true;
+			}
 			if (ColocationManager.IsLocalized) space.NoteAccessPoint(ConnectedAccessPoint.Id);
 			ListShownSpaceWhileSaved();
 			if (!store.Save(space))
@@ -543,6 +575,7 @@ namespace Anaglyph.LaserTag.Maps
 
 		private void SaveVisualMap(bool force, bool synchronous)
 		{
+			if (space.id == provisionalSpaceId) return;
 			if (!force && !synchronous && (!isActiveAndEnabled || RoundInProgress)) return;
 			visualMaps.Save(space, force, synchronous, shown.Token);
 		}
@@ -577,10 +610,7 @@ namespace Anaglyph.LaserTag.Maps
 		// map fails to relocalize, startup's back-out shows a blank space again
 		private void ReplaceShownSpace(Space recognized)
 		{
-			long lastUsed = recognized.lastUsed;
-			Show(recognized, MostRecentMap(recognized));
-			provisionalSpaceId = recognized.id;
-			provisionalLastUsed = lastUsed;
+			Show(recognized, MostRecentMap(recognized), guessed: true);
 			Discovery.StopRecognizing();
 			spaces.Sort(ByLastUsed);
 			SpacesChanged.Invoke();
@@ -881,9 +911,7 @@ namespace Anaglyph.LaserTag.Maps
 			bool kept = local != null && local.id == space.id && local.frameId == space.frameId;
 			space = kept ? local : JsonUtility.FromJson<Space>(JsonUtility.ToJson(space));
 			space.lastUsed = DateTime.UtcNow.Ticks;
-			shown?.Cancel();
-			shown?.Dispose();
-			shown = new CancellationTokenSource();
+			RenewShownToken();
 			provisionalSpaceId = null;
 			replaceableSpaceId = null;
 			SetMap(MostRecentMap(space));
@@ -936,12 +964,7 @@ namespace Anaglyph.LaserTag.Maps
 			switch (result.outcome)
 			{
 				case ProbeOutcome.Matches:
-					long lastUsed = result.best.lastUsed;
-					if (LoadSpace(result.best.id) && space == result.best)
-					{
-						provisionalSpaceId = space.id;
-						provisionalLastUsed = lastUsed;
-					}
+					if (LoadSpaceBlocker(result.best.id) == null) ReplaceShownSpace(result.best);
 					return;
 				case ProbeOutcome.NoMatches:
 					if (NewSpaceBlocker() == null) ShowBlankSpace();
