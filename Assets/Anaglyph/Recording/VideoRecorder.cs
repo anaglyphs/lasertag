@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using Unity.Collections;
+using Unity.Profiling;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -18,6 +19,10 @@ namespace Anaglyph.Recording
 	{
 		private const int MaxFramesBeingRead = 3;
 		private const int AudioScratchSeconds = 2;
+		private const double DrainSeconds = 0.5, SaveTimeoutSeconds = 45;
+		private static readonly ProfilerMarker ReadbackMarker = new("VideoRecorder.RequestFrame");
+		private static readonly ProfilerMarker BackloggedMarker = new("VideoRecorder.SkipBusy");
+		private static readonly ProfilerMarker DroppedMarker = new("VideoRecorder.DropFrame");
 
 		public static bool IsSupported =>
 			Application.platform is RuntimePlatform.IPhonePlayer or RuntimePlatform.Android;
@@ -30,8 +35,17 @@ namespace Anaglyph.Recording
 		{
 #if UNITY_IOS && !UNITY_EDITOR
 			AppleVideoEncoder.RequestSaveAccess();
+#elif UNITY_ANDROID && !UNITY_EDITOR
+			AndroidVideoEncoder.RetryPending();
 #endif
 		}
+
+		public static bool SaveAccessPending =>
+#if UNITY_IOS && !UNITY_EDITOR
+			AppleVideoEncoder.SaveAccessPending;
+#else
+			false;
+#endif
 
 		/// <summary>Asks, the first time, for leave to record the microphone into videos.</summary>
 		public static void RequestMicrophoneAccess() => MicrophoneTap.RequestAccess();
@@ -58,47 +72,64 @@ namespace Anaglyph.Recording
 		private double frameInterval, nextFrameAt;
 		private long audioSamplesWritten;
 		private int audioSampleRate, audioChannels;
-		private int session;
-		private readonly List<AsyncGPUReadbackRequest> framesBeingRead = new(MaxFramesBeingRead);
+		private int session, frameBytes;
+		private bool finishRequested;
+		private double saveStarted;
+		private readonly Queue<(AsyncGPUReadbackRequest request, double seconds)> framesBeingRead = new(MaxFramesBeingRead);
 
 		public bool Begin(RenderTexture texture, int framesPerSecond, AudioListener listener, bool withMicrophone)
 		{
-			if (IsRecording || IsSaving || texture == null) return false;
+			if (IsRecording || IsSaving || texture == null || !isActiveAndEnabled) return false;
 
-			encoder ??= CreateEncoder();
-			if (encoder == null)
+#if UNITY_IOS && !UNITY_EDITOR
+			if (!AppleVideoEncoder.MaySave)
+			{
+				Finished.Invoke(false, "Allow Lasertag to add videos to Photos in Settings.");
+				return false;
+			}
+#endif
+			if (!IsSupported || !SystemInfo.supportsAsyncGPUReadback)
 			{
 				Finished.Invoke(false, "Video recording is not available on this device");
 				return false;
 			}
 
-			// first, as starting the microphone can change how the device plays sound
+			// Starting the microphone can change how the device plays sound.
+			bool gameAudio = listener != null && listener.isActiveAndEnabled;
 			microphone = withMicrophone ? MicrophoneTap.TryStart() : null;
-			audioSampleRate = AudioSettings.outputSampleRate;
-			audioChannels = ChannelCount(AudioSettings.speakerMode);
-			string path = Path.Combine(Application.temporaryCachePath, $"lasertag-{DateTime.Now:yyyyMMdd-HHmmss}.mp4");
-			if (!encoder.Begin(path, texture.width, texture.height, framesPerSecond, audioSampleRate, audioChannels,
-				    microphone?.SampleRate ?? 0, microphone?.Channels ?? 0))
+			audioSampleRate = gameAudio ? AudioSettings.outputSampleRate : 0;
+			audioChannels = gameAudio ? ChannelCount(AudioSettings.speakerMode) : 0;
+			string path = Path.Combine(Application.persistentDataPath, "Recordings", $"lasertag-{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}.mp4");
+			bool began;
+			try
 			{
-				StopMicrophone();
-				Finished.Invoke(false, encoder.Error);
-				return false;
+				encoder = CreateEncoder();
+				began = encoder.Begin(path, texture.width, texture.height, framesPerSecond, audioSampleRate, audioChannels,
+					microphone?.SampleRate ?? 0, microphone?.Channels ?? 0);
+			}
+			catch (Exception e)
+			{
+				return StartFailed(e.Message);
 			}
 
+			if (!began) return StartFailed(encoder.Error);
+			if (microphone != null && !encoder.HasAudio(AudioTrack.Microphone)) StopMicrophone();
 			source = texture;
+			frameBytes = texture.width * texture.height * 4;
 			frameInterval = 1.0 / framesPerSecond;
 			nextFrameAt = 0;
 			audioSamplesWritten = 0;
 			microphoneFramesWritten = 0;
-			framesBeingRead.Clear();
+			finishRequested = false;
 			session++;
 
-			if (listener != null)
+			if (gameAudio && encoder.HasAudio(AudioTrack.Game))
 			{
 				ownsTap = !listener.TryGetComponent(out tap);
 				if (ownsTap) tap = listener.gameObject.AddComponent<AudioListenerTap>();
-				if (!audioScratch.IsCreated)
-					audioScratch = new NativeArray<float>(audioSampleRate * audioChannels * AudioScratchSeconds, Allocator.Persistent);
+				int size = audioSampleRate * audioChannels * AudioScratchSeconds;
+				if (audioScratch.IsCreated && audioScratch.Length != size) audioScratch.Dispose();
+				if (!audioScratch.IsCreated) audioScratch = new NativeArray<float>(size, Allocator.Persistent);
 				tap.Prepare(audioSampleRate, audioChannels);
 			}
 
@@ -109,17 +140,35 @@ namespace Anaglyph.Recording
 			return true;
 		}
 
-		public void End()
+		private bool StartFailed(string error)
 		{
-			if (!IsRecording) return;
-			IsRecording = false;
-			clock.Stop();
+			StopMicrophone();
+			encoder?.Dispose();
+			encoder = null;
+			Finished.Invoke(false, error);
+			return false;
+		}
 
-			foreach (AsyncGPUReadbackRequest frame in framesBeingRead)
-				if (!frame.done) frame.WaitForCompletion();
-			framesBeingRead.Clear();
-			WriteHeardAudio();
-			WriteMicrophone();
+		public void End() => End(false);
+
+		private void End(bool immediately)
+		{
+			if (!IsRecording)
+			{
+				if (immediately && IsSaving) FinishEncoding();
+				return;
+			}
+
+			IsRecording = false;
+			IsSaving = true;
+			clock.Stop();
+			saveStarted = Time.realtimeSinceStartupAsDouble;
+			SubmitFrames();
+			if (encoder.State == VideoEncoderState.Recording)
+			{
+				WriteHeardAudio();
+				WriteMicrophone();
+			}
 			StopMicrophone();
 			if (tap != null)
 			{
@@ -130,9 +179,16 @@ namespace Anaglyph.Recording
 			ownsTap = false;
 			source = null;
 
-			encoder.Finish();
-			IsSaving = true;
+			if (immediately || framesBeingRead.Count == 0) FinishEncoding();
 			Changed();
+		}
+
+		private void FinishEncoding()
+		{
+			if (finishRequested) return;
+			finishRequested = true;
+			framesBeingRead.Clear();
+			encoder.Finish();
 		}
 
 		private async Awaitable CaptureFrames()
@@ -142,19 +198,38 @@ namespace Anaglyph.Recording
 			{
 				await Awaitable.EndOfFrameAsync(destroyCancellationToken);
 				if (!IsRecording || capturedSession != session) return;
-
-				framesBeingRead.RemoveAll(frame => frame.done);
-				double now = clock.Elapsed.TotalSeconds;
-				if (now < nextFrameAt || framesBeingRead.Count >= MaxFramesBeingRead) continue;
-				// a late frame doesn't pull the ones after it early
-				nextFrameAt = Math.Max(nextFrameAt + frameInterval, now - frameInterval / 2);
-
-				int startedIn = session;
-				framesBeingRead.Add(AsyncGPUReadback.Request(source, 0, TextureFormat.RGBA32, request =>
+				if (!source)
 				{
-					if (startedIn != session || request.hasError || encoder == null || encoder.State != VideoEncoderState.Recording) return;
-					encoder.AppendVideo(request.GetData<byte>(), now);
-				}));
+					End();
+					return;
+				}
+
+				SubmitFrames();
+				double now = clock.Elapsed.TotalSeconds;
+				if (now < nextFrameAt) continue;
+				if (framesBeingRead.Count >= MaxFramesBeingRead || !encoder.CanAcceptVideo)
+				{
+					using ProfilerMarker.AutoScope skipped = BackloggedMarker.Auto();
+					continue;
+				}
+
+				// A late frame doesn't pull the ones after it early.
+				nextFrameAt = Math.Max(nextFrameAt + frameInterval, now - frameInterval / 2);
+				using ProfilerMarker.AutoScope read = ReadbackMarker.Auto();
+				framesBeingRead.Enqueue((AsyncGPUReadback.Request(source, 0, TextureFormat.RGBA32), now));
+			}
+		}
+
+		// Only the main thread owns the queue and the JNI buffers. Submit in capture order.
+		private void SubmitFrames()
+		{
+			while (framesBeingRead.TryPeek(out (AsyncGPUReadbackRequest request, double seconds) frame) &&
+			       (frame.request.done || frame.request.hasError))
+			{
+				framesBeingRead.Dequeue();
+				if (!frame.request.hasError && frame.request.layerDataSize == frameBytes &&
+				    encoder.AppendVideo(frame.request.GetData<byte>(), frame.seconds)) continue;
+				using ProfilerMarker.AutoScope dropped = DroppedMarker.Auto();
 			}
 		}
 
@@ -162,20 +237,38 @@ namespace Anaglyph.Recording
 		{
 			if (IsRecording)
 			{
-				WriteHeardAudio();
-				WriteMicrophone();
-				if (encoder.State == VideoEncoderState.Failed) End();
+				SubmitFrames();
+				if (encoder.State != VideoEncoderState.Recording) End(true);
+				else
+				{
+					WriteHeardAudio();
+					WriteMicrophone();
+				}
 			}
 
-			if (!IsSaving || encoder.State is VideoEncoderState.Recording or VideoEncoderState.Finishing) return;
+			if (!IsSaving) return;
+			double elapsed = Time.realtimeSinceStartupAsDouble - saveStarted;
+			if (!finishRequested)
+			{
+				SubmitFrames();
+				if (framesBeingRead.Count > 0 && elapsed < DrainSeconds) return;
+				FinishEncoding();
+			}
+
+			VideoEncoderState state = encoder.State;
+			bool pending = state is VideoEncoderState.Recording or VideoEncoderState.Finishing;
+			if (pending && elapsed < SaveTimeoutSeconds) return;
+			string error = pending ? "The device has not confirmed saving the video." : encoder.Error;
+			encoder.Dispose();
+			encoder = null;
 			IsSaving = false;
 			Changed();
-			Finished.Invoke(encoder.State == VideoEncoderState.Saved, encoder.Error);
+			Finished.Invoke(state == VideoEncoderState.Saved, error);
 		}
 
 		private void WriteHeardAudio()
 		{
-			if (tap == null) return;
+			if (tap == null || !encoder.CanAcceptAudio(AudioTrack.Game)) return;
 			int count = tap.Take(audioScratch);
 			if (count == 0) return;
 			encoder.AppendAudio(AudioTrack.Game, audioScratch, count, (double)audioSamplesWritten / audioSampleRate);
@@ -185,6 +278,15 @@ namespace Anaglyph.Recording
 		private void WriteMicrophone()
 		{
 			if (microphone == null) return;
+			if (!encoder.CanAcceptAudio(AudioTrack.Microphone))
+			{
+				if (IsRecording && !encoder.HasAudio(AudioTrack.Microphone))
+				{
+					StopMicrophone();
+					Changed();
+				}
+				return;
+			}
 			int count = microphone.Take();
 			if (count == 0) return;
 
@@ -206,10 +308,11 @@ namespace Anaglyph.Recording
 		// a recording left open when the app is put away would never be closed into a playable file
 		private void OnApplicationPause(bool paused)
 		{
-			if (paused) End();
+			if (paused) End(true);
+			else if (IsSaving) saveStarted = Time.realtimeSinceStartupAsDouble;
 		}
 
-		private void OnDisable() => End();
+		private void OnDisable() => End(true);
 
 		private void OnDestroy()
 		{

@@ -57,13 +57,14 @@ namespace Anaglyph.Recording
 		public int Take()
 		{
 			int recordedFrame = Microphone.GetPosition(null);
+			if (recordedFrame < 0 || recordedFrame >= clip.samples || recordedFrame == 0 && !Microphone.IsRecording(null)) return 0;
 			int frames = (recordedFrame - readFrame + clip.samples) % clip.samples;
 			if (frames == 0) return 0;
 
 			int framesBeforeWrap = Mathf.Min(frames, clip.samples - readFrame);
-			clip.GetData(Samples.AsSpan()[..(framesBeforeWrap * Channels)], readFrame);
-			if (frames > framesBeforeWrap)
-				clip.GetData(Samples.AsSpan()[(framesBeforeWrap * Channels)..(frames * Channels)], 0);
+			if (!clip.GetData(Samples.AsSpan()[..(framesBeforeWrap * Channels)], readFrame)) return 0;
+			if (frames > framesBeforeWrap && !clip.GetData(Samples.AsSpan()[(framesBeforeWrap * Channels)..(frames * Channels)], 0))
+				return 0;
 			readFrame = recordedFrame;
 			return frames * Channels;
 		}

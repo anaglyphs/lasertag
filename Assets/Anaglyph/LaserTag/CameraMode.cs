@@ -61,6 +61,7 @@ namespace Anaglyph.LaserTag
 		private float renderScaleBefore;
 		private Vector2Int cameraImageSize;
 		private bool orientationHeld;
+		private int recordingRequest;
 		private static readonly int DisplayTransform = Shader.PropertyToID("_UnityDisplayTransform");
 
 		private void Awake()
@@ -123,7 +124,19 @@ namespace Anaglyph.LaserTag
 				return;
 			}
 
-			if (View == null) return;
+			StartRecording(++recordingRequest).RunUntilCancelled();
+		}
+
+		private async Awaitable StartRecording(int request)
+		{
+			double deadline = Time.realtimeSinceStartupAsDouble + 30;
+			while (VideoRecorder.SaveAccessPending && Time.realtimeSinceStartupAsDouble < deadline)
+			{
+				await Awaitable.NextFrameAsync(destroyCancellationToken);
+				if (request != recordingRequest || !IsActive || !isActiveAndEnabled) return;
+			}
+
+			if (View == null || !Application.isFocused) return;
 			if (!Recorder.Begin(View, FramesPerSecond, FindAnyObjectByType<AudioListener>(), RecordMicrophone)) return;
 			// the video keeps the shape it started with
 			Screen.orientation = Screen.orientation;
@@ -157,8 +170,14 @@ namespace Anaglyph.LaserTag
 			FitViewToVideo();
 		}
 
+		private void OnApplicationPause(bool paused)
+		{
+			if (paused) recordingRequest++;
+		}
+
 		private void Exit()
 		{
+			recordingRequest++;
 			Recorder.End();
 			ReleaseOrientation();
 

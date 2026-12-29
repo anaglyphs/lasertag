@@ -3,6 +3,8 @@ package com.anaglyph.recording;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
+import android.content.SharedPreferences;
+import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Matrix;
@@ -11,23 +13,24 @@ import android.media.MediaCodecInfo;
 import android.media.MediaFormat;
 import android.media.MediaMuxer;
 import android.net.Uri;
+import android.os.Bundle;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.HandlerThread;
+import android.os.ParcelFileDescriptor;
+import android.os.SystemClock;
 import android.provider.MediaStore;
 import android.util.Log;
 import android.view.Surface;
 
 import java.io.File;
-import java.io.FileInputStream;
-import java.io.InputStream;
-import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
-/** Writes RGBA frames and 16-bit audio into an H.264 .mp4 with one AAC track per audio stream, then adds the file to the device's Movies. */
+/** One recording into a pending H.264 movie, with an AAC track per live audio stream. */
 public final class VideoEncoder {
     private static final String TAG = "AnaglyphVideoEncoder";
 
@@ -42,7 +45,13 @@ public final class VideoEncoder {
     private static final int AUDIO_BITS_PER_SAMPLE_PER_CHANNEL = 2;
     private static final int KEY_FRAME_SECONDS = 1;
     private static final long WAIT_MICROS = 10000;
-    private static final int END_WAITS = 500;
+    private static final int CODEC_TIMEOUT_MS = 5000;
+    private static final int TRACK_WAIT_MS = 2000;
+    private static final int MAX_UNRETURNED_FRAMES = 120;
+    private static final int MAX_HELD_BYTES = 8 << 20;
+    private static final int MAX_QUEUED_AUDIO_BYTES = 2 << 20;
+    private static final String PENDING_MOVIES = "anaglyph.pending-movies";
+    private static final AtomicBoolean retrying = new AtomicBoolean();
     private static final String FOLDER = Environment.DIRECTORY_MOVIES + "/Lasertag";
 
     private static final class Packet {
@@ -57,7 +66,15 @@ public final class VideoEncoder {
 
     private HandlerThread thread;
     private Handler handler;
-    private File file;
+    private String name;
+    private Uri item;
+    private boolean finishRequested;
+    private volatile int activeAudio;
+    private long firstPacketAt;
+    private int heldBytes;
+    private final AtomicInteger queuedAudioBytes = new AtomicInteger();
+    private final boolean[] submitted = new boolean[STREAMS];
+    private final long[] audioEndMicros = new long[STREAMS];
     private final MediaCodec[] codecs = new MediaCodec[STREAMS];
     private final MediaFormat[] formats = new MediaFormat[STREAMS];
     private final int[] tracks = new int[STREAMS];
@@ -79,13 +96,11 @@ public final class VideoEncoder {
     public int getState() { return state; }
     public String getError() { return error; }
 
-    /** A microphoneSampleRate of 0 leaves out the microphone track. */
     public boolean begin(String path, int width, int height, int framesPerSecond, int sampleRate, int channels,
                          int microphoneSampleRate, int microphoneChannels) {
-        if (state == RECORDING || state == FINISHING) return false;
+        if (state != IDLE) return false;
         try {
-            file = new File(path);
-            file.delete();
+            name = new File(path).getName();
 
             MediaFormat videoRequest = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height);
             videoRequest.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
@@ -98,7 +113,7 @@ public final class VideoEncoder {
             surface = video.createInputSurface();
             video.start();
 
-            startAudioEncoder(GAME_AUDIO, sampleRate, channels);
+            if (sampleRate > 0) startAudioEncoder(GAME_AUDIO, sampleRate, channels);
             if (microphoneSampleRate > 0) {
                 try {
                     startAudioEncoder(MICROPHONE, microphoneSampleRate, microphoneChannels);
@@ -108,31 +123,25 @@ public final class VideoEncoder {
                 }
             }
 
-            muxer = new MediaMuxer(path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
             for (int stream = 0; stream < STREAMS; stream++) {
-                formats[stream] = null;
                 tracks[stream] = -1;
                 lastMicros[stream] = -1;
             }
-            muxing = false;
-            heldUntilMuxing.clear();
-            drawnFrameMicros.clear();
 
             frame = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
             frame.setHasAlpha(false);
             bottomRowFirst.setScale(1, -1);
             bottomRowFirst.postTranslate(0, height);
-            frameFree.set(true);
 
             thread = new HandlerThread(TAG);
             thread.start();
             handler = new Handler(thread.getLooper());
-            error = "";
             state = RECORDING;
             return true;
         } catch (Exception e) {
             fail(e);
             release();
+            if (thread != null) thread.quitSafely();
             return false;
         }
     }
@@ -147,143 +156,202 @@ public final class VideoEncoder {
         codecs[stream] = codec;
         codec.configure(request, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
         codec.start();
+        activeAudio |= 1 << stream;
     }
 
-    /** RGBA bytes, bottom row first. The buffer is only read during this call. A frame arriving while the last is still being drawn is skipped. */
-    public void appendVideo(ByteBuffer rgba, final long micros) {
-        if (state != RECORDING || !frameFree.compareAndSet(true, false)) return;
-        rgba.rewind();
-        frame.copyPixelsFromBuffer(rgba);
-        handler.post(new Runnable() {
-            @Override public void run() {
+    public boolean canAcceptVideo() { return state == RECORDING && frameFree.get(); }
+
+    public boolean hasAudio(int stream) { return (activeAudio & (1 << stream)) != 0; }
+
+    // The direct buffers belong to Unity only until these calls return.
+    public boolean appendVideo(ByteBuffer rgba, long micros) {
+        if (state != RECORDING || !frameFree.compareAndSet(true, false)) return false;
+        try {
+            rgba.rewind();
+            frame.copyPixelsFromBuffer(rgba);
+            if (!handler.post(() -> {
                 try {
-                    if (state != RECORDING) return;
+                    if (state == FAILED) return;
+                    drain(VIDEO, false);
+                    if (drawnFrameMicros.size() >= MAX_UNRETURNED_FRAMES) throw new IllegalStateException("The video encoder stopped producing frames");
                     Canvas canvas = surface.lockHardwareCanvas();
-                    canvas.drawBitmap(frame, bottomRowFirst, null);
-                    surface.unlockCanvasAndPost(canvas);
+                    try {
+                        canvas.drawBitmap(frame, bottomRowFirst, null);
+                    } finally {
+                        surface.unlockCanvasAndPost(canvas);
+                    }
                     drawnFrameMicros.add(micros);
                     drain(VIDEO, false);
+                    if (!muxing) {
+                        for (int i = GAME_AUDIO; i < STREAMS; i++)
+                            if (submitted[i] && formats[i] == null && codecs[i] != null) drain(i, false);
+                    }
                 } catch (Exception e) {
                     fail(e);
                 } finally {
                     frameFree.set(true);
                 }
-            }
-        });
+            })) throw new IllegalStateException("The video encoder stopped");
+            return true;
+        } catch (Exception e) {
+            frameFree.set(true);
+            fail(e);
+            return false;
+        }
     }
 
-    /** Interleaved 16-bit samples in native byte order. The buffer is only read during this call. */
-    public void appendAudio(final int stream, ByteBuffer samples, int byteCount, final long micros) {
-        if (state != RECORDING || codecs[stream] == null) return;
-        final byte[] copy = new byte[byteCount];
-        samples.rewind();
-        samples.get(copy, 0, byteCount);
-        handler.post(new Runnable() {
-            @Override public void run() {
-                try {
-                    if (state != RECORDING) return;
-                    MediaCodec audio = codecs[stream];
-                    int bytesPerFrame = 2 * channelCounts[stream];
-                    int offset = 0;
-                    while (offset < copy.length) {
-                        int index = audio.dequeueInputBuffer(WAIT_MICROS);
-                        if (index < 0) break;
-                        ByteBuffer input = audio.getInputBuffer(index);
-                        input.clear();
-                        int count = Math.min(copy.length - offset, input.capacity());
-                        count -= count % bytesPerFrame;
-                        input.put(copy, offset, count);
-                        audio.queueInputBuffer(index, 0, count, micros + 1000000L * (offset / bytesPerFrame) / sampleRates[stream], 0);
-                        offset += count;
-                        drain(stream, false);
-                    }
-                } catch (Exception e) {
-                    fail(e);
-                }
-            }
-        });
-    }
+    public void appendAudio(int stream, ByteBuffer samples, int byteCount, long micros) {
+        if (state != RECORDING || !hasAudio(stream) || byteCount <= 0) return;
+        if (queuedAudioBytes.get() + byteCount > MAX_QUEUED_AUDIO_BYTES) {
+            Log.w(TAG, "Stopping the recording because the encoder is falling behind");
+            finish();
+            return;
+        }
 
-    public void finish() {
-        if (state != RECORDING && state != FAILED) return;
-        final boolean failed = state == FAILED;
-        if (!failed) state = FINISHING;
-        if (handler == null) return;
-        handler.post(new Runnable() {
-            @Override public void run() {
+        try {
+            byte[] copy = new byte[byteCount];
+            samples.rewind();
+            samples.get(copy);
+            queuedAudioBytes.addAndGet(byteCount);
+            if (!handler.post(() -> {
                 try {
-                    if (!failed) {
-                        codecs[VIDEO].signalEndOfInputStream();
-                        drain(VIDEO, true);
-                        endAudio(GAME_AUDIO);
-                        endAudio(MICROPHONE);
-                        if (!muxing) startMuxing();
-                        if (!muxing) throw new IllegalStateException("Nothing was recorded");
-                        muxer.stop();
-                    }
-                    release();
-                    if (!failed) {
-                        addToMovies();
-                        state = SAVED;
-                    }
+                    if (state == FAILED || codecs[stream] == null) return;
+                    encodeAudio(stream, copy, micros);
                 } catch (Exception e) {
                     fail(e);
-                    release();
                 } finally {
-                    if (file != null) file.delete();
-                    thread.quitSafely();
+                    queuedAudioBytes.addAndGet(-byteCount);
                 }
-            }
-        });
+            })) throw new IllegalStateException("The audio encoder stopped");
+        } catch (Exception e) {
+            fail(e);
+        }
     }
 
-    private void endAudio(int stream) {
+    private int audioBuffer(int stream) throws Exception {
+        long deadline = SystemClock.elapsedRealtime() + CODEC_TIMEOUT_MS;
+        do {
+            int index = codecs[stream].dequeueInputBuffer(WAIT_MICROS);
+            if (index >= 0) return index;
+            drain(stream, false);
+        } while (SystemClock.elapsedRealtime() < deadline);
+        throw new IllegalStateException("The audio encoder stopped accepting samples");
+    }
+
+    private void encodeAudio(int stream, byte[] samples, long micros) throws Exception {
         MediaCodec audio = codecs[stream];
-        if (audio == null) return;
-        int index = audio.dequeueInputBuffer(WAIT_MICROS * END_WAITS);
-        if (index < 0) return;
-        audio.queueInputBuffer(index, 0, 0, lastMicros[stream] + 1, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+        int bytesPerFrame = 2 * channelCounts[stream];
+        int offset = 0;
+        while (offset < samples.length) {
+            int index = audioBuffer(stream);
+            ByteBuffer input = audio.getInputBuffer(index);
+            input.clear();
+            int count = Math.min(samples.length - offset, input.capacity());
+            count -= count % bytesPerFrame;
+            if (count <= 0) throw new IllegalStateException("The audio buffer cannot hold one sample");
+            input.put(samples, offset, count);
+            audio.queueInputBuffer(index, 0, count, micros + 1000000L * (offset / bytesPerFrame) / sampleRates[stream], 0);
+            offset += count;
+            submitted[stream] = true;
+            audioEndMicros[stream] = micros + 1000000L * (offset / bytesPerFrame) / sampleRates[stream];
+            drain(stream, false);
+        }
+    }
+
+    // Close admission now. Work accepted before this point drains in handler order.
+    public synchronized void finish() {
+        if (finishRequested || handler == null) return;
+        finishRequested = true;
+        if (state == RECORDING) state = FINISHING;
+        if (!handler.post(this::finishOnWorker)) fail(new IllegalStateException("The recorder stopped"));
+    }
+
+    private void finishOnWorker() {
+        try {
+            finishMovie();
+            if (state == FAILED) return;
+            publish();
+            state = SAVED;
+        } catch (Exception e) {
+            fail(e);
+        } finally {
+            thread.quitSafely();
+        }
+    }
+
+    private void finishMovie() throws Exception {
+        boolean completed = false;
+        try {
+            if (state == FAILED) return;
+            codecs[VIDEO].signalEndOfInputStream();
+            drain(VIDEO, true);
+            endAudio(GAME_AUDIO);
+            endAudio(MICROPHONE);
+            if (!muxing) startMuxing();
+            muxer.stop();
+            completed = true;
+        } finally {
+            release();
+            if (!completed) discardIncomplete();
+        }
+    }
+
+    private void endAudio(int stream) throws Exception {
+        MediaCodec audio = codecs[stream];
+        if (audio == null || !submitted[stream]) return;
+        int index = audioBuffer(stream);
+        audio.queueInputBuffer(index, 0, 0, audioEndMicros[stream], MediaCodec.BUFFER_FLAG_END_OF_STREAM);
         drain(stream, true);
     }
 
-    private void drain(int stream, boolean untilEnd) {
+    private void drain(int stream, boolean untilEnd) throws Exception {
         MediaCodec codec = codecs[stream];
         MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
-        int waits = 0;
-        while (true) {
+        long deadline = SystemClock.elapsedRealtime() + CODEC_TIMEOUT_MS;
+        while (SystemClock.elapsedRealtime() < deadline) {
             int index = codec.dequeueOutputBuffer(info, untilEnd ? WAIT_MICROS : 0);
             if (index == MediaCodec.INFO_TRY_AGAIN_LATER) {
-                if (!untilEnd || ++waits > END_WAITS) return;
+                if (!untilEnd) return;
                 continue;
             }
             if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                 formats[stream] = codec.getOutputFormat();
-                if (allFormatsKnown()) startMuxing();
                 continue;
             }
             if (index < 0) continue;
 
-            boolean setup = (info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0;
-            if (!setup && info.size > 0) {
-                // a frame's time is when the game drew it, not when it reached the encoder
-                if (stream == VIDEO) {
-                    Long drawn = drawnFrameMicros.poll();
-                    info.presentationTimeUs = drawn != null ? drawn : 0;
+            try {
+                boolean setup = (info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0;
+                if (!setup && info.size > 0) {
+                    // Video time is when Unity drew it, not when it reached the codec.
+                    if (stream == VIDEO) {
+                        Long drawn = drawnFrameMicros.poll();
+                        info.presentationTimeUs = drawn != null ? drawn : 0;
+                    }
+                    info.presentationTimeUs = Math.max(info.presentationTimeUs, lastMicros[stream] + 1);
+                    lastMicros[stream] = info.presentationTimeUs;
+                    ByteBuffer data = codec.getOutputBuffer(index);
+                    data.position(info.offset);
+                    data.limit(info.offset + info.size);
+                    write(stream, data, info);
                 }
-                info.presentationTimeUs = Math.max(info.presentationTimeUs, lastMicros[stream] + 1);
-                lastMicros[stream] = info.presentationTimeUs;
-                ByteBuffer data = codec.getOutputBuffer(index);
-                data.position(info.offset);
-                data.limit(info.offset + info.size);
-                write(stream, data, info);
+                if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) return;
+            } finally {
+                codec.releaseOutputBuffer(index, false);
             }
-            boolean ended = (info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
-            codec.releaseOutputBuffer(index, false);
-            if (ended) return;
         }
+        throw new IllegalStateException("The encoder did not finish its output");
     }
 
-    private void write(int stream, ByteBuffer data, MediaCodec.BufferInfo info) {
+    private void write(int stream, ByteBuffer data, MediaCodec.BufferInfo info) throws Exception {
+        if (!muxing) {
+            long now = SystemClock.elapsedRealtime();
+            if (heldUntilMuxing.isEmpty()) firstPacketAt = now;
+            boolean full = info.size > MAX_HELD_BYTES - heldBytes;
+            boolean timedOut = state == RECORDING && now - firstPacketAt >= TRACK_WAIT_MS;
+            if (readyToMux() || full || timedOut) startMuxing();
+        }
+
         if (muxing) {
             if (tracks[stream] >= 0) muxer.writeSampleData(tracks[stream], data, info);
             return;
@@ -296,19 +364,25 @@ public final class VideoEncoder {
         packet.info = new MediaCodec.BufferInfo();
         packet.info.set(0, info.size, info.presentationTimeUs, info.flags);
         heldUntilMuxing.add(packet);
+        heldBytes += info.size;
     }
 
-    private boolean allFormatsKnown() {
-        for (int stream = 0; stream < STREAMS; stream++)
-            if (codecs[stream] != null && formats[stream] == null) return false;
+    private boolean readyToMux() {
+        if (lastMicros[VIDEO] < 0) return false;
+        for (int stream = GAME_AUDIO; stream < STREAMS; stream++)
+            if (codecs[stream] != null && (!submitted[stream] || formats[stream] == null)) return false;
         return true;
     }
 
-    // a stream whose format never arrived is left out of the file
-    private void startMuxing() {
-        if (muxing || formats[VIDEO] == null) return;
-        for (int stream = 0; stream < STREAMS; stream++)
-            if (formats[stream] != null) tracks[stream] = muxer.addTrack(formats[stream]);
+    private void startMuxing() throws Exception {
+        if (formats[VIDEO] == null || lastMicros[VIDEO] < 0)
+            throw new IllegalStateException("No video frames were recorded");
+        openMovie();
+        tracks[VIDEO] = muxer.addTrack(formats[VIDEO]);
+        for (int stream = GAME_AUDIO; stream < STREAMS; stream++) {
+            if (submitted[stream] && formats[stream] != null) tracks[stream] = muxer.addTrack(formats[stream]);
+            else releaseCodec(stream);
+        }
         muxer.start();
         muxing = true;
         for (Packet packet : heldUntilMuxing) {
@@ -316,27 +390,90 @@ public final class VideoEncoder {
             if (track >= 0) muxer.writeSampleData(track, packet.data, packet.info);
         }
         heldUntilMuxing.clear();
+        heldBytes = 0;
     }
 
-    private void addToMovies() throws Exception {
+    private void openMovie() throws Exception {
         ContentResolver resolver = context.getContentResolver();
         ContentValues values = new ContentValues();
-        values.put(MediaStore.Video.Media.DISPLAY_NAME, file.getName());
+        values.put(MediaStore.Video.Media.DISPLAY_NAME, name);
         values.put(MediaStore.Video.Media.MIME_TYPE, "video/mp4");
         values.put(MediaStore.Video.Media.RELATIVE_PATH, FOLDER);
         values.put(MediaStore.Video.Media.IS_PENDING, 1);
-        Uri item = resolver.insert(MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values);
+        item = resolver.insert(MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values);
         if (item == null) throw new IllegalStateException("The device refused the video");
-        try (InputStream in = new FileInputStream(file); OutputStream out = resolver.openOutputStream(item)) {
-            byte[] chunk = new byte[1 << 16];
-            for (int read; (read = in.read(chunk)) > 0; ) out.write(chunk, 0, read);
-        } catch (Exception e) {
-            resolver.delete(item, null, null);
-            throw e;
+        // MediaMuxer duplicates the descriptor. The pending movie is the only copy.
+        try (ParcelFileDescriptor output = resolver.openFileDescriptor(item, "rw")) {
+            if (output == null) throw new IllegalStateException("The device could not open the video");
+            muxer = new MediaMuxer(output.getFileDescriptor(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
         }
-        values.clear();
-        values.put(MediaStore.Video.Media.IS_PENDING, 0);
-        resolver.update(item, values, null, null);
+    }
+
+    private void discardIncomplete() {
+        if (item == null) return;
+        try {
+            context.getContentResolver().delete(item, null, null);
+        } catch (Exception e) {
+            Log.w(TAG, "Could not remove the unfinished video", e);
+        }
+    }
+
+    private void publish() {
+        SharedPreferences pending = context.getSharedPreferences(PENDING_MOVIES, Context.MODE_PRIVATE);
+        String key = item.toString();
+        if (!pending.edit().putString(key, name).commit())
+            Log.w(TAG, "Could not persist the pending movie " + key);
+        if (!publish(context, pending, key))
+            throw new IllegalStateException("Movies did not confirm the save. Reopen camera mode to retry.");
+    }
+
+    private static boolean publish(Context context, SharedPreferences pending, String key) {
+        try {
+            ContentValues values = new ContentValues();
+            values.put(MediaStore.Video.Media.IS_PENDING, 0);
+            if (context.getContentResolver().update(Uri.parse(key), values, null, null) != 1) {
+                Log.w(TAG, "The device did not publish " + key);
+                return false;
+            }
+            pending.edit().remove(key).apply();
+            return true;
+        } catch (Exception e) {
+            Log.w(TAG, "Could not publish " + key, e);
+            return false;
+        }
+    }
+
+    // Retry the same completed MediaStore entries once per camera-mode visit.
+    public static void retryPending(Context activity) {
+        if (!retrying.compareAndSet(false, true)) return;
+        Context app = activity.getApplicationContext();
+        new Thread(() -> {
+            try {
+                SharedPreferences pending = app.getSharedPreferences(PENDING_MOVIES, Context.MODE_PRIVATE);
+                for (String key : pending.getAll().keySet()) retryMovie(app, pending, key);
+            } finally {
+                retrying.set(false);
+            }
+        }, TAG + "-publish").start();
+    }
+
+    private static void retryMovie(Context context, SharedPreferences pending, String key) {
+        String name = pending.getString(key, null);
+        if (name == null) return;
+        String[] columns = { MediaStore.Video.Media.DISPLAY_NAME, MediaStore.Video.Media.IS_PENDING };
+        Bundle query = new Bundle();
+        query.putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_INCLUDE);
+        try (Cursor row = context.getContentResolver().query(Uri.parse(key), columns, query, null)) {
+            if (row == null) return;
+            if (!row.moveToFirst() || row.getInt(1) == 0 || !row.getString(0).endsWith(name)) {
+                pending.edit().remove(key).apply();
+                return;
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "Could not inspect " + key, e);
+            return;
+        }
+        publish(context, pending, key);
     }
 
     private void release() {
@@ -347,14 +484,21 @@ public final class VideoEncoder {
         surface = null;
         muxer = null;
         frame = null;
+        heldUntilMuxing.clear();
+        drawnFrameMicros.clear();
     }
 
     private void releaseCodec(int stream) {
-        try { if (codecs[stream] != null) { codecs[stream].stop(); codecs[stream].release(); } } catch (Exception ignored) { }
+        MediaCodec codec = codecs[stream];
+        if (codec == null) return;
+        activeAudio &= ~(1 << stream);
         codecs[stream] = null;
+        try { codec.stop(); } catch (Exception ignored) { }
+        try { codec.release(); } catch (Exception ignored) { }
     }
 
-    private void fail(Exception e) {
+    private synchronized void fail(Exception e) {
+        if (state == FAILED) return;
         Log.e(TAG, "recording failed", e);
         error = e.getMessage() != null ? e.getMessage() : e.toString();
         state = FAILED;

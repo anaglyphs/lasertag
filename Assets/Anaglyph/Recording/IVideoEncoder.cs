@@ -13,13 +13,16 @@ namespace Anaglyph.Recording
 	{
 		VideoEncoderState State { get; }
 		string Error { get; }
+		bool CanAcceptVideo { get; }
+		bool HasAudio(AudioTrack track);
+		bool CanAcceptAudio(AudioTrack track);
 
-		/// <summary>A <paramref name="microphoneSampleRate"/> of 0 leaves out the microphone track.</summary>
+		/// <summary>A sample rate of zero leaves out that audio track.</summary>
 		bool Begin(string filePath, int width, int height, int framesPerSecond, int audioSampleRate, int audioChannels,
 			int microphoneSampleRate, int microphoneChannels);
 
 		/// <summary>One frame of RGBA32 pixels, bottom row first, drawn at <paramref name="seconds"/> after Begin.</summary>
-		void AppendVideo(NativeArray<byte> rgba, double seconds);
+		bool AppendVideo(NativeArray<byte> rgba, double seconds);
 
 		/// <summary>Interleaved float samples whose first sample plays at <paramref name="seconds"/> after Begin.</summary>
 		void AppendAudio(AudioTrack track, NativeArray<float> samples, int sampleCount, double seconds);

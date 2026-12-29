@@ -5,42 +5,63 @@ using Unity.Collections;
 
 namespace Anaglyph.Recording
 {
-	/// <summary>AVAssetWriter, through AnaglyphVideoEncoder.mm.</summary>
+	/// <summary>One AVAssetWriter recording, through AnaglyphVideoEncoder.mm.</summary>
 	internal sealed class AppleVideoEncoder : IVideoEncoder
 	{
-		[DllImport("__Internal")] private static extern bool AnaglyphVideoEncoderBegin(string path, int width, int height, int framesPerSecond, int sampleRate, int channels, int microphoneSampleRate, int microphoneChannels);
-		[DllImport("__Internal")] private static extern void AnaglyphVideoEncoderAppendVideo(ref byte rgbaBottomRowFirst, double seconds);
-		[DllImport("__Internal")] private static extern void AnaglyphVideoEncoderAppendAudio(int track, ref float interleaved, int frameCount, double seconds);
-		[DllImport("__Internal")] private static extern void AnaglyphVideoEncoderFinish();
-		[DllImport("__Internal")] private static extern int AnaglyphVideoEncoderState();
-		[DllImport("__Internal")] private static extern IntPtr AnaglyphVideoEncoderError();
-
+		[DllImport("__Internal")] private static extern IntPtr AnaglyphVideoEncoderCreate();
+		[DllImport("__Internal")] private static extern void AnaglyphVideoEncoderRelease(IntPtr handle);
+		[DllImport("__Internal")] [return: MarshalAs(UnmanagedType.I1)]
+		private static extern bool AnaglyphVideoEncoderBegin(IntPtr handle, string path, int width, int height, int framesPerSecond, int sampleRate, int channels, int microphoneSampleRate, int microphoneChannels);
+		[DllImport("__Internal")] [return: MarshalAs(UnmanagedType.I1)]
+		private static extern bool AnaglyphVideoEncoderCanAcceptVideo(IntPtr handle);
+		[DllImport("__Internal")] [return: MarshalAs(UnmanagedType.I1)]
+		private static extern bool AnaglyphVideoEncoderHasAudio(IntPtr handle, int track);
+		[DllImport("__Internal")] [return: MarshalAs(UnmanagedType.I1)]
+		private static extern bool AnaglyphVideoEncoderCanAcceptAudio(IntPtr handle, int track);
+		[DllImport("__Internal")] [return: MarshalAs(UnmanagedType.I1)]
+		private static extern bool AnaglyphVideoEncoderAppendVideo(IntPtr handle, ref byte rgbaBottomRowFirst, double seconds);
+		[DllImport("__Internal")] private static extern void AnaglyphVideoEncoderAppendAudio(IntPtr handle, int track, ref float interleaved, int frameCount, double seconds);
+		[DllImport("__Internal")] private static extern void AnaglyphVideoEncoderFinish(IntPtr handle);
+		[DllImport("__Internal")] private static extern int AnaglyphVideoEncoderState(IntPtr handle);
+		[DllImport("__Internal")] private static extern IntPtr AnaglyphVideoEncoderError(IntPtr handle);
+		[DllImport("__Internal")] private static extern int AnaglyphVideoEncoderSaveAccess();
 		[DllImport("__Internal")] private static extern void AnaglyphVideoEncoderRequestSaveAccess();
 
 		private readonly int[] channelsByTrack = new int[3];
+		private IntPtr handle = AnaglyphVideoEncoderCreate();
 
 		public static void RequestSaveAccess() => AnaglyphVideoEncoderRequestSaveAccess();
+		public static bool SaveAccessPending => AnaglyphVideoEncoderSaveAccess() == 0;
+		public static bool MaySave => AnaglyphVideoEncoderSaveAccess() == 1;
 
-		public VideoEncoderState State => (VideoEncoderState)AnaglyphVideoEncoderState();
-		public string Error => Marshal.PtrToStringUTF8(AnaglyphVideoEncoderError());
+		public VideoEncoderState State => (VideoEncoderState)AnaglyphVideoEncoderState(handle);
+		public string Error => Marshal.PtrToStringUTF8(AnaglyphVideoEncoderError(handle));
+		public bool CanAcceptVideo => AnaglyphVideoEncoderCanAcceptVideo(handle);
+		public bool HasAudio(AudioTrack track) => AnaglyphVideoEncoderHasAudio(handle, (int)track);
+		public bool CanAcceptAudio(AudioTrack track) => AnaglyphVideoEncoderCanAcceptAudio(handle, (int)track);
 
 		public bool Begin(string filePath, int width, int height, int framesPerSecond, int audioSampleRate, int audioChannels,
 			int microphoneSampleRate, int microphoneChannels)
 		{
 			channelsByTrack[(int)AudioTrack.Game] = audioChannels;
 			channelsByTrack[(int)AudioTrack.Microphone] = microphoneChannels;
-			return AnaglyphVideoEncoderBegin(filePath, width, height, framesPerSecond, audioSampleRate, audioChannels, microphoneSampleRate, microphoneChannels);
+			return AnaglyphVideoEncoderBegin(handle, filePath, width, height, framesPerSecond, audioSampleRate, audioChannels, microphoneSampleRate, microphoneChannels);
 		}
 
-		public void AppendVideo(NativeArray<byte> rgba, double seconds) =>
-			AnaglyphVideoEncoderAppendVideo(ref MemoryMarshal.GetReference(rgba.AsReadOnlySpan()), seconds);
+		public bool AppendVideo(NativeArray<byte> rgba, double seconds) =>
+			AnaglyphVideoEncoderAppendVideo(handle, ref MemoryMarshal.GetReference(rgba.AsReadOnlySpan()), seconds);
 
 		public void AppendAudio(AudioTrack track, NativeArray<float> samples, int sampleCount, double seconds) =>
-			AnaglyphVideoEncoderAppendAudio((int)track, ref MemoryMarshal.GetReference(samples.AsReadOnlySpan()), sampleCount / channelsByTrack[(int)track], seconds);
+			AnaglyphVideoEncoderAppendAudio(handle, (int)track, ref MemoryMarshal.GetReference(samples.AsReadOnlySpan()), sampleCount / channelsByTrack[(int)track], seconds);
 
-		public void Finish() => AnaglyphVideoEncoderFinish();
+		public void Finish() => AnaglyphVideoEncoderFinish(handle);
 
-		public void Dispose() { }
+		public void Dispose()
+		{
+			if (handle == IntPtr.Zero) return;
+			AnaglyphVideoEncoderRelease(handle);
+			handle = IntPtr.Zero;
+		}
 	}
 }
 #endif
