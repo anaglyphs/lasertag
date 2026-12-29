@@ -95,9 +95,12 @@ namespace Anaglyph.LaserTag.Interface
 				() => MapEditor.MapEditor.SetActive(false));
 		}
 
+		private void Start() => matchSettings.BindToSpace();
+
 		private void OnEnable()
 		{
 			InitializeUI(Require<VisualElement>(GetComponent<UIDocument>().rootVisualElement, "match-view"));
+			if (didStart) matchSettings.BindToSpace();
 
 			MatchReferee.StateChanged += OnMatchStateChanged;
 			NetcodeManagement.StateChanged += OnNetcodeStateChanged;

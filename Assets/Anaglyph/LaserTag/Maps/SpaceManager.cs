@@ -173,7 +173,11 @@ namespace Anaglyph.LaserTag.Maps
 
 		private void Update()
 		{
-			if (dirty && Time.unscaledTime >= saveDue) Save();
+			if (dirty && Time.unscaledTime >= saveDue)
+			{
+				if (showingSessionSpace) KeepSessionSpace(forceVisualSave: false);
+				else Save();
+			}
 			if (Time.time >= nextVisualSaveCheck)
 			{
 				nextVisualSaveCheck = Time.time + VisualSaveCheckInterval;
@@ -368,8 +372,17 @@ namespace Anaglyph.LaserTag.Maps
 				return;
 			}
 			bool mapChanged = map?.id != next?.id;
-			space.name = incoming.name;
-			space.maps = incoming.maps;
+			// Even in the same frame, the saved copy must stay separate until alignment.
+			if (space == localSpace)
+			{
+				incoming.matchSettings = space.matchSettings;
+				space = incoming;
+			}
+			else
+			{
+				space.name = incoming.name;
+				space.maps = incoming.maps;
+			}
 			map = next;
 			MapRevision = mapRevision;
 			SpaceChanged.Invoke();
@@ -385,14 +398,31 @@ namespace Anaglyph.LaserTag.Maps
 		/// </summary>
 		private void KeepSessionSpace(bool forceVisualSave, bool synchronousVisual = false)
 		{
-			if (!showingSessionSpace || space == null || !space.HasPlacedObjects || !ColocationManager.IsLocalized) return;
+			if (!showingSessionSpace || space == null) return;
+			if (!space.HasPlacedObjects || !ColocationManager.IsLocalized)
+			{
+				// Only local preferences can be saved before alignment.
+				if (!dirty) return;
+				dirty = false;
+				Space saved = FindSpace(space.id);
+				if (saved == null) return;
+				saved.matchSettings = space.matchSettings;
+				keptSessionSpaceJson = null;
+				if (!store.Save(saved)) MarkDirty();
+				return;
+			}
+			dirty = false;
 			string json = JsonUtility.ToJson(space);
 			if (json != keptSessionSpaceJson)
 			{
 				Space kept = JsonUtility.FromJson<Space>(json);
 				kept.lastUsed = DateTime.UtcNow.Ticks;
 				kept.NoteAccessPoint(ConnectedAccessPoint.Id);
-				if (!store.Save(kept)) return;
+				if (!store.Save(kept))
+				{
+					MarkDirty();
+					return;
+				}
 				keptSessionSpaceJson = json;
 				Space replaced = localSpaceIsUnconfirmedGuess ? null : localSpace;
 				localSpaceIsUnconfirmedGuess = false;
@@ -408,6 +438,13 @@ namespace Anaglyph.LaserTag.Maps
 		// the session's objects are the host's, spawned by it; only objects placed offline leave
 		private void ShowSession(Space next, Map nextMap)
 		{
+			if (dirty) KeepSessionSpace(forceVisualSave: false);
+			dirty = false;
+			if (next != null)
+			{
+				Space previous = space?.id == next.id ? space : FindSpace(next.id);
+				if (previous != null) next.matchSettings = previous.matchSettings;
+			}
 			shown?.Cancel();
 			shown?.Dispose();
 			shown = new CancellationTokenSource();
@@ -425,6 +462,13 @@ namespace Anaglyph.LaserTag.Maps
 		}
 
 		// ------- saving ----------------------------------------------
+
+		public void SetMatchSettings(MatchSettings settings)
+		{
+			if (space == null) return;
+			space.matchSettings = settings;
+			MarkDirty();
+		}
 
 		/// <summary>Writes the shown space soon, coalescing a burst of edits into one write.</summary>
 		public void MarkDirty()
@@ -466,8 +510,9 @@ namespace Anaglyph.LaserTag.Maps
 
 		private bool Save(bool synchronousVisual)
 		{
+			if (showingSessionSpace) return true;
 			dirty = false;
-			if (space == null || showingSessionSpace) return true;
+			if (space == null) return true;
 			if (ColocationManager.IsLocalized) space.NoteAccessPoint(ConnectedAccessPoint.Id);
 			ListShownSpaceWhileSaved();
 			if (!store.Save(space))

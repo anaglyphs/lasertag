@@ -81,7 +81,8 @@ namespace Anaglyph.LaserTag.Maps
 		public void Publish(Space space, Map map, Guid mapRevision, bool changing)
 		{
 			if (!SyncBus.Active || !SyncBus.IsAuthority) return;
-			string wire = space == null ? "" : $"{JsonUtility.ToJson(space)}|{map?.id}|{mapRevision}|{changing}";
+			string wire = space == null ? "" :
+				$"{space.id}|{space.frameId}|{space.name}|{JsonUtility.ToJson(map)}|{mapRevision}|{changing}";
 			if (wire == published) return;
 			published = wire;
 			objects.Clear();

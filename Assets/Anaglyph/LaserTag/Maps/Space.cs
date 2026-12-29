@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Anaglyph.LaserTag.Matches;
 using UnityEngine;
 
 namespace Anaglyph.LaserTag.Maps
@@ -34,6 +35,7 @@ namespace Anaglyph.LaserTag.Maps
 		public string name;
 		public string frameId;
 		public long lastUsed;
+		public MatchSettings matchSettings = MatchSettings.DemoGame();
 		public List<Map> maps = new();
 		/// <summary>Wi-Fi access points this device was connected to while aligned here, in the order it first met them.</summary>
 		public List<string> accessPoints = new();
@@ -105,6 +107,7 @@ namespace Anaglyph.LaserTag.Maps
 				Debug.LogWarning($"[{nameof(Space)}] {where} had no valid frame id: assigned a new one");
 			}
 			if (lastUsed < 0) lastUsed = 0;
+			if (matchSettings.winCondition == WinCondition.None) matchSettings = MatchSettings.DemoGame();
 			maps ??= new();
 			accessPoints ??= new();
 			accessPoints.RemoveAll(string.IsNullOrEmpty);

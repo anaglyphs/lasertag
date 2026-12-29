@@ -1,7 +1,7 @@
 using System;
-using System.Collections.Generic;
-using Anaglyph.Menu;
+using Anaglyph.LaserTag.Maps;
 using Anaglyph.LaserTag.Matches;
+using Anaglyph.Menu;
 using UnityEngine;
 using UnityEngine.UIElements;
 using static Anaglyph.Menu.UIQuery;
@@ -18,10 +18,11 @@ namespace Anaglyph.LaserTag.Interface
 		private const int EndScoreChoice = 1;
 		private const int PointsForKillsChoice = 0;
 		private const int PointsForFlagCapturesChoice = 1;
+		private const int RespawnNextRoundChoice = 0;
+		private const int RespawnInBasesChoice = 1;
 
 		private static readonly float[] RoundMinuteChoices = { 1, 2, 3, 5, 7, 10 };
 		private static readonly float[] DamageMultiplierChoices = { 0.5f, 1f, 2f };
-		private static readonly List<RespawnCondition> RespawnChoices = new() { RespawnCondition.NextRound, RespawnCondition.InBases };
 		private const int MinScoreTarget = 1, MaxScoreTarget = 20;
 		private const int MinRounds = 1, MaxRounds = 5;
 		private const int InfiniteRoundsChoice = MaxRounds - MinRounds + 1;
@@ -38,9 +39,9 @@ namespace Anaglyph.LaserTag.Interface
 
 		private readonly UIEventBindings bindings = new();
 
-		private MatchSettings matchSettings = MatchSettings.DemoGame();
+		private Maps.Space shownSpace;
 
-		public MatchSettings Settings => matchSettings;
+		public MatchSettings Settings { get; private set; }
 		public Button StartButton { get; }
 		/// <summary>Opens map setup, where a menu has one; a menu without hides it.</summary>
 		public Button SetupMapButton { get; }
@@ -70,44 +71,58 @@ namespace Anaglyph.LaserTag.Interface
 			FormatRounds();
 			if (infiniteRoundsLabel == null) MenuCopy.Changed += FormatRounds;
 
-			pointsField.SetValueWithoutNotify(matchSettings.pointsPerFlagCapture > 0 ? PointsForFlagCapturesChoice : PointsForKillsChoice);
-			// Winning by both time and score shows as score.
-			endField.SetValueWithoutNotify(matchSettings.CheckWinByScore() ? EndScoreChoice : EndTimedChoice);
-			roundTimeField.SetValueWithoutNotify(NearestChoice(RoundMinuteChoices, matchSettings.roundTimeSeconds / 60f));
-			scoreTargetField.SetValueWithoutNotify(Mathf.Clamp(matchSettings.scoreTarget, MinScoreTarget, MaxScoreTarget) - MinScoreTarget);
-			roundsField.SetValueWithoutNotify(matchSettings.HasInfiniteRounds()
+			ShowSettings(MatchSettings.DemoGame());
+			bindings.Value(pointsField, HandleChoiceChanged);
+			bindings.Value(endField, HandleChoiceChanged);
+			bindings.Value(roundTimeField, HandleChoiceChanged);
+			bindings.Value(scoreTargetField, HandleChoiceChanged);
+			bindings.Value(roundsField, HandleChoiceChanged);
+			bindings.Value(damageField, HandleChoiceChanged);
+			bindings.Value(respawnField, HandleChoiceChanged);
+			bindings.Value(botsField, HandleChoiceChanged);
+		}
+
+		public void BindToSpace()
+		{
+			SpaceManager.SpaceChanged += HandleSpaceChanged;
+			HandleSpaceChanged();
+		}
+
+		private void HandleSpaceChanged()
+		{
+			Maps.Space space = SpaceManager.Instance?.Space;
+			if (space == shownSpace) return;
+			shownSpace = space;
+			ShowSettings(space?.matchSettings ?? MatchSettings.DemoGame());
+		}
+
+		private void ShowSettings(MatchSettings settings)
+		{
+			pointsField.SetValueWithoutNotify(settings.pointsPerFlagCapture > 0 ? PointsForFlagCapturesChoice : PointsForKillsChoice);
+			endField.SetValueWithoutNotify(settings.CheckWinByScore() ? EndScoreChoice : EndTimedChoice);
+			roundTimeField.SetValueWithoutNotify(NearestChoice(RoundMinuteChoices, settings.roundTimeSeconds / 60f));
+			scoreTargetField.SetValueWithoutNotify(Mathf.Clamp(settings.scoreTarget, MinScoreTarget, MaxScoreTarget) - MinScoreTarget);
+			roundsField.SetValueWithoutNotify(settings.HasInfiniteRounds()
 				? InfiniteRoundsChoice
-				: Mathf.Clamp(matchSettings.GetNumRounds(), MinRounds, MaxRounds) - MinRounds);
-			damageField.SetValueWithoutNotify(NearestChoice(DamageMultiplierChoices, matchSettings.damageMultiplier));
-			// A timed respawn shows as at base.
-			RespawnCondition shownRespawn = matchSettings.respawnCondition == RespawnCondition.Timer ? RespawnCondition.InBases : matchSettings.respawnCondition;
-			respawnField.SetValueWithoutNotify(RespawnChoices.IndexOf(shownRespawn));
-			botsField.SetValueWithoutNotify(matchSettings.botCount - MatchSettings.MinBots);
+				: Mathf.Clamp(settings.GetNumRounds(), MinRounds, MaxRounds) - MinRounds);
+			damageField.SetValueWithoutNotify(NearestChoice(DamageMultiplierChoices, settings.damageMultiplier));
+			respawnField.SetValueWithoutNotify(settings.respawnCondition == RespawnCondition.NextRound
+				? RespawnNextRoundChoice : RespawnInBasesChoice);
+			botsField.SetValueWithoutNotify(Mathf.Clamp(settings.botCount, MatchSettings.MinBots, MatchSettings.MaxBots) - MatchSettings.MinBots);
+			ReadChoices();
+		}
 
-			SetPoints(pointsField.value);
-			SetEnd(endField.value);
-			SetRoundMinutes(roundTimeField.value);
-			SetScoreTarget(scoreTargetField.value);
-			SetRounds(roundsField.value);
-			SetDamage(damageField.value);
-			SetRespawnCondition(respawnField.value);
-
-			bindings.Value(pointsField, change => SetPoints(change.newValue));
-			bindings.Value(endField, change =>
-			{
-				SetEnd(change.newValue);
+		private void HandleChoiceChanged(ChangeEvent<int> change)
+		{
+			ReadChoices();
+			if (shownSpace != null) SpaceManager.Instance.SetMatchSettings(Settings);
+			if (change.target == endField)
 				PressClickable.Flash(change.newValue == EndTimedChoice ? roundTimeField : scoreTargetField);
-			});
-			bindings.Value(roundTimeField, change => SetRoundMinutes(change.newValue));
-			bindings.Value(scoreTargetField, change => SetScoreTarget(change.newValue));
-			bindings.Value(roundsField, change => SetRounds(change.newValue));
-			bindings.Value(damageField, change => SetDamage(change.newValue));
-			bindings.Value(respawnField, change => SetRespawnCondition(change.newValue));
-			bindings.Value(botsField, change => matchSettings.botCount = BotCount(change.newValue));
 		}
 
 		public void Dispose()
 		{
+			SpaceManager.SpaceChanged -= HandleSpaceChanged;
 			bindings.Dispose();
 			MenuCopy.Changed -= FormatRounds;
 		}
@@ -119,41 +134,31 @@ namespace Anaglyph.LaserTag.Interface
 			roundsField.FormatValue = choice => choice >= InfiniteRoundsChoice ? endless : (choice + MinRounds).ToString();
 		}
 
-		private void SetPoints(int choice)
+		private void ReadChoices()
 		{
-			bool flagCapturesEarnPoints = choice == PointsForFlagCapturesChoice;
-			matchSettings.pointsPerKill = (byte)(flagCapturesEarnPoints ? 0 : 1);
-			matchSettings.pointsPerFlagCapture = (byte)(flagCapturesEarnPoints ? 1 : 0);
-		}
-
-		private void SetEnd(int choice)
-		{
-			bool timed = choice == EndTimedChoice;
-			matchSettings.winCondition = timed ? WinCondition.Timer : WinCondition.ReachScore;
+			bool flags = pointsField.value == PointsForFlagCapturesChoice;
+			bool timed = endField.value == EndTimedChoice;
 			SetShown(roundTimeField, timed);
 			SetShown(scoreTargetField, !timed);
-		}
 
-		private void SetRoundMinutes(int choice) =>
-			matchSettings.roundTimeSeconds = Mathf.RoundToInt(RoundMinuteChoices[ClampChoice(choice, RoundMinuteChoices.Length)] * 60);
-
-		private void SetScoreTarget(int choice) =>
-			matchSettings.scoreTarget = (short)Mathf.Clamp(choice + MinScoreTarget, MinScoreTarget, MaxScoreTarget);
-
-		// Zero rounds means the match runs until somebody ends it.
-		private void SetRounds(int choice) =>
-			matchSettings.numRounds = choice >= InfiniteRoundsChoice
+			MatchSettings settings = MatchSettings.DemoGame();
+			settings.pointsPerKill = (byte)(flags ? 0 : 1);
+			settings.pointsPerFlagCapture = (byte)(flags ? 1 : 0);
+			settings.winCondition = timed ? WinCondition.Timer : WinCondition.ReachScore;
+			settings.roundTimeSeconds = Mathf.RoundToInt(RoundMinuteChoices[ClampChoice(roundTimeField.value, RoundMinuteChoices.Length)] * 60);
+			settings.scoreTarget = (short)Mathf.Clamp(scoreTargetField.value + MinScoreTarget, MinScoreTarget, MaxScoreTarget);
+			settings.numRounds = roundsField.value >= InfiniteRoundsChoice
 				? (byte)0
-				: (byte)Mathf.Clamp(choice + MinRounds, MinRounds, MaxRounds);
+				: (byte)Mathf.Clamp(roundsField.value + MinRounds, MinRounds, MaxRounds);
+			settings.damageMultiplier = DamageMultiplierChoices[ClampChoice(damageField.value, DamageMultiplierChoices.Length)];
+			settings.respawnCondition = respawnField.value == RespawnNextRoundChoice
+				? RespawnCondition.NextRound : RespawnCondition.InBases;
+			settings.botCount = BotCount(botsField.value);
+			Settings = settings;
+		}
 
 		private static byte BotCount(int choice) =>
 			(byte)Mathf.Clamp(choice + MatchSettings.MinBots, MatchSettings.MinBots, MatchSettings.MaxBots);
-
-		private void SetDamage(int choice) =>
-			matchSettings.damageMultiplier = DamageMultiplierChoices[ClampChoice(choice, DamageMultiplierChoices.Length)];
-
-		private void SetRespawnCondition(int choice) =>
-			matchSettings.respawnCondition = RespawnChoices[ClampChoice(choice, RespawnChoices.Count)];
 
 		private static void SetShown(VisualElement element, bool shown) =>
 			element.style.display = shown ? DisplayStyle.Flex : DisplayStyle.None;
