@@ -203,7 +203,8 @@ public final class VideoEncoder {
     public void appendAudio(int stream, ByteBuffer samples, int byteCount, long micros) {
         if (state != RECORDING || !hasAudio(stream) || byteCount <= 0) return;
         if (queuedAudioBytes.get() + byteCount > MAX_QUEUED_AUDIO_BYTES) {
-            Log.w(TAG, "Stopping the recording because the encoder is falling behind");
+            error = "The device fell behind and stopped recording early.";
+            Log.w(TAG, error);
             finish();
             return;
         }

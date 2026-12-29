@@ -19,6 +19,8 @@ namespace Anaglyph.Recording
 	public sealed class VideoRecorder : MonoBehaviour
 	{
 		private const int MaxFramesBeingRead = 3;
+		private const int MaxConsecutiveReadbackErrors = 2 * MaxFramesBeingRead;
+		private const double ReadbackTimeoutSeconds = 2;
 		private const int AudioScratchSeconds = 2;
 		private const double DrainSeconds = 0.5, SaveTimeoutSeconds = 45;
 		private static string RecordingFolder => Path.Combine(Application.persistentDataPath, "Recordings");
@@ -59,7 +61,7 @@ namespace Anaglyph.Recording
 		public double RecordedSeconds => IsRecording ? clock.Elapsed.TotalSeconds : 0;
 		public event Action Changed = delegate { };
 
-		/// <summary>The file reached the photo library (true), or why it did not.</summary>
+		/// <summary>Whether the file reached the photo library, with a warning for a partial video or the reason saving failed.</summary>
 		public event Action<bool, string> Finished = delegate { };
 
 		private readonly Stopwatch clock = new();
@@ -76,6 +78,8 @@ namespace Anaglyph.Recording
 		private long audioSamplesWritten;
 		private int audioSampleRate, audioChannels;
 		private int session, frameBytes;
+		private int consecutiveReadbackErrors;
+		private bool captureInterrupted;
 		private bool finishRequested;
 		private double saveStarted;
 		private readonly Queue<(AsyncGPUReadbackRequest request, double seconds)> framesBeingRead = new(MaxFramesBeingRead);
@@ -123,6 +127,8 @@ namespace Anaglyph.Recording
 			nextFrameAt = 0;
 			audioSamplesWritten = 0;
 			microphoneFramesWritten = 0;
+			consecutiveReadbackErrors = 0;
+			captureInterrupted = false;
 			finishRequested = false;
 			session++;
 
@@ -203,11 +209,13 @@ namespace Anaglyph.Recording
 				if (!IsRecording || capturedSession != session) return;
 				if (!source)
 				{
+					captureInterrupted = true;
 					End();
 					return;
 				}
 
 				SubmitFrames();
+				if (captureInterrupted) return;
 				double now = clock.Elapsed.TotalSeconds;
 				if (now < nextFrameAt) continue;
 				if (framesBeingRead.Count >= MaxFramesBeingRead || !encoder.CanAcceptVideo)
@@ -219,20 +227,55 @@ namespace Anaglyph.Recording
 				// A late frame doesn't pull the ones after it early.
 				nextFrameAt = Math.Max(nextFrameAt + frameInterval, now - frameInterval / 2);
 				using ProfilerMarker.AutoScope read = ReadbackMarker.Auto();
-				framesBeingRead.Enqueue((AsyncGPUReadback.Request(source, 0, readbackFormat), now));
+				try
+				{
+					framesBeingRead.Enqueue((AsyncGPUReadback.Request(source, 0, readbackFormat), now));
+				}
+				catch (Exception error)
+				{
+					InterruptCapture(error);
+					return;
+				}
 			}
+		}
+
+		private void InterruptCapture(Exception error = null)
+		{
+			captureInterrupted = true;
+			framesBeingRead.Clear();
+			if (error != null) UnityEngine.Debug.LogException(error, this);
 		}
 
 		// Only the main thread owns the queue and the JNI buffers. Submit in capture order.
 		private void SubmitFrames()
 		{
-			while (framesBeingRead.TryPeek(out (AsyncGPUReadbackRequest request, double seconds) frame) &&
-			       (frame.request.done || frame.request.hasError))
+			try
 			{
-				framesBeingRead.Dequeue();
-				if (!frame.request.hasError && frame.request.layerDataSize == frameBytes &&
-				    encoder.AppendVideo(frame.request.GetData<byte>(), frame.seconds)) continue;
-				using ProfilerMarker.AutoScope dropped = DroppedMarker.Auto();
+				while (framesBeingRead.TryPeek(out (AsyncGPUReadbackRequest request, double seconds) frame))
+				{
+					if (!frame.request.done && !frame.request.hasError)
+					{
+						if (IsRecording && clock.Elapsed.TotalSeconds - frame.seconds >= ReadbackTimeoutSeconds)
+							InterruptCapture();
+						return;
+					}
+
+					framesBeingRead.Dequeue();
+					if (frame.request.hasError || frame.request.layerDataSize != frameBytes)
+					{
+						if (++consecutiveReadbackErrors >= MaxConsecutiveReadbackErrors) InterruptCapture();
+					}
+					else
+					{
+						consecutiveReadbackErrors = 0;
+						if (encoder.AppendVideo(frame.request.GetData<byte>(), frame.seconds)) continue;
+					}
+					using ProfilerMarker.AutoScope dropped = DroppedMarker.Auto();
+				}
+			}
+			catch (Exception error)
+			{
+				InterruptCapture(error);
 			}
 		}
 
@@ -241,7 +284,7 @@ namespace Anaglyph.Recording
 			if (IsRecording)
 			{
 				SubmitFrames();
-				if (encoder.State != VideoEncoderState.Recording) End(true);
+				if (captureInterrupted || encoder.State != VideoEncoderState.Recording) End(true);
 				else
 				{
 					WriteHeardAudio();
@@ -262,6 +305,7 @@ namespace Anaglyph.Recording
 			bool pending = state is VideoEncoderState.Recording or VideoEncoderState.Finishing;
 			if (pending && elapsed < SaveTimeoutSeconds) return;
 			string error = pending ? "The device has not confirmed saving the video." : encoder.Error;
+			if (captureInterrupted && state == VideoEncoderState.Saved) error = "Video capture stopped early.";
 			encoder.Dispose();
 			encoder = null;
 			IsSaving = false;

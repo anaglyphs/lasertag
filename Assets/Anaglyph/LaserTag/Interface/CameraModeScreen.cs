@@ -133,8 +133,8 @@ namespace Anaglyph.LaserTag.Interface
 		private void HandleRecordingFinished(bool saved, string error)
 		{
 			if (!saved) Debug.LogWarning($"[{nameof(CameraModeScreen)}] video not saved: {error}");
-			if (!saved || mode.IsActive)
-				Show(saved ? "camera.saved" : "camera.failed", saved ? null : error);
+			if (!saved || mode.IsActive || !string.IsNullOrEmpty(error))
+				Show(saved ? "camera.saved" : "camera.failed", error);
 		}
 
 		// the device's own reason goes under ours, in the device's words
