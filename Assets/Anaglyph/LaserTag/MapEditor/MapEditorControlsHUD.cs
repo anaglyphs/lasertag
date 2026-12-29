@@ -87,14 +87,14 @@ namespace Anaglyph.LaserTag.MapEditor
 			MenuCopy.SetBinding(gripLabel, "text", "Map", "controls.callout.grab");
 			SetMode(MapEditorTool.CurrentMode);
 			MapEditorTool.ModeChanged += SetMode;
-			MainXRRig.Recentered += projection.Clear;
+			MainXRRig.Recentered += projection.ResetPoseHistory;
 		}
 
 		private void OnDisable()
 		{
 			if (!didStart) return;
 			MapEditorTool.ModeChanged -= SetMode;
-			MainXRRig.Recentered -= projection.Clear;
+			MainXRRig.Recentered -= projection.ResetPoseHistory;
 			projection.Release();
 			HUDElement.SetDisplayed(controls, false);
 			HUDElement.SetDisplayed(callouts, false);

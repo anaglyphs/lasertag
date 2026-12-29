@@ -11,7 +11,6 @@ namespace Anaglyph.LaserTag.MapEditor
 	internal sealed class ControllerProjection
 	{
 		private const long MaxCaptureAgeNs = 120_000_000;
-		private const long SnapshotHoldNs = 250_000_000;
 
 		private static readonly int CameraLeft = Shader.PropertyToID("_CameraLeft");
 		private static readonly int CameraRight = Shader.PropertyToID("_CameraRight");
@@ -34,7 +33,7 @@ namespace Anaglyph.LaserTag.MapEditor
 		private int preparedFrame = -1;
 		private long retryAfter;
 		private long snapshotExposure;
-		private long snapshotReceived;
+		private bool hasSnapshot;
 		private Matrix4x4 modelToGrip;
 		private Material projected;
 		private Camera renderingCamera;
@@ -46,10 +45,16 @@ namespace Anaglyph.LaserTag.MapEditor
 			this.occluder = occluder;
 		}
 
-		public void Clear()
+		// The cached projection is in controller space. Only tracking-space poses change on recenter.
+		public void ResetPoseHistory()
 		{
 			count = 0;
 			preparedFrame = -1;
+		}
+
+		public void Clear()
+		{
+			ResetPoseHistory();
 			retryAfter = 0;
 			ReleasePair();
 			InvalidateSnapshot();
@@ -103,9 +108,7 @@ namespace Anaglyph.LaserTag.MapEditor
 			if (preparedFrame != Time.frameCount || camera != MainXRRig.Camera || !camera.stereoEnabled) return;
 			ReleasePair();
 			long now = HeadPoseHistory.MonotonicNs();
-			// Capture latency must not consume the time available to bridge missed renders.
-			if (snapshotReceived != 0 && (now - snapshotReceived > SnapshotHoldNs ||
-			    !snapshots[0].IsCreated() || !snapshots[1].IsCreated())) InvalidateSnapshot();
+			if (hasSnapshot && (!snapshots[0].IsCreated() || !snapshots[1].IsCreated())) InvalidateSnapshot();
 			if (now < retryAfter || !pair.TryAcquire(manager, out MetaPassthroughCamera.GpuFrame left,
 				    out MetaPassthroughCamera.GpuFrame right)) return;
 
@@ -146,7 +149,7 @@ namespace Anaglyph.LaserTag.MapEditor
 				RenderTexture.active = previous;
 			}
 			snapshotExposure = exposure;
-			snapshotReceived = now;
+			hasSnapshot = true;
 			projected.SetMatrixArray(ModelToLens, modelToLens);
 			projected.SetVectorArray(Intrinsics, intrinsics);
 			projected.SetTexture(CameraLeft, snapshots[0]);
@@ -209,8 +212,8 @@ namespace Anaglyph.LaserTag.MapEditor
 
 		private void InvalidateSnapshot()
 		{
-			if (snapshotReceived == 0) return;
-			snapshotReceived = 0;
+			if (!hasSnapshot) return;
+			hasSnapshot = false;
 			snapshotExposure = 0;
 			projected.SetFloat(HasPair, 0);
 			projected.SetTexture(CameraLeft, null);
