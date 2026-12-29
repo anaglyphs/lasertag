@@ -1,9 +1,12 @@
 using System;
 using System.Collections.Generic;
+using Anaglyph.LaserTag.Player;
 using Anaglyph.Menu;
 using Anaglyph.Permissions;
+using Anaglyph.XR;
 using UnityEngine;
 using UnityEngine.UIElements;
+using UnityEngine.XR.ARFoundation;
 using static Anaglyph.Menu.UIQuery;
 
 namespace Anaglyph.LaserTag.Interface
@@ -64,12 +67,14 @@ namespace Anaglyph.LaserTag.Interface
 		{
 			InitializeUI();
 			MenuCopy.Changed += UpdateStatus;
+			if (HandheldAR.Runtime == HandheldAR.Provider.ARCore) ARSession.stateChanged += HandleSessionState;
 			RefreshGate();
 		}
 
 		private void OnDisable()
 		{
 			MenuCopy.Changed -= UpdateStatus;
+			ARSession.stateChanged -= HandleSessionState;
 			DisposeUI();
 		}
 
@@ -92,17 +97,30 @@ namespace Anaglyph.LaserTag.Interface
 			else if (isActiveAndEnabled) RefreshGate();
 		}
 
+		private void HandleSessionState(ARSessionStateChangedEventArgs change)
+		{
+			if (cameraPermission.openSettings != null && change.state == ARSessionState.SessionTracking)
+				RefreshGate();
+		}
+
 		private void RefreshGate()
 		{
-			// scene and camera are headset permissions: a phone's AR runtime asks for its camera itself,
-			// and a headset that can read neither depth nor camera has no use for either
-			bool asksForNothing = Anaglyph.XR.HandheldAR.IsActive || CameraLessHeadset.IsThisDevice;
-			scenePermission.authorization = asksForNothing
-				? PermissionAuthorization.NotRequired
-				: MetaPermissionChecks.CheckScene().authorization;
-			cameraPermission.authorization = asksForNothing
-				? PermissionAuthorization.NotRequired
-				: MetaPermissionChecks.CheckPassthroughCamera().authorization;
+			bool needsHeadsetPermissions = !HandheldAR.IsActive && !CameraLessHeadset.IsThisDevice;
+			scenePermission.authorization = needsHeadsetPermissions
+				? MetaPermissionChecks.CheckScene().authorization
+				: PermissionAuthorization.NotRequired;
+			if (HandheldAR.Runtime == HandheldAR.Provider.ARCore)
+			{
+				// ARCore owns the initial camera prompt. The gate only checks its result.
+				cameraPermission.authorization = AndroidPermissionChecks.CheckPermission(MetaPermissionChecks.AndroidCameraPermission).authorization;
+				bool granted = IsSatisfied(cameraPermission.authorization);
+				cameraPermission.openSettings = granted ? null : AndroidPermissionChecks.OpenAppSettings;
+				cameraPermission.messageKey = granted ? null : "permission.phone-camera-settings";
+				PlayerAvatarSpawner.Instance?.SetCameraAccess(granted);
+			}
+			else cameraPermission.authorization = needsHeadsetPermissions
+				? MetaPermissionChecks.CheckPassthroughCamera().authorization
+				: PermissionAuthorization.NotRequired;
 			nearbyDevicesPermission.authorization = NetworkPermissionChecks.CheckNearbyDevices();
 			RefreshLocation();
 
@@ -125,7 +143,7 @@ namespace Anaglyph.LaserTag.Interface
 			statusKey = pendingPermission?.requestingStatusKey;
 			foreach (PermissionToggle permission in permissions)
 			{
-				permission.Refresh(pendingPermission == null);
+				permission.Refresh(pendingPermission == null && (cameraPermission.openSettings == null || permission == cameraPermission));
 				statusKey ??= permission.messageKey;
 			}
 			UpdateStatus();
@@ -139,7 +157,7 @@ namespace Anaglyph.LaserTag.Interface
 		private void RequestNextPermission()
 		{
 			if (!isActiveAndEnabled || paused || !AppFocus.IsFocused || !menuPanel.IsVisible ||
-			    Access != AccessState.Permissions || pendingPermission != null) return;
+			    Access != AccessState.Permissions || pendingPermission != null || cameraPermission.openSettings != null) return;
 
 			foreach (PermissionToggle permission in permissions)
 			{
@@ -262,6 +280,8 @@ namespace Anaglyph.LaserTag.Interface
 			cameraPermission = new PermissionToggle(
 				Require<Toggle>(root, "camera-permission-toggle"),
 				"permission.request-camera", MetaPermissionChecks.RequestPassthroughCameraPermission, OnPermissionToggleChanged);
+			if (HandheldAR.Runtime == HandheldAR.Provider.ARCore)
+				MenuCopy.SetBinding(cameraPermission.toggle, "text", "GateMenu", "permission.phone-camera");
 			locationPermission = new PermissionToggle(
 				Require<Toggle>(root, "location-permission-toggle"),
 				"permission.request-location", NetworkPermissionChecks.RequestLocation, OnPermissionToggleChanged,

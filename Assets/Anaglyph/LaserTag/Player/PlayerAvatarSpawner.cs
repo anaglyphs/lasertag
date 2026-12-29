@@ -21,7 +21,8 @@ namespace Anaglyph.LaserTag.Player
 		private NetworkObject spawned;
 
 		private bool participating = true;
-		public bool IsParticipating => participating && !HeadsetConfiguration.IsOperatorDevice;
+		private bool hasCameraAccess = true;
+		public bool IsParticipating => participating && hasCameraAccess && !HeadsetConfiguration.IsOperatorDevice;
 
 		private void Awake()
 		{
@@ -57,6 +58,13 @@ namespace Anaglyph.LaserTag.Player
 
 		private void OnNetworkStateChange(NetcodeState state) => Handle();
 		private void OnSessionStarted() => Handle();
+
+		internal void SetCameraAccess(bool granted)
+		{
+			if (hasCameraAccess == granted) return;
+			hasCameraAccess = granted;
+			PlayerAvatar.Local?.RefreshParticipation();
+		}
 
 		public void SetIsParticipating(bool isParticipating)
 		{
