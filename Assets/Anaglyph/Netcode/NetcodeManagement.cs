@@ -861,6 +861,9 @@ namespace Anaglyph.Netcode
 
 		public static string GetLocalIPv4()
 		{
+#if (UNITY_ANDROID || UNITY_IOS) && !UNITY_EDITOR
+			return NetworkConnectivityTest.LocalIPv4;
+#else
 			IPAddress privateAddress = null;
 			IPAddress fallbackAddress = null;
 
@@ -906,6 +909,7 @@ namespace Anaglyph.Netcode
 			}
 
 			return (privateAddress ?? fallbackAddress)?.ToString();
+#endif
 		}
 
 		public static bool GetNetObjById(ulong id, out NetworkObject netObj)
