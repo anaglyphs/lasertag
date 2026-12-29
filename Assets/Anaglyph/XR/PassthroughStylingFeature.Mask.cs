@@ -161,12 +161,14 @@ namespace Anaglyph.XR
 			private ulong unstyled;
 			private const int MaxLayers = 32;
 			private static readonly int ViewSize = Marshal.SizeOf<ProjectionView>();
+			private static readonly int BlendNextOffset = Marshal.OffsetOf<AlphaBlend>(nameof(AlphaBlend.next)).ToInt32();
 			private readonly IntPtr views = Marshal.AllocHGlobal(2 * ViewSize);
+			private readonly IntPtr tinted = Marshal.AllocHGlobal(Marshal.SizeOf<PassthroughComposition>());
 			private readonly IntPtr projection = Marshal.AllocHGlobal(Marshal.SizeOf<Projection>());
 			private readonly IntPtr passthrough = Marshal.AllocHGlobal(Marshal.SizeOf<PassthroughComposition>());
 			private readonly IntPtr layerList = Marshal.AllocHGlobal(MaxLayers * IntPtr.Size);
-			private readonly IntPtr writeAlpha = Blend(BlendFactor.Zero, BlendFactor.One);
-			private readonly IntPtr preserveBackground = Blend(BlendFactor.Zero, BlendFactor.One);
+			private readonly IntPtr clearAlpha = Blend(BlendFactor.One, BlendFactor.Zero, BlendFactor.Zero);
+			private readonly IntPtr addThroughMask = Blend(BlendFactor.DestinationAlpha, BlendFactor.One, BlendFactor.One);
 
 			public PassthroughMask(int id, ulong background, ulong session, int width, int height)
 			{
@@ -197,7 +199,7 @@ namespace Anaglyph.XR
 				Marshal.StructureToPtr(new PassthroughComposition
 				{
 					type = XrStructureType.CompositionLayerPassthroughFB,
-					next = preserveBackground,
+					next = addThroughMask,
 					flags = XrCompositionLayerFlags.SourceAlpha,
 					layer = unstyled
 				}, passthrough, false);
@@ -230,15 +232,17 @@ namespace Anaglyph.XR
 				for (int i = 0; i < frame.layerCount; i++)
 				{
 					IntPtr entry = Marshal.ReadIntPtr(frame.layers, i * IntPtr.Size);
-					Marshal.WriteIntPtr(layerList, count++ * IntPtr.Size, entry);
 					XrStructureType type = (XrStructureType)Marshal.ReadInt32(entry);
 					if (!inserted && type == XrStructureType.CompositionLayerPassthroughFB &&
-						Marshal.PtrToStructure<PassthroughComposition>(entry).layer == background)
+						CopyBackground(Marshal.PtrToStructure<PassthroughComposition>(entry)))
 					{
+						Marshal.WriteIntPtr(layerList, count++ * IntPtr.Size, tinted);
 						Marshal.WriteIntPtr(layerList, count++ * IntPtr.Size, projection);
 						Marshal.WriteIntPtr(layerList, count++ * IntPtr.Size, passthrough);
 						inserted = true;
+						continue;
 					}
+					Marshal.WriteIntPtr(layerList, count++ * IntPtr.Size, entry);
 					if (inserted && !foundViews && type == XrStructureType.CompositionLayerProjection)
 						foundViews = CopyEyeViews(Marshal.PtrToStructure<Projection>(entry));
 				}
@@ -250,6 +254,17 @@ namespace Anaglyph.XR
 				}
 				frame.layers = layerList;
 				frame.layerCount = (uint)count;
+				return true;
+			}
+
+			private bool CopyBackground(PassthroughComposition layer)
+			{
+				if (layer.layer != background) return false;
+				// Keep Unity's layer and extension chain intact outside this frame's submission.
+				Marshal.WriteIntPtr(clearAlpha, BlendNextOffset, layer.next);
+				layer.next = clearAlpha;
+				layer.flags |= XrCompositionLayerFlags.SourceAlpha;
+				Marshal.StructureToPtr(layer, tinted, false);
 				return true;
 			}
 
@@ -269,13 +284,15 @@ namespace Anaglyph.XR
 					Marshal.StructureToPtr(view, views + eye * ViewSize, false);
 				}
 				scene.views = views;
-				scene.next = writeAlpha;
+				// Black over (tinted RGB, 0) leaves (tinted RGB * (1 - mask), mask).
+				// The final layer adds natural RGB * mask and restores opaque alpha.
+				scene.next = IntPtr.Zero;
 				scene.flags = XrCompositionLayerFlags.SourceAlpha;
 				Marshal.StructureToPtr(scene, projection, false);
 				return true;
 			}
 
-			private static IntPtr Blend(BlendFactor source, BlendFactor destination)
+			private static IntPtr Blend(BlendFactor source, BlendFactor destination, BlendFactor alpha)
 			{
 				IntPtr blend = Marshal.AllocHGlobal(Marshal.SizeOf<AlphaBlend>());
 				Marshal.StructureToPtr(new AlphaBlend
@@ -283,7 +300,7 @@ namespace Anaglyph.XR
 					type = XrStructureType.CompositionLayerAlphaBlendFB,
 					sourceColor = source,
 					destinationColor = destination,
-					sourceAlpha = BlendFactor.One,
+					sourceAlpha = alpha,
 					destinationAlpha = BlendFactor.Zero
 				}, blend, false);
 				return blend;
@@ -297,11 +314,12 @@ namespace Anaglyph.XR
 					originalDestroyLayer(unstyled);
 				}
 				Marshal.FreeHGlobal(views);
+				Marshal.FreeHGlobal(tinted);
 				Marshal.FreeHGlobal(projection);
 				Marshal.FreeHGlobal(passthrough);
 				Marshal.FreeHGlobal(layerList);
-				Marshal.FreeHGlobal(writeAlpha);
-				Marshal.FreeHGlobal(preserveBackground);
+				Marshal.FreeHGlobal(clearAlpha);
+				Marshal.FreeHGlobal(addThroughMask);
 			}
 		}
 
@@ -329,7 +347,7 @@ namespace Anaglyph.XR
 			public ulong layer;
 		}
 
-		private enum BlendFactor { Zero = 0, One = 1, DestinationAlpha = 4, OneMinusDestinationAlpha = 5 }
+		private enum BlendFactor { Zero = 0, One = 1, DestinationAlpha = 4 }
 
 		[StructLayout(LayoutKind.Sequential)]
 		private struct AlphaBlend
