@@ -34,6 +34,7 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 		private static readonly int ColorID = Shader.PropertyToID("_Color");
 		private MaterialPropertyBlock propertyBlock;
 		private BulletGroupLight groupLight;
+		private int impactFrame = -1;
 
 		private void Awake()
 		{
@@ -48,6 +49,7 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 		public void ResetVisuals()
 		{
 			LeaveGroupLight();
+			impactFrame = -1;
 			laserBody.enabled = false;
 			pointLight.enabled = false;
 			impactEffect.Stop(false, ParticleSystemStopBehavior.StopEmittingAndClear);
@@ -110,7 +112,9 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 			Vector3 point = bullet.transform.position;
 			hitDistance = DistanceAlongShot(point);
 			LeaveGroupLight();
-			pointLight.enabled = false;
+			pointLight.transform.position = point;
+			pointLight.enabled = true;
+			impactFrame = Time.frameCount;
 
 			bool overlay = !surface && shooter;
 			SetSparks(point, surface ? bullet.transform.up : shotDirection, overlay);
@@ -134,6 +138,12 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 
 		private void LateUpdate()
 		{
+			if (impactFrame >= 0 && impactFrame != Time.frameCount)
+			{
+				pointLight.enabled = false;
+				impactFrame = -1;
+			}
+
 			if (!laserBody.enabled) return;
 
 			Vector3 pos = bullet.transform.position;
