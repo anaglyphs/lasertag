@@ -31,8 +31,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		[FormerlySerializedAs("meshSweptVoxelsThreshold")]
 		[SerializeField] private int meshFlippedVoxelsThreshold = 10;
 
-		// how far a voxel's distance must move past zero before Chunk.voxelSignBits accepts
-		// that the surface crossed it. sized to swallow depth sensor noise, not real motion
+		// How far an existing surface must move past a voxel to exceed sensor noise.
 		[SerializeField] private float voxelSignDeadbandMeters = 0.04f;
 
 		// the GPU change sum moves with every step of sensor noise, so nearly every visible
@@ -119,7 +118,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		private readonly Dictionary<int, uint> unbuiltChanges = new();
 		private bool sortUnbuilt;
 		private readonly List<Chunk> recheckList = new();
-		private readonly SemaphoreSlim mesherSemaphore = new(0);
+		private SemaphoreSlim mesherSemaphore;
 		private CancellationTokenSource workerCancelSrc;
 		private JobHandle lastSimplification;
 
@@ -252,9 +251,12 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 
 				if (chunk && chunk.seenChangeSum != chunk.lastMeshingChangeSum)
 				{
-					if (now - chunk.lastQueuedTime < recheckSeconds) continue;
-					QueueForMeshing(chunk, chunk.seenChangeSum,
-						unchecked(chunk.seenChangeSum - chunk.lastMeshingChangeSum));
+					// A chunk read can be newer than its last counter report. A backwards
+					// delta looks enormous after unsigned subtraction and can wait for a refresh.
+					uint change = unchecked(chunk.seenChangeSum - chunk.lastMeshingChangeSum);
+					if (now - chunk.lastQueuedTime < recheckSeconds &&
+					    (change < minChangeSumToCheck || change > int.MaxValue)) continue;
+					QueueForMeshing(chunk, chunk.seenChangeSum, change);
 				}
 
 				if (chunk) chunk.awaitingRecheck = false;
@@ -315,6 +317,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		private void QueueForMeshing(Chunk chunk, uint workToken, uint priority)
 		{
 			chunk.pendingMeshingChangeSum = workToken;
+			chunk.seenChangeSum = workToken;
 			chunk.meshPriority = priority;
 			chunk.dirty = true;
 			chunk.lastQueuedTime = Time.unscaledTime;
@@ -350,6 +353,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		private void OnDestroy()
 		{
 			if (Instance == this) Instance = null;
+			workerCancelSrc?.Dispose();
 			// the masks are written into the renderer asset, which ships with the layer hidden
 			SetChunkLayerRendered(false);
 			Portals.Dispose();
@@ -489,10 +493,12 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		private void StartWorkers()
 		{
 			workerCancelSrc?.Cancel();
+			workerCancelSrc?.Dispose();
 			workerCancelSrc = new CancellationTokenSource();
+			mesherSemaphore = new SemaphoreSlim(meshQueue.Count);
 
 			for (int i = 0; i < numMeshWorkers; i++)
-				_ = RunMesherWorker(workerCancelSrc.Token);
+				_ = RunMesherWorker(mesherSemaphore, workerCancelSrc.Token);
 		}
 
 		private bool IsCurrentChunkWork(Chunk chunk, uint pendingChangeSum)
@@ -526,80 +532,146 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			if (!chunk.awaitingRecheck) HoldForRecheck(chunk, pendingChangeSum);
 		}
 
-		private static void UpdateVoxelSignBits(NativeArray<EnvScanner.Voxel> voxels, sbyte deadband,
-			NativeArray<uint> previousSignBits, NativeArray<uint> updatedSignBits)
-		{
-			using AndroidTrace trace = new("EnvMesher.UpdateVoxelSignBits");
-			for (int i = 0; i < updatedSignBits.Length; i++)
-				updatedSignBits[i] = previousSignBits.IsCreated ? previousSignBits[i] : 0u;
-
-			new VoxelSignBitsJob
-			{
-				voxels = voxels,
-				deadband = deadband,
-				signBits = updatedSignBits
-			}.Run();
-		}
-
-		private static int CountFlippedVoxels(NativeArray<uint> previousSignBits,
-			NativeArray<uint> updatedSignBits)
-		{
-			int flippedVoxels = 0;
-
-			for (int i = 0; i < updatedSignBits.Length; i++)
-			{
-				uint previousBits = previousSignBits.IsCreated ? previousSignBits[i] : 0u;
-				flippedVoxels += math.countbits(updatedSignBits[i] ^ previousBits);
-			}
-
-			return flippedVoxels;
-		}
-
 		private void RememberMeshedSurface(Chunk chunk, NativeArray<uint> updatedSignBits,
-			NativeArray<uint> portalMasks, int portalComponents)
+			NativeArray<uint> surface, NativeArray<uint> portalMasks, int portalComponents)
 		{
 			if (!chunk.voxelSignBits.IsCreated)
+			{
 				chunk.voxelSignBits = new NativeArray<uint>(updatedSignBits.Length, Allocator.Persistent);
+				chunk.surfaceBits = new NativeArray<uint>(surface.Length, Allocator.Persistent);
+			}
 
 			chunk.voxelSignBits.CopyFrom(updatedSignBits);
+			chunk.surfaceBits.CopyFrom(surface);
 			chunk.portalRevision++;
 			Portals.Set(chunk.chunkIndex, portalMasks, portalComponents);
 		}
 
 		private const int VoxelsPerSignWord = 32;
 
-		/// <summary>
-		/// Schmitt trigger per voxel: a bit only sets once the voxel reads solidly behind the
-		/// surface and only clears once it reads solidly in front, so values hovering around
-		/// zero — every voxel the surface actually passes through — hold their last state
-		/// </summary>
+		/// <summary>Counts stable sign changes and newly exposed or lost surfaces away from existing edges.</summary>
 		[BurstCompile]
-		private struct VoxelSignBitsJob : IJob
+		private struct VoxelSignBitsJob : IJob, IDisposable
 		{
-			[ReadOnly] public NativeArray<EnvScanner.Voxel> voxels;
-			public sbyte deadband;
+			[ReadOnly] private NativeArray<EnvScanner.Voxel> voxels;
+			[ReadOnly] private NativeArray<uint> previous;
+			[ReadOnly] private NativeArray<uint> previousSurface;
+			private readonly sbyte deadband;
+			private readonly int dim;
+			private NativeArray<uint> positive;
+			private NativeArray<uint> negative;
+			public NativeArray<uint> surface;
 			public NativeArray<uint> signBits;
+			[WriteOnly] private NativeReference<int> changes;
+
+			public VoxelSignBitsJob(int dim, sbyte deadband)
+			{
+				this.dim = dim;
+				this.deadband = deadband;
+				voxels = default;
+				previous = default;
+				previousSurface = default;
+				int words = dim * dim * dim / VoxelsPerSignWord;
+				positive = new NativeArray<uint>(words, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
+				negative = new NativeArray<uint>(words, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
+				surface = new NativeArray<uint>(words, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
+				signBits = new NativeArray<uint>(words, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
+				changes = new NativeReference<int>(Allocator.Persistent);
+			}
+
+			public void Dispose()
+			{
+				positive.Dispose();
+				negative.Dispose();
+				surface.Dispose();
+				signBits.Dispose();
+				changes.Dispose();
+			}
+
+			public int Check(Chunk chunk, NativeArray<EnvScanner.Voxel> data, NativeArray<uint> empty)
+			{
+				using AndroidTrace trace = new("EnvMesher.UpdateVoxelSignBits");
+				voxels = data;
+				previous = chunk.voxelSignBits.IsCreated ? chunk.voxelSignBits : empty;
+				previousSurface = chunk.surfaceBits.IsCreated ? chunk.surfaceBits : empty;
+				this.Run();
+				return changes.Value;
+			}
 
 			public void Execute()
 			{
 				for (int word = 0; word < signBits.Length; word++)
 				{
-					uint bits = signBits[word];
-					int voxelBase = word * VoxelsPerSignWord;
-
+					uint solid = 0, front = 0, back = 0, keep = 0;
 					for (int bit = 0; bit < VoxelsPerSignWord; bit++)
 					{
-						sbyte value = voxels[voxelBase + bit].value;
-
-						if (value < -deadband)
-							bits |= 1u << bit;
-						else if (value > deadband)
-							bits &= ~(1u << bit);
+						sbyte value = voxels[word * VoxelsPerSignWord + bit].value;
+						uint mask = 1u << bit;
+						if (value < -deadband) solid |= mask;
+						if (value <= deadband) keep |= mask;
+						if (value < 0) back |= mask;
+						else if (value < sbyte.MaxValue) front |= mask;
 					}
-
-					signBits[word] = bits;
+					signBits[word] = solid | (previous[word] & keep);
+					negative[word] = back;
+					positive[word] = front;
 				}
+
+				// NetMesher ignores crossings against +127, including wholly unknown space.
+				for (int word = 0; word < surface.Length; word++)
+					surface[word] = negative[word] == 0 ? 0 : negative[word] & Neighbors(positive, word);
+
+				int count = 0;
+				for (int word = 0; word < surface.Length; word++)
+				{
+					uint before = previousSurface[word];
+					uint after = surface[word];
+					uint changed = signBits[word] ^ previous[word];
+					if (after != before)
+					{
+						// A thin panel can stay inside the deadband forever. Ignore adjacent
+						// crossings so sensor noise moving a wall by one voxel stays filtered.
+						uint added = after & ~before & ~Neighbors(previousSurface, word);
+						uint lost = before & ~after & ~Neighbors(surface, word);
+						signBits[word] = (signBits[word] | added) & ~(lost & ~negative[word]);
+						changed |= added | lost;
+					}
+					count += math.countbits(changed);
+				}
+				changes.Value = count;
 			}
+
+			private uint Neighbors(NativeArray<uint> bits, int word)
+			{
+				if (dim != VoxelsPerSignWord) return PackedNeighbors(bits, word);
+
+				uint row = bits[word];
+				uint adjacent = (row << 1) | (row >> 1);
+				if (word % VoxelsPerSignWord != 0) adjacent |= bits[word - 1];
+				if (word % VoxelsPerSignWord != VoxelsPerSignWord - 1) adjacent |= bits[word + 1];
+				if (word >= VoxelsPerSignWord) adjacent |= bits[word - VoxelsPerSignWord];
+				if (word + VoxelsPerSignWord < bits.Length) adjacent |= bits[word + VoxelsPerSignWord];
+				return adjacent;
+			}
+
+			private uint PackedNeighbors(NativeArray<uint> bits, int word)
+			{
+				uint neighbors = 0;
+				for (int bit = 0; bit < VoxelsPerSignWord; bit++)
+				{
+					int i = word * VoxelsPerSignWord + bit;
+					int x = i % dim, y = i / dim % dim;
+					int plane = dim * dim;
+					if ((x > 0 && IsSet(bits, i - 1)) || (x + 1 < dim && IsSet(bits, i + 1)) ||
+					    (y > 0 && IsSet(bits, i - dim)) || (y + 1 < dim && IsSet(bits, i + dim)) ||
+					    (i >= plane && IsSet(bits, i - plane)) || (i + plane < voxels.Length && IsSet(bits, i + plane)))
+						neighbors |= 1u << bit;
+				}
+				return neighbors;
+			}
+
+			private static bool IsSet(NativeArray<uint> bits, int i) =>
+				(bits[i / VoxelsPerSignWord] & (1u << (i % VoxelsPerSignWord))) != 0;
 		}
 
 		private struct BakeColliderJob : IJob
@@ -628,7 +700,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		/// awaited by polling, so the main thread only schedules, applies the decimated
 		/// mesh and swaps it in
 		/// </summary>
-		private async Task RunMesherWorker(CancellationToken ctkn)
+		private async Task RunMesherWorker(SemaphoreSlim available, CancellationToken ctkn)
 		{
 			EnvScanner scanner = EnvScanner.Instance;
 
@@ -641,8 +713,8 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 				voxelSignDeadbandMeters / scanner.DistanceTruncationBand * sbyte.MaxValue, 1, sbyte.MaxValue - 1);
 
 			EnvScanner.ChunkReadbackBuffer readbackBuffer = scanner.CreateChunkReadbackBuffer();
-			NativeArray<uint> updatedSignBits = new(readbackBuffer.data.Length / VoxelsPerSignWord,
-				Allocator.Persistent);
+			VoxelSignBitsJob signs = new(vpcd, signBitDeadband);
+			NativeArray<uint> empty = new(signs.signBits.Length, Allocator.Persistent);
 			NativeArray<uint> portalMasks = new(ChunkPortals.MaxComponents * ChunkPortals.ComponentWords,
 				Allocator.Persistent);
 			NativeArray<int> portalComponents = new(1, Allocator.Persistent);
@@ -662,7 +734,8 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			{
 				while (!ctkn.IsCancellationRequested)
 				{
-					await mesherSemaphore.WaitAsync(ctkn);
+					await available.WaitAsync(ctkn);
+					ctkn.ThrowIfCancellationRequested();
 
 					if (!TryTakeMostChanged(out activeChunk))
 						continue;
@@ -689,10 +762,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 
 					uint meshedChangeSum = readbackBuffer.ChangeSum;
 
-					UpdateVoxelSignBits(readbackBuffer.data, signBitDeadband, activeChunk.voxelSignBits,
-						updatedSignBits);
-
-					int flippedVoxels = CountFlippedVoxels(activeChunk.voxelSignBits, updatedSignBits);
+					int flippedVoxels = signs.Check(activeChunk, readbackBuffer.data, empty);
 					if (flippedVoxels < meshFlippedVoxelsThreshold)
 					{
 						CommitChunkWork(activeChunk, activePendingChangeSum, meshedChangeSum);
@@ -704,7 +774,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 					surfaceAllocated = true;
 					JobHandle portalsJob = new ChunkPortals.ComponentsJob
 					{
-						solidBits = updatedSignBits,
+						solidBits = signs.signBits,
 						masks = portalMasks,
 						count = portalComponents
 					}.Schedule();
@@ -767,7 +837,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 					else target.Clear();
 
 					using AndroidTrace trace = new("EnvMesher.PublishChunk");
-					RememberMeshedSurface(activeChunk, updatedSignBits, portalMasks, portalComponents[0]);
+					RememberMeshedSurface(activeChunk, signs.signBits, signs.surface, portalMasks, portalComponents[0]);
 
 					if (CommitChunkWork(activeChunk, activePendingChangeSum, meshedChangeSum))
 					{
@@ -796,7 +866,8 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 				if (simplifiedAllocated) simplified.Dispose();
 				mesher.Dispose();
 				readbackBuffer.Dispose();
-				updatedSignBits.Dispose();
+				empty.Dispose();
+				signs.Dispose();
 				portalMasks.Dispose();
 				portalComponents.Dispose();
 				noBlendShapes.Dispose();

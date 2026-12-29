@@ -29,6 +29,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		public bool meshIsPopulated;
 		
 		public NativeArray<uint> voxelSignBits;
+		internal NativeArray<uint> surfaceBits;
 
 		// counts remeshes that changed voxelSignBits, and with them the chunk's ChunkPortals
 		public int portalRevision;
@@ -87,6 +88,8 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 
 			if (voxelSignBits.IsCreated)
 				voxelSignBits.Dispose();
+			if (surfaceBits.IsCreated)
+				surfaceBits.Dispose();
 		}
 
 		/// <summary>Drawn by <see cref="EnvMesher"/> in debug mode, so idle chunks cost no Update.</summary>
