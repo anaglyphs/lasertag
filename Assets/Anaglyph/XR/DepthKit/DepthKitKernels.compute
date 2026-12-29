@@ -6,7 +6,7 @@ RWTexture2DArray<float4> agDepthNormalTexRW;
 RWTexture2D<half> agDepthReadback;
 Texture2D<float> inputRawMonoDepth;
 
-int eye = 0;
+uint firstNormalEye;
 
 #pragma kernel DepthClear
 [numthreads(8, 8, 1)]
@@ -41,17 +41,20 @@ void MonoRawDepthToStereo(uint2 id : SV_DispatchThreadID)
 
 // todo https://wickedengine.net/2019/09/improved-normal-reconstruction-from-depth/
 [numthreads(8, 8, 1)]
-void DepthNorm(uint3 id : SV_DispatchThreadID)
+void DepthNorm(uint3 threadID : SV_DispatchThreadID)
 {
-	float2 texSizeF = agDepthTexSize;
+	const uint3 id = uint3(threadID.xy, threadID.z + firstNormalEye);
+	const uint2 size = (uint2)agDepthTexSize;
+	if (any(id.xy >= size)) return;
+	if (any(id.xy + 1 >= size))
+	{
+		agDepthNormalTexRW[id] = 0;
+		return;
+	}
 
-	uint2 ind = id.xy;
-	float2 uv = id.xy / texSizeF;
-	uint eye = id.z;
-
-	const float depth = agDepthTex[uint3(ind, eye)];
-	const float depthH = agDepthTex[uint3(ind + uint2(1, 0), eye)];
-	const float depthV = agDepthTex[uint3(ind + uint2(0, 1), eye)];
+	const float depth = agDepthTex[id];
+	const float depthH = agDepthTex[id + uint3(1, 0, 0)];
+	const float depthV = agDepthTex[id + uint3(0, 1, 0)];
 
 	// no normal across unknown depth: a zero normal fails every facing test
 	if (!agDepthIsKnown(depth) || !agDepthIsKnown(depthH) || !agDepthIsKnown(depthV))
@@ -60,15 +63,9 @@ void DepthNorm(uint3 id : SV_DispatchThreadID)
 		return;
 	}
 
-	float3 depthWorld = agDepthNDCtoWorld(float3(uv, depth), eye);
-
-	ind = id.xy + uint2(1, 0);
-	uv = ind / texSizeF;
-	float3 depthWorldH = agDepthNDCtoWorld(float3(uv, depthH), eye);
-
-	ind = id.xy + uint2(0, 1);
-	uv = ind / texSizeF;
-	float3 depthWorldV = agDepthNDCtoWorld(float3(uv, depthV), eye);
+	float3 depthWorld = agDepthNDCtoWorld(float3(agIdxToUV(id.xy), depth), id.z);
+	float3 depthWorldH = agDepthNDCtoWorld(float3(agIdxToUV(id.xy + uint2(1, 0)), depthH), id.z);
+	float3 depthWorldV = agDepthNDCtoWorld(float3(agIdxToUV(id.xy + uint2(0, 1)), depthV), id.z);
 
 	const float3 hDeriv = depthWorldH - depthWorld;
 	const float3 vDeriv = depthWorldV - depthWorld;

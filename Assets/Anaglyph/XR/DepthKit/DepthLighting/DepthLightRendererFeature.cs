@@ -66,6 +66,8 @@ namespace Anaglyph.LaserTag.Shaders
 			    renderingData.cameraData.renderType != CameraRenderType.Base ||
 			    renderingData.cameraData.targetTexture != null) return;
 			if (!AnyLightReachesEnvironment(renderingData.lightData)) return;
+			bool stereo = renderingData.cameraData.xr.enabled && renderingData.cameraData.xr.singlePassEnabled;
+			if (!DepthKitDriver.Instance.PrepareNormals(stereo)) return;
 
 			irradiancePass.renderingLayers = renderingLayers.value;
 			irradiancePass.maxLights = maxLights;

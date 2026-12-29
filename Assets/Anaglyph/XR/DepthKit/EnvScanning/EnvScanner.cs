@@ -138,6 +138,8 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		private ComputeKernel uploadKernel;
 
 		private CancellationTokenSource updateLoopTknSrc;
+		private ulong integratedRevision;
+		private DepthKitDriver integratedSource;
 
 		/// <summary>A frame (local or remote) was integrated.</summary>
 		public event Action Updated = delegate { };
@@ -582,7 +584,8 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 
 			DepthKitDriver dkd = DepthKitDriver.Instance;
 
-			if (!LocalSensorTrusted) return;
+			if (!LocalSensorTrusted || integratedSource == dkd && integratedRevision == dkd.FrameRevision) return;
+			if (!dkd.PrepareNormals(stereo: false)) return;
 
 			using AndroidTrace trace = new("EnvScanner.Scan");
 			SetSensorUniforms(dkd);
@@ -607,6 +610,8 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			// the local volume takes the sensor itself
 			compute.SetInt(collectFrameChangeID, capture ? 1 : 0);
 			IntegrateSensor(dkd, live);
+			integratedSource = dkd;
+			integratedRevision = dkd.FrameRevision;
 			Updated.Invoke();
 
 			if (capture) ReportCapturedFrame(header, listeners).RunUntilCancelled();

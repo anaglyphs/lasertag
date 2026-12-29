@@ -36,6 +36,8 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		private bool looking;
 		private float nextLookTime;
 		private int clearCount;
+		private ulong sampledRevision;
+		private DepthKitDriver sampledSource;
 
 		public CoarseEnvMap Map { get; private set; }
 
@@ -101,8 +103,12 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		{
 			if (looking || Time.unscaledTime < nextLookTime) return;
 
-			if (!DepthKitDriver.DepthAvailable || !PoseIsInMapFrame) return;
+			if (!DepthKitDriver.DepthAvailable || !PoseIsInMapFrame || !AppFocus.IsFocused) return;
+			DepthKitDriver depth = DepthKitDriver.Instance;
+			if (sampledSource == depth && sampledRevision == depth.FrameRevision) return;
 
+			sampledSource = depth;
+			sampledRevision = depth.FrameRevision;
 			nextLookTime = Time.unscaledTime + secondsBetweenLooks;
 			Look();
 		}

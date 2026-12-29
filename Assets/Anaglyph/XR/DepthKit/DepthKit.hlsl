@@ -2,7 +2,7 @@
 
 Texture2DArray<float> agDepthTex;
 Texture2DArray<float4> agDepthNormalTex;
-uniform uint2 agDepthTexSize;
+uniform float2 agDepthTexSize;
 
 SamplerState agBilinearClampSampler;
 SamplerState agPointClampSampler;

@@ -51,17 +51,26 @@ void CastRays(uint3 id : SV_DispatchThreadID)
 		if (state == Unseen || lastInFront < 0) { lastInFront = -1; continue; }
 
 		float near = lastInFront, far = t;
+		lastInFront = -1;
+		bool observed = true;
 		for (int r = 0; r < RefineSteps; r++)
 		{
 			const float mid = 0.5 * (near + far);
-			if (Classify(origin + direction * mid, gap) == InFront) near = mid;
+			const int sampleState = Classify(origin + direction * mid, gap);
+			if (sampleState == Unseen)
+			{
+				observed = false;
+				break;
+			}
+			if (sampleState == InFront) near = mid;
 			else far = mid;
 		}
+		if (!observed) continue;
 
 		// a ray slipping behind a nearer object's edge crosses a depth jump, not a surface
 		const float crossing = 0.5 * (near + far);
 		const float3 hit = origin + direction * crossing;
-		Classify(hit, gap);
+		if (Classify(hit, gap) == Unseen) continue;
 		if (abs(gap) <= surfaceTolerance.x + surfaceTolerance.y * crossing)
 			rayHits[id.x] = float4(hit, 1);
 		return;

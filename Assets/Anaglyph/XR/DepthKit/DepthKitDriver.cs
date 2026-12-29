@@ -13,6 +13,7 @@ namespace Anaglyph.XR.DepthKit
 	[DefaultExecutionOrder(-40)]
 	public class DepthKitDriver : MonoBehaviour
 	{
+		private const double FrameLifetimeSeconds = 0.25;
 		public static DepthKitDriver Instance { get; private set; }
 
 		private readonly Matrix4x4[] proj = new Matrix4x4[2];
@@ -63,6 +64,7 @@ namespace Anaglyph.XR.DepthKit
 		[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
 		private static void ResetStatics()
 		{
+			Instance = null;
 			depthAvailable = false;
 			AvailabilityChanged = delegate { };
 		}
@@ -82,6 +84,7 @@ namespace Anaglyph.XR.DepthKit
 		private static readonly int sliceID = ID("_Slice");
 		private static readonly int rawDepthScaleID = ID("_RawDepthScale");
 		private static readonly int flipRowsID = ID("_FlipRows");
+		private static readonly int firstNormalEyeID = ID("firstNormalEye");
 
 		private const int MonoLinearPass = 0;
 		private const int StereoSanitizePass = 1;
@@ -94,6 +97,12 @@ namespace Anaglyph.XR.DepthKit
 		public Texture DepthTex => depthTex;
 		private RenderTexture normTex;
 		public RenderTexture NormTex => normTex;
+		private int normalEyes;
+		private double receivedAt;
+		private long lastTimestampNs;
+		private string lastFailure;
+		private HeadPoseHistory history;
+		public ulong FrameRevision { get; private set; }
 
 		// every depth source is converted into this, never published raw
 		private RenderTexture convertedDepthTex;
@@ -116,23 +125,55 @@ namespace Anaglyph.XR.DepthKit
 				throw new Exception("[DepthKitDriver] AROcclusionManager not found");
 
 			normKernel = new ComputeKernel(depthNormalCompute, "DepthNorm");
+			history = HeadPoseHistory.Instance;
+			Subscribe();
+		}
 
+		private void Subscribe()
+		{
 			arOcclusionManager.frameReceived += OnDepthFrame;
+			MainXRRig.Recentered += Invalidate;
+			if (history) history.HistoryCleared += Invalidate;
 		}
 
 		private void OnEnable()
 		{
-			if (didStart && arOcclusionManager)
-				arOcclusionManager.frameReceived += OnDepthFrame;
+			if (didStart) Subscribe();
 		}
 
 		private void OnDisable()
 		{
 			if (arOcclusionManager)
 				arOcclusionManager.frameReceived -= OnDepthFrame;
+			MainXRRig.Recentered -= Invalidate;
+			if (history) history.HistoryCleared -= Invalidate;
+			Invalidate();
+		}
 
-			// no more frames are coming, so the globals stop tracking the headset
-			DepthAvailable = false;
+		private void OnApplicationPause(bool paused)
+		{
+			if (paused) Invalidate();
+		}
+
+		private void OnApplicationFocus(bool focused)
+		{
+			if (AppFocus.IsLoss(focused)) Invalidate();
+		}
+
+		private void Update()
+		{
+			// Some providers silently stop delivering callbacks when depth is lost.
+			if (depthAvailable && Time.realtimeSinceStartupAsDouble - receivedAt > FrameLifetimeSeconds) Invalidate();
+		}
+
+		private void Invalidate() => DepthAvailable = false;
+
+		private void DropFrame(string reason)
+		{
+			Invalidate();
+			if (lastFailure == reason) return;
+			lastFailure = reason;
+			Debug.LogWarning($"[DepthKitDriver] depth dropped: {reason}");
 		}
 
 		private enum DepthFormatScenario
@@ -144,14 +185,21 @@ namespace Anaglyph.XR.DepthKit
 
 		private void OnDepthFrame(AROcclusionFrameEventArgs args)
 		{
-			ReadOnlyList<ARExternalTexture> extTextures = args.externalTextures;
-			if (extTextures == null || extTextures.Count < 1 || extTextures[0].texture == null)
+			if (!AppFocus.IsFocused || (history && !history.TrackingReady))
 			{
-				DepthAvailable = false;
-				Debug.LogWarning("[DepthKitDriver] No depth texture!");
+				Invalidate();
 				return;
 			}
 
+			ReadOnlyList<ARExternalTexture> extTextures = args.externalTextures;
+			if (extTextures == null || extTextures.Count < 1 || extTextures[0].texture == null)
+			{
+				DropFrame("no depth texture");
+				return;
+			}
+
+			long timestampNs = args.TryGetTimestamp(out long timestamp) && timestamp > 0 ? timestamp : 0;
+			if (timestampNs > 0 && timestampNs == lastTimestampNs) return;
 			Texture rawDepth = extTextures[0].texture;
 
 			DepthFormatScenario depthFormat = DepthFormatScenario.Unknown;
@@ -178,21 +226,15 @@ namespace Anaglyph.XR.DepthKit
 
 					if (!mainCam) mainCam = Camera.main;
 					planes = new Vector2(mainCam.nearClipPlane, mainCam.farClipPlane);
-					// the conversion reads these
-					Shader.SetGlobalVector(zParamsID, planes);
 
 					bool phone = HandheldAR.Runtime != HandheldAR.Provider.None;
-					ConvertDepth(rawDepth, rawDepthID, MonoLinearPass, rawDepthScale, phone && flipPhoneDepthRows);
 
 					Matrix4x4 p, vi;
 					if (phone)
 					{
 						// the depth image shares the camera image's lens and its frame's pose, not the screen's
 						if (!TryGetPhoneDepthCamera(args, rawDepth.width, rawDepth.height, out p, out vi))
-						{
-							DepthAvailable = false;
 							return;
-						}
 					}
 					else
 					{
@@ -202,6 +244,8 @@ namespace Anaglyph.XR.DepthKit
 						vi = Matrix4x4.TRS(ct.position, ct.rotation, _scalingVector3);
 					}
 
+					Shader.SetGlobalVector(zParamsID, planes);
+					ConvertDepth(rawDepth, rawDepthID, MonoLinearPass, rawDepthScale, phone && flipPhoneDepthRows);
 					Matrix4x4 pi = p.inverse;
 					Matrix4x4 v = vi.inverse;
 
@@ -226,10 +270,10 @@ namespace Anaglyph.XR.DepthKit
 					                   args.TryGetPoses(out poses) &&
 					                   args.TryGetNearFarPlanes(out depthPlanes);
 
-					if (!gotMetadata)
+					if (!gotMetadata || fovs == null || poses == null || fovs.Count < 2 || poses.Count < 2 ||
+					    !(depthPlanes.nearZ > 0 && depthPlanes.farZ > depthPlanes.nearZ))
 					{
-						DepthAvailable = false;
-						Debug.LogWarning("[DepthKitDriver] couldn't get depth frame metadata!");
+						DropFrame("missing stereo metadata");
 						return;
 					}
 
@@ -254,8 +298,7 @@ namespace Anaglyph.XR.DepthKit
 
 				default:
 
-					DepthAvailable = false;
-					Debug.LogWarning("[DepthKitDriver] Unrecognized texture format!");
+					DropFrame("unrecognized texture format");
 					return;
 			}
 
@@ -267,7 +310,21 @@ namespace Anaglyph.XR.DepthKit
 			Shader.SetGlobalVector(texSizeID, new Vector2(depthTex.width, depthTex.height));
 			Shader.SetGlobalTexture(depthTexID, depthTex);
 
-			// create normals from depth
+			lastFailure = null;
+			lastTimestampNs = timestampNs;
+			receivedAt = Time.realtimeSinceStartupAsDouble;
+			normalEyes = 0;
+			FrameRevision++;
+			DepthAvailable = true;
+			Updated.Invoke();
+		}
+
+		public RenderTexture PrepareNormals(bool stereo)
+		{
+			if (!DepthAvailable) return null;
+			int requestedEyes = stereo ? 2 : 1;
+			if (normalEyes >= requestedEyes && normTex && normTex.IsCreated()) return normTex;
+
 			if (normTex == null || normTex.width != depthTex.width || normTex.height != depthTex.height)
 			{
 				if (normTex != null)
@@ -275,6 +332,7 @@ namespace Anaglyph.XR.DepthKit
 
 				normTex = new RenderTexture(depthTex.width, depthTex.height, 0, GraphicsFormat.R8G8B8A8_SNorm, 1)
 				{
+					name = "DepthKit Normals",
 					dimension = TextureDimension.Tex2DArray,
 					volumeDepth = 2,
 					useMipMap = false,
@@ -282,14 +340,18 @@ namespace Anaglyph.XR.DepthKit
 				};
 			}
 
+			if (!normTex.IsCreated())
+			{
+				normalEyes = 0;
+				if (!normTex.Create()) return null;
+			}
+			depthNormalCompute.SetInt(firstNormalEyeID, normalEyes);
 			normKernel.Bind(depthTexID, depthTex);
 			normKernel.Bind(rwNormTexID, normTex);
-			normKernel.DispatchFit(normTex);
+			normKernel.DispatchFit(normTex.width, normTex.height, requestedEyes - normalEyes);
+			normalEyes = requestedEyes;
 			Shader.SetGlobalTexture(normTexID, normTex);
-
-			DepthAvailable = true;
-
-			Updated.Invoke();
+			return normTex;
 		}
 
 		// writes rawDepth into convertedDepthTex, one fullscreen draw per eye slice,
@@ -348,6 +410,7 @@ namespace Anaglyph.XR.DepthKit
 
 		private void OnDestroy()
 		{
+			if (Instance == this) Instance = null;
 			if (normTex != null) Destroy(normTex);
 			if (convertedDepthTex != null) Destroy(convertedDepthTex);
 			if (depthConversionMat != null) Destroy(depthConversionMat);
@@ -361,15 +424,18 @@ namespace Anaglyph.XR.DepthKit
 		{
 			projection = viewInverse = default;
 			if (!arCameraManager) arCameraManager = FindFirstObjectByType<ARCameraManager>();
-			HeadPoseHistory history = HeadPoseHistory.Instance;
-			if (arCameraManager == null || !arCameraManager.TryGetIntrinsics(out XRCameraIntrinsics intrinsics) || intrinsics.resolution.x <= 0)
+			if (arCameraManager == null || !arCameraManager.TryGetIntrinsics(out XRCameraIntrinsics intrinsics) ||
+			    intrinsics.resolution.x <= 0 || intrinsics.resolution.y <= 0 ||
+			    !(intrinsics.focalLength.x > 0 && intrinsics.focalLength.y > 0) ||
+			    !float.IsFinite(intrinsics.focalLength.sqrMagnitude + intrinsics.principalPoint.sqrMagnitude))
 				return MissingPhoneDepthCamera("no camera intrinsics");
-			if (history == null || !history.SamplesAreCameraFrames)
-				return MissingPhoneDepthCamera("no camera frame poses yet");
+			if (history == null || !history.SamplesAreCameraFrames ||
+			    Time.realtimeSinceStartupAsDouble - history.LastCameraFrameTime > FrameLifetimeSeconds)
+				return MissingPhoneDepthCamera("no recent camera frame pose");
 
 			// the pose at the depth frame's own time; a depth frame without one is the newest camera frame's
 			// (ARKit's scene depth comes with the frame it was captured in)
-			bool timed = args.TryGetTimestamp(out long timestampNs) && history.TryGetWorldPose(timestampNs, out _);
+			bool timed = args.TryGetTimestamp(out long timestampNs) && timestampNs > 0;
 			if (!history.TryGetWorldPose(timed ? timestampNs : history.NewestTimestampNs, out Pose camera))
 				return MissingPhoneDepthCamera("no camera pose");
 
@@ -390,16 +456,10 @@ namespace Anaglyph.XR.DepthKit
 		}
 
 		private Vector4 loggedPhoneDepthSizes;
-		private bool loggedPhoneDepthMissing;
 
 		private bool MissingPhoneDepthCamera(string why)
 		{
-			if (!loggedPhoneDepthMissing)
-			{
-				loggedPhoneDepthMissing = true;
-				Debug.LogWarning($"[DepthKitDriver] phone depth dropped: {why}");
-			}
-
+			DropFrame(why);
 			return false;
 		}
 
