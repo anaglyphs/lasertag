@@ -16,4 +16,10 @@ platform_built_number() { /usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$
 # archiving compiles and signs, so it belongs with the build, before anything uploads
 platform_package() { "$project_dir/Tools/ios-testflight.sh" "$APPLE_TEAM_ID" "$1" archive; }
 
+platform_package_ready() {
+	local archive="${1}Archive/Lasertag.xcarchive"
+	[ -d "$archive/Products/Applications/Lasertag.app" ] &&
+		[ "$(/usr/libexec/PlistBuddy -c 'Print :ApplicationProperties:CFBundleVersion' "$archive/Info.plist" 2>/dev/null)" = "$build_number" ]
+}
+
 platform_upload() { "$project_dir/Tools/ios-testflight.sh" "$APPLE_TEAM_ID" "$1" upload; }

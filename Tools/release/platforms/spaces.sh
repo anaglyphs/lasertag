@@ -10,13 +10,13 @@ platform_preflight() {
 	require_github_release_access
 }
 
-platform_highest_store_build_number() { highest_github_release_number; }
+platform_highest_store_build_number() { echo 0; }
 
 platform_built_number() { android_version_code "$1"; }
 
 platform_upload() {
 	local github_apk
 	github_apk="$(dirname "$1")/Lasertag-Spaces-$build_number.apk"
-	cp "$1" "$github_apk"
+	cp "$1" "$github_apk" || return 1
 	attach_to_github_release "$github_apk" "$2"
 }

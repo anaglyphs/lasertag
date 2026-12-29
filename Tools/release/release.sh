@@ -75,7 +75,6 @@ git -C "$project_dir" cat-file -e "$commit:Assets/Anaglyph/Editor/ProfileBuild.c
 	|| fail "the build code isn't committed yet (Assets/Anaglyph/Editor/ProfileBuild.cs)"
 
 source "$project_dir/Tools/lib/unity-batch.sh"
-log_dir="$build_logs_dir/release-$(date +%Y%m%d-%H%M%S)"
 
 # each platform runs in its own subshell, so platform files can't see each other's settings
 in_platform() { local platform="$1"; shift; ( source "$release_dir/platforms/$platform.sh"; "$@" ); }
@@ -94,14 +93,23 @@ in_platform_without_stopping() {
 
 echo "release: checking credentials for ${platforms[*]}"
 # every credential is checked before the first long build
-for platform in "${platforms[@]}"; do in_platform "$platform" platform_preflight; done
+uses_github=false
+for platform in "${platforms[@]}"; do
+	in_platform "$platform" platform_preflight
+	if in_platform "$platform" declare -F github_release_tags >/dev/null; then uses_github=true; fi
+done
+github_tags=""
+if $uses_github; then
+	source "$release_dir/lib/github-release.sh"
+	github_tags="$(github_release_tags)" || fail "couldn't read GitHub release tags"
+fi
 
 release_numbers() { sed -n 's#^release/\([0-9][0-9]*\)$#\1#p' | sort -n; }
 
 # a commit already tagged by a partly uploaded release keeps its number, so a rerun reuses its builds
 build_number="$(git -C "$project_dir" tag -l 'release/*' --points-at "$commit" | release_numbers | tail -1)"
 if [ -z "$build_number" ]; then
-	highest="$(git -C "$project_dir" tag -l 'release/*' | release_numbers | tail -1)"
+	highest="$({ git -C "$project_dir" tag -l 'release/*'; cut -f1 <<< "$github_tags"; } | release_numbers | tail -1)"
 	highest="${highest:-0}"
 	for platform in "${platforms[@]}"; do
 		store_highest="$(in_platform "$platform" platform_highest_store_build_number)" || fail "couldn't read $platform's store build numbers"
@@ -109,6 +117,7 @@ if [ -z "$build_number" ]; then
 	done
 	build_number=$(( highest + 1 ))
 fi
+if $uses_github; then github_tag_commit "$github_tags" >/dev/null; fi
 
 previous_release="$(git -C "$project_dir" tag -l 'release/*' --no-contains "$commit" --sort=-v:refname | head -1)"
 notes="$(git -C "$project_dir" log --format='• %s' --no-merges -20 "${previous_release:+$previous_release..}$commit")"
@@ -118,17 +127,24 @@ if $dry_run; then
 	printf 'release: notes:\n%s\nrelease: dry run, nothing built\n' "$notes"
 	exit 0
 fi
-mkdir -p "$log_dir"
+mkdir -p "$build_logs_dir"
+log_dir="$(mktemp -d "$build_logs_dir/release-$(date +%Y%m%d-%H%M%S)-XXXXXX")"
 # tagged before building, so a rerun after any failure keeps this number
 git -C "$project_dir" rev-parse -q --verify "refs/tags/release/$build_number" >/dev/null \
 	|| git -C "$project_dir" tag "release/$build_number" "$commit"
+[ "$(git -C "$project_dir" rev-parse "refs/tags/release/$build_number^{commit}")" = "$commit" ] \
+	|| fail "local release/$build_number belongs to a different commit"
 
 artifact_path() { echo "$build_dir/$PLATFORM_OUTPUT"; }
 uploaded_stamp() { echo "$build_dir/Builds/Release/$1.uploaded-from"; }
-already_uploaded() { [ "$(cat "$(uploaded_stamp "$1")" 2>/dev/null || true)" = "$commit $build_number" ]; }
+upload_stamp_matches() { [ "$(cat "$(uploaded_stamp "$1")" 2>/dev/null || true)" = "$commit $build_number" ]; }
+already_uploaded() {
+	upload_stamp_matches "$1" || return 1
+	if declare -F platform_upload_complete >/dev/null; then platform_upload_complete; fi
+}
 
 build_platform() {
-	local platform="$1" dir artifact log built build_stamp
+	local platform="$1" dir artifact log built build_stamp rebuilt=false
 	if already_uploaded "$platform"; then
 		echo "release: $platform $build_number is already uploaded"
 		return
@@ -138,23 +154,28 @@ build_platform() {
 	log="$log_dir/$platform-unity.log"
 	build_stamp="$dir/Builds/Release/$platform.built-from"
 
-	if [ -e "$artifact" ] && [ "$(cat "$build_stamp" 2>/dev/null || true)" = "$commit $build_number" ]; then
+	if [ -e "$artifact" ] && [ "$(cat "$build_stamp" 2>/dev/null || true)" = "$commit $build_number" ] &&
+		built="$(platform_built_number "$artifact" 2>/dev/null)" && [ "$built" = "$build_number" ]; then
 		echo "release: reusing the $platform $build_number build of this commit"
 	else
 		rm -rf "$artifact" "$build_stamp"
 		echo "release: building $platform $build_number (log: $log)"
 		run_profile_build "$dir" "$PLATFORM_BUILD_TARGET" "$PLATFORM_PROFILE" "$PLATFORM_OUTPUT" "$log" -buildNumber "$build_number" \
 			|| fail "$platform build failed; see $log"
-		if declare -F platform_package >/dev/null; then
-			echo "release: packaging $platform $build_number (log: $log_dir/$platform-package.log)"
-			platform_package "$artifact" > "$log_dir/$platform-package.log" 2>&1 \
-				|| fail "$platform packaging failed; see $log_dir/$platform-package.log"
-		fi
-		echo "$commit $build_number" > "$build_stamp"
+		rebuilt=true
+		if declare -F platform_save_build_number >/dev/null; then platform_save_build_number "$artifact"; fi
+		built="$(platform_built_number "$artifact")"
+		[ "$built" = "$build_number" ] || fail "$platform artifact has build number $built, expected $build_number"
 	fi
 
-	built="$(platform_built_number "$artifact")"
-	[ "$built" = "$build_number" ] || fail "$platform artifact has build number $built, expected $build_number"
+	if declare -F platform_package >/dev/null && { $rebuilt || ! platform_package_ready "$artifact"; }; then
+		rm -f "$build_stamp"
+		echo "release: packaging $platform $build_number (log: $log_dir/$platform-package.log)"
+		platform_package "$artifact" > "$log_dir/$platform-package.log" 2>&1 \
+			|| fail "$platform packaging failed; see $log_dir/$platform-package.log"
+		platform_package_ready "$artifact" || fail "$platform package missing or invalid"
+	fi
+	echo "$commit $build_number" > "$build_stamp"
 }
 
 upload_platform() {
