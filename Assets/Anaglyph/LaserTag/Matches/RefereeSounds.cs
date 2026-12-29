@@ -2,6 +2,7 @@ using UnityEngine;
 
 namespace Anaglyph.LaserTag.Matches
 {
+	/// <summary>Plays round cues and stops a countdown when players leave their bases.</summary>
 	public class RefereeSounds : MonoBehaviour
 	{
 		[SerializeField] private AudioSource audioSource;
@@ -11,15 +12,27 @@ namespace Anaglyph.LaserTag.Matches
 		[SerializeField] private AudioClip siren;
 		[SerializeField] private AudioClip finish;
 
-		private void Start()
+		private bool countingDown;
+
+		private void Start() => Subscribe();
+
+		private void OnEnable()
+		{
+			if (didStart) Subscribe();
+		}
+
+		private void Subscribe()
 		{
 			MatchReferee.StateChanged += HandleStateChange;
 			MatchReferee.MatchFinished += OnMatchFinished;
 			MatchReferee.RoundFinished += OnMatchFinished;
 		}
 
-		private void OnDestroy()
+		private void OnDisable()
 		{
+			if (!didStart) return;
+			countingDown = false;
+			audioSource.Stop();
 			MatchReferee.StateChanged -= HandleStateChange;
 			MatchReferee.MatchFinished -= OnMatchFinished;
 			MatchReferee.RoundFinished -= OnMatchFinished;
@@ -27,6 +40,8 @@ namespace Anaglyph.LaserTag.Matches
 
 		private void HandleStateChange(MatchState state)
 		{
+			if (countingDown && state != MatchState.Playing) audioSource.Stop();
+			countingDown = state == MatchState.Countdown;
 			switch (state)
 			{
 				case MatchState.Mustering:
