@@ -108,7 +108,11 @@ namespace Anaglyph.XR.PassthroughCamera
 		/// platform told us. <see cref="LensPosition.Unknown"/> falls back to
 		/// inferring it.</param>
 		public static bool TryFindCameraExtrinsics(CameraFacingDirection facing,
-			Vector2Int imageResolution, LensPosition lensPosition, out Pose pose, out string cameraId)
+			Vector2Int imageResolution, LensPosition lensPosition, out Pose pose, out string cameraId) =>
+			TryFindCameraExtrinsics(facing, imageResolution, lensPosition, out pose, out cameraId, out _);
+
+		internal static bool TryFindCameraExtrinsics(CameraFacingDirection facing,
+			Vector2Int imageResolution, LensPosition lensPosition, out Pose pose, out string cameraId, out bool metadataComplete)
 		{
 			pose = Pose.identity;
 			cameraId = null;
@@ -122,17 +126,18 @@ namespace Anaglyph.XR.PassthroughCamera
 			List<Candidate> candidates;
 			try
 			{
-				candidates = EnumerateCameras(imageResolution);
+				candidates = EnumerateCameras(imageResolution, out metadataComplete);
 			}
 			catch (AndroidJavaException error)
 			{
+				metadataComplete = false;
 				Debug.LogWarning($"Camera metadata unavailable: {error.Message}");
 				return false;
 			}
 
 			if (candidates.Count == 0)
 			{
-				Debug.LogError("No cameras with lens extrinsics found on this device");
+				if (metadataComplete) Debug.LogError("No cameras with lens extrinsics found on this device");
 				return false;
 			}
 
@@ -185,7 +190,7 @@ namespace Anaglyph.XR.PassthroughCamera
 			return true;
 		}
 
-		private static List<Candidate> EnumerateCameras(Vector2Int imageResolution)
+		private static List<Candidate> EnumerateCameras(Vector2Int imageResolution, out bool metadataComplete)
 		{
 			List<Candidate> candidates = new();
 
@@ -193,9 +198,11 @@ namespace Anaglyph.XR.PassthroughCamera
 			using AndroidJavaObject activity = unityPlayer.GetStatic<AndroidJavaObject>("currentActivity");
 
 			using AndroidJavaObject cameraManager =
-				activity.Call<AndroidJavaObject>("getSystemService", "camera");
+				activity?.Call<AndroidJavaObject>("getSystemService", "camera");
 
-			string[] ids = cameraManager.Call<string[]>("getCameraIdList");
+			string[] ids = cameraManager?.Call<string[]>("getCameraIdList");
+			metadataComplete = ids != null;
+			if (!metadataComplete) return candidates;
 
 			foreach (string id in ids)
 			{
@@ -231,6 +238,7 @@ namespace Anaglyph.XR.PassthroughCamera
 				}
 				catch (Exception e)
 				{
+					metadataComplete = false;
 					Debug.LogWarning($"Could not read characteristics of camera {id}: {e.Message}");
 				}
 				finally

@@ -118,9 +118,10 @@ namespace Anaglyph.XR.PassthroughCamera
 
 			if (cameraId == null &&
 			    !AndroidCamExtrinsicsHelper.TryFindCameraExtrinsics(CameraFacingDirection.World, Vector2Int.zero,
-				    LensPosition.Unknown, out lensInHead, out cameraId))
+				    LensPosition.Unknown, out lensInHead, out cameraId, out bool metadataComplete))
 			{
-				noUsableCamera = true;
+				// A busy camera service can fail discovery even after permission is granted.
+				noUsableCamera = metadataComplete;
 				return false;
 			}
 
