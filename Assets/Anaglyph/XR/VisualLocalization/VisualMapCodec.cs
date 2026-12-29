@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
+using System.Runtime.InteropServices;
 using Unity.Mathematics;
 using UnityEngine;
 
@@ -39,6 +40,7 @@ namespace Anaglyph.XR.VisualLocalization
 			public float[] mean;
 			/// <summary>Components, row-major: each a unit D-vector, strongest first.</summary>
 			public float[] components;
+			public float4[] projection;
 			/// <summary>Each coefficient's largest magnitude: int8 ±127 spans it.</summary>
 			public float[] scale;
 			public int count;
@@ -57,6 +59,15 @@ namespace Anaglyph.XR.VisualLocalization
 			for (int i = 0; i < D; i++) b.mean[i] = r.ReadSingle();
 			for (int i = 0; i < count * D; i++) b.components[i] = r.ReadSingle();
 			for (int i = 0; i < count; i++) b.scale[i] = r.ReadSingle();
+			// Project four coefficients together while keeping each dot product in descriptor order.
+			b.projection = new float4[SightingDimensions / 4 * D];
+			for (int c = 0; c < SightingDimensions; c += 4)
+				for (int j = 0; j < D; j++)
+				{
+					int row = c * D + j;
+					b.projection[c / 4 * D + j] = new float4(b.components[row], b.components[row + D],
+						b.components[row + 2 * D], b.components[row + 3 * D]);
+				}
 			basis = b;
 			return b;
 		}
@@ -91,7 +102,9 @@ namespace Anaglyph.XR.VisualLocalization
 				foreach ((ulong node, int _) in nodes) w.Write(node);
 
 				Dictionary<Vector3, int> viewAt = new();
-				float[] centered = new float[D];
+				Span<float> centered = stackalloc float[D];
+				Span<byte> dimensions = stackalloc byte[MaxFeatures];
+				ReadOnlySpan<float4> scales = MemoryMarshal.Cast<float, float4>(b.scale.AsSpan());
 				for (int v = 0; v < data.keyframes.Count; v++)
 				{
 					VisualMapData.Keyframe k = data.keyframes[v];
@@ -112,20 +125,24 @@ namespace Anaglyph.XR.VisualLocalization
 						w.Write((ushort)math.clamp(math.round(keypoint.x * PixelScale), 0, ushort.MaxValue));
 						w.Write((ushort)math.clamp(math.round(keypoint.y * PixelScale), 0, ushort.MaxValue));
 						// 0 for none, else the landmark's number + 1
-						WriteVarint(w, k.landmarks[i] >= 0 && number.TryGetValue(k.landmarks[i], out int n) ? n + 1 : 0);
+						int sighting = k.landmarks[i] >= 0 && number.TryGetValue(k.landmarks[i], out int n) ? n + 1 : 0;
+						WriteVarint(w, sighting);
+						dimensions[i] = (byte)(sighting == 0 ? RetrievalDimensions : SightingDimensions);
 					}
 
 					for (int i = 0; i < count; i++)
 					{
-						int dims = k.landmarks[i] >= 0 && number.ContainsKey(k.landmarks[i]) ? SightingDimensions : RetrievalDimensions;
+						int dims = dimensions[i];
 						int offset = k.Row(i) * D;
 						for (int j = 0; j < D; j++) centered[j] = (float)k.descriptors[offset + j] - b.mean[j];
-						for (int c = 0; c < dims; c++)
+						for (int block = 0; block < dims / 4; block++)
 						{
-							float y = 0;
-							int row = c * D;
-							for (int j = 0; j < D; j++) y += centered[j] * b.components[row + j];
-							w.Write((sbyte)math.clamp(math.round(y / b.scale[c] * 127f), -127, 127));
+							float4 y = 0;
+							int row = block * D;
+							for (int j = 0; j < D; j++) y += centered[j] * b.projection[row + j];
+							int4 q = (int4)math.clamp(math.round(y / scales[block] * 127f), -127f, 127f);
+							// BinaryWriter writes little endian, in the same order as four signed bytes.
+							w.Write((q.x & 255) | ((q.y & 255) << 8) | ((q.z & 255) << 16) | (q.w << 24));
 						}
 					}
 				}
@@ -213,7 +230,9 @@ namespace Anaglyph.XR.VisualLocalization
 			VisualMapData data = new();
 			// per feature, the landmark's number in the message, resolved to its id below
 			List<int[]> numbers = new(keyframes);
-			float[] descriptor = new float[D];
+			Span<float> descriptor = stackalloc float[D];
+			Span<float4> row = MemoryMarshal.Cast<float, float4>(descriptor);
+			ReadOnlySpan<float4> components = MemoryMarshal.Cast<float, float4>(b.components.AsSpan());
 			for (int k = 0; k < keyframes; k++)
 			{
 				VisualMapData.Keyframe entry = new()
@@ -241,15 +260,16 @@ namespace Anaglyph.XR.VisualLocalization
 					if (sighted[i] >= landmarks) return null;
 				}
 
+				int coefficient = (int)r.BaseStream.Position;
 				for (int i = 0; i < count; i++)
 				{
 					int dims = sighted[i] >= 0 ? sightingDims : retrievalDims;
-					Array.Copy(b.mean, descriptor, D);
+					b.mean.AsSpan().CopyTo(descriptor);
 					for (int c = 0; c < dims; c++)
 					{
-						float y = r.ReadSByte() / 127f * b.scale[c];
-						int row = c * D;
-						for (int j = 0; j < D; j++) descriptor[j] += y * b.components[row + j];
+						float y = unchecked((sbyte)raw[coefficient++]) / 127f * b.scale[c];
+						int offsetInBasis = c * row.Length;
+						for (int j = 0; j < row.Length; j++) row[j] += y * components[offsetInBasis + j];
 					}
 
 					// unit length again: the matchers were trained on unit descriptors
@@ -259,6 +279,7 @@ namespace Anaglyph.XR.VisualLocalization
 					for (int j = 0; j < D; j++) entry.descriptors[i * D + j] = (half)(descriptor[j] * norm);
 				}
 
+				r.BaseStream.Position = coefficient;
 				numbers.Add(sighted);
 				data.keyframes.Add(entry);
 			}
