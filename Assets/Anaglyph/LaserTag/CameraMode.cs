@@ -1,4 +1,5 @@
 using System;
+using Anaglyph.LaserTag.Matches;
 using Anaglyph.LaserTag.Player;
 using Anaglyph.Recording;
 using Anaglyph.XR;
@@ -37,6 +38,8 @@ namespace Anaglyph.LaserTag
 		private static void ResetStatics() => Instance = null;
 
 		public bool IsActive { get; private set; }
+		public bool CanEnter => MatchReferee.State != MatchState.Playing ||
+		                        PlayerAvatar.Local == null || !PlayerAvatar.Local.IsRoundParticipant;
 
 		public VideoQuality Quality { get; private set; }
 		/// <summary>Whether videos get a microphone track, when the phone allows it.</summary>
@@ -76,7 +79,7 @@ namespace Anaglyph.LaserTag
 
 		public void SetActive(bool active)
 		{
-			if (IsActive == active) return;
+			if (IsActive == active || (active && !CanEnter)) return;
 			gameCamera = MainXRRig.Camera;
 			if (active && gameCamera == null) return;
 			IsActive = active;

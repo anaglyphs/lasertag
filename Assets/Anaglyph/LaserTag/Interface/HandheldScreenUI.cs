@@ -367,6 +367,7 @@ namespace Anaglyph.LaserTag.Interface
 
 		private void EnterCameraMode()
 		{
+			if (!cameraMode.CanEnter) return;
 			Anaglyph.Menu.ControlActivatedEvent.Send(menuDocument.rootVisualElement);
 			menu.SetVisible(false);
 			cameraMode.SetActive(true);
@@ -391,7 +392,7 @@ namespace Anaglyph.LaserTag.Interface
 			bool editing = IsEditorShown || palette;
 			bool showGameplay = !menuShown && !filming && !editing;
 			Display(screenActions, !BesideHeadset && granted && !filming && !editing && !menu.PaletteCoveredByAlert);
-			if (cameraButton != null) Display(cameraButton, menuShown);
+			if (cameraButton != null) Display(cameraButton, menuShown && cameraMode.CanEnter);
 			Display(reticle, (!menuShown || palette) && !filming && !BesideHeadset);
 			Display(deleteAimedObjectButton, palette && IsAimingAtPlacedObject);
 			if (hudDocument != null && hudDocument.rootVisualElement != null) Display(hudDocument.rootVisualElement, showGameplay);
