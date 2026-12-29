@@ -128,6 +128,7 @@ namespace Anaglyph.XR.VisualLocalization
 
 		// Cumulative layer counts for xfeat_dense, balanced by convolution work and CPU memory traffic.
 		private static readonly int[] cpuBatchEnds = { 6, 9, 10, 14, 16, 18, 19, 23, 31, 32, 33, 38 };
+		private static readonly int[] urgentCpuBatchEnds = { 7, 11, 15, 18, 20, 26, 32, 38 };
 
 		// GPU slices also bound padded convolution work and tensor traffic.
 		private static readonly int[] gpuBatchEnds = { 5, 9, 10, 13, 16, 18, 19, 23, 29, 32, 33, 38 };
@@ -267,6 +268,7 @@ namespace Anaglyph.XR.VisualLocalization
 		{
 			IEnumerator layers = commands != null ? commands.ScheduleWorkerIterable(worker) : worker.ScheduleIterable();
 			int[] ends = commands != null ? gpuBatchEnds : cpuBatchEnds;
+			if (Backend == BackendType.CPU && frames == urgentCpuBatchEnds.Length) ends = urgentCpuBatchEnds;
 			bool balanced = frames == ends.Length && layerCount == ends[^1];
 			int batchCount = math.clamp(frames, 1, layerCount);
 			int scheduled = 0;

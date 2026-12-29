@@ -30,6 +30,8 @@ namespace Anaglyph.XR.VisualLocalization
 			public int framesPerRun = 12;
 			[Tooltip("Frames each XFeat extraction is spread over while the headset is waiting on an alignment (relocalizing, joining): latency matters more then")]
 			public int urgentFramesPerRun = 2;
+			[Tooltip("Frames per urgent CPU extraction on Quest. 8 balances the heavy convolutions across frames.")]
+			public int questUrgentFramesPerRun = 8;
 			[Tooltip("Frames each LighterGlue match is spread over outside urgent alignments. It is ~460 layers and the heaviest network; spreading it thin keeps background queries out of the frame time")]
 			public int matcherFramesPerRun = 30;
 			[Tooltip("Frames each LighterGlue match is spread over while something waits on it (a relocalization, a joiner's query): its ~460 layers in a couple of frames stall them, both in dispatching on this thread and on the GPU")]
@@ -49,7 +51,7 @@ namespace Anaglyph.XR.VisualLocalization
 		private int waitingExtractors;
 		private LighterGlueMatcher matcher;
 		private long? lastFrameTimestampNs;
-		private bool urgent, matcherBusy, waitingForGpu;
+		private bool questCpu, matcherBusy, waitingForGpu;
 
 		public InferenceQueue(UnityEngine.Object owner, Settings settings)
 		{
@@ -78,28 +80,17 @@ namespace Anaglyph.XR.VisualLocalization
 		}
 		public bool ExtractorBusy { get; private set; }
 		private bool MatchingOnGpu => waitingForGpu || settings.matcherBackend != BackendType.CPU && matcher.IsBusy;
-		internal bool CanStartMapping => IsAvailable && !HoldCapture && !ExtractorBusy && waitingExtractors == 0 &&
-			(urgent || mappingExtractor == null || !mappingExtractor.IsBusy && !MatchingOnGpu);
+		internal bool CanStartMapping => IsAvailable && !Urgent && !HoldCapture && !ExtractorBusy && waitingExtractors == 0 &&
+			(mappingExtractor == null || !mappingExtractor.IsBusy && !MatchingOnGpu);
 
 		/// <summary>The frame last captured. Whoever holds the extractor may read it; the buffer is reused.</summary>
 		public CapturedImage Image { get; private set; }
 
-		private int ExtractionFrames => urgent ? settings.urgentFramesPerRun : settings.framesPerRun;
-
-		/// <summary>
-		/// Something is waiting on an alignment (relocalizing, a joiner searching): extraction
-		/// runs over <see cref="Settings.urgentFramesPerRun"/> frames instead of
-		/// <see cref="Settings.framesPerRun"/>, and matching and retrieval at their urgent paces.
-		/// </summary>
-		public bool Urgent
-		{
-			get => urgent;
-			set
-			{
-				urgent = value;
-				if (extractor != null) extractor.FramesPerRun = ExtractionFrames;
-			}
-		}
+		private int UrgentFrames => questCpu ? settings.questUrgentFramesPerRun : settings.urgentFramesPerRun;
+		// A place probe can finish after a session has started aligning.
+		public bool Aligning { get; set; }
+		public bool Probing { get; set; }
+		public bool Urgent => Aligning || Probing;
 
 		/// <summary>Opens the camera and loads the networks. False when they couldn't be.</summary>
 		public bool TryStart(ARCameraManager cameraManager)
@@ -110,11 +101,12 @@ namespace Anaglyph.XR.VisualLocalization
 			Image = new CapturedImage();
 			try
 			{
-				extractor = new XFeatExtractor(settings.extractorBackend, ExtractionFrames);
+				questCpu = settings.extractorBackend == BackendType.CPU && IsQuestCamera();
+				extractor = new XFeatExtractor(settings.extractorBackend, settings.framesPerRun);
 				matcher = new LighterGlueMatcher(settings.matcherBackend, settings.matcherFramesPerRun);
-				if (settings.questGpuMapping && settings.extractorBackend == BackendType.CPU && SupportsGpuMapping())
+				if (settings.questGpuMapping && questCpu && SystemInfo.supportsComputeShaders && SystemInfo.supportsAsyncGPUReadback)
 					WarmMappingAsync().RunUntilCancelled();
-				Debug.Log($"[{nameof(VisualLocalizer)}] XFeat on {settings.extractorBackend} over {settings.framesPerRun} frames ({settings.urgentFramesPerRun} when urgent), LighterGlue on {settings.matcherBackend} over {settings.matcherFramesPerRun} ({settings.urgentMatcherFramesPerRun} when urgent)");
+				Debug.Log($"[{nameof(VisualLocalizer)}] XFeat on {settings.extractorBackend} over {settings.framesPerRun} frames ({UrgentFrames} when urgent), LighterGlue on {settings.matcherBackend} over {settings.matcherFramesPerRun} ({settings.urgentMatcherFramesPerRun} when urgent)");
 				return true;
 			}
 			catch (Exception e)
@@ -125,11 +117,9 @@ namespace Anaglyph.XR.VisualLocalization
 			}
 		}
 
-		private bool SupportsGpuMapping()
+		private bool IsQuestCamera()
 		{
-			if (Application.platform != RuntimePlatform.Android || !SystemInfo.supportsComputeShaders || !SystemInfo.supportsAsyncGPUReadback)
-				return false;
-
+			if (Application.platform != RuntimePlatform.Android) return false;
 			if (MetaPassthroughCamera.IsActive(cameraManager)) return true;
 			if (!PassthroughFrames.UsesCamera2(cameraManager)) return false;
 			string model = SystemInfo.deviceModel;
@@ -236,13 +226,17 @@ namespace Anaglyph.XR.VisualLocalization
 
 		public void ReleaseMatcher() => matcherBusy = false;
 
-		public Awaitable<FeatureSet> ExtractAsync(NativeArray<float> image, float4 content) => extractor.ExtractAsync(image, content);
+		public Awaitable<FeatureSet> ExtractAsync(NativeArray<float> image, float4 content)
+		{
+			extractor.FramesPerRun = Urgent ? UrgentFrames : settings.framesPerRun;
+			return extractor.ExtractAsync(image, content);
+		}
 
 		internal async Awaitable<FeatureSet> ExtractMappingAsync(NativeArray<float> image, float4 content)
 		{
 			// A query can arrive while the camera image is being resized.
-			if (waitingExtractors != 0) return null;
-			if (urgent || mappingExtractor == null) return await ExtractAsync(image, content);
+			if (Urgent || waitingExtractors != 0) return null;
+			if (mappingExtractor == null) return await ExtractAsync(image, content);
 			if (MatchingOnGpu) return null;
 
 			try

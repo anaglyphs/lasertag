@@ -101,6 +101,7 @@ namespace Anaglyph.LaserTag.Maps
 		public float MinScore = 0.75f;
 		/// <summary>Frames a visual probe ranks the spaces over.</summary>
 		public int ProbeFrames = 3;
+		/// <summary>Minimum seconds between the starts of two probe captures, including processing.</summary>
 		public float FrameInterval = 0.3f;
 		public int MinFeatures = 100;
 		/// <summary>Seconds a visual probe waits for its frames before giving up for now.</summary>
@@ -142,7 +143,7 @@ namespace Anaglyph.LaserTag.Maps
 			foreach (Space space in all) if (!rejected.Contains(space.id)) spaces.Add(space);
 			try
 			{
-				ProbeResult byView = await ProbeVisuallyAsync(spaces, token);
+				ProbeResult byView = await ProbeVisuallyAsync(spaces, operation, token);
 				return operation == generation ? byView : new(ProbeOutcome.Canceled);
 			}
 			catch (OperationCanceledException) { return new(ProbeOutcome.Canceled); }
@@ -163,24 +164,26 @@ namespace Anaglyph.LaserTag.Maps
 		/// </summary>
 		public async Awaitable<Space> RecognizeAsync(IReadOnlyList<Space> all, Space shown, VisualKeyframe keyframe)
 		{
-			VisualVocabulary vocabulary = visualMaps.Vocabulary;
-			if (vocabulary == null) return null;
-			if (recognitionIndex == null || recognitionShownId != shown.id || recognitionGeneration != generation) await BuildRecognitionIndex(all, shown, vocabulary);
+			int operation = generation;
+			VisualVocabulary vocabulary = await visualMaps.LoadVocabularyAsync();
+			if (vocabulary == null || operation != generation) return null;
+			if (recognitionIndex == null || recognitionShownId != shown.id || recognitionGeneration != generation)
+			{
+				List<Space> candidates = new();
+				foreach (Space space in all)
+					if (space != shown && !rejected.Contains(space.id) && visualMaps.HasMap(space)) candidates.Add(space);
+
+				VisualPlaceIndex built = await BuildIndexAsync(candidates, vocabulary);
+				if (operation != generation) return null;
+				votes.Clear();
+				recognitionIndex = built;
+				recognitionShownId = shown.id;
+				recognitionGeneration = operation;
+			}
 			if (recognitionIndex.Count == 0) return null;
 
-			int operation = generation;
 			VisualPlaceIndex index = recognitionIndex;
-			Dictionary<string, float> scores;
-			await Awaitable.BackgroundThreadAsync();
-			try
-			{
-				scores = index.ScoreSpaces(vocabulary.Bitset(keyframe.features.descriptors, keyframe.features.Count));
-			}
-			finally
-			{
-				await Awaitable.MainThreadAsync();
-			}
-
+			Dictionary<string, float> scores = await ScoreAsync(index, vocabulary, keyframe.features);
 			if (operation != generation || index != recognitionIndex) return null;
 			string accessPoint = ConnectedAccessPoint.Id;
 			string recognized = votes.Add(scores, MinScore, id => PriorityOf(all, id, accessPoint));
@@ -198,37 +201,48 @@ namespace Anaglyph.LaserTag.Maps
 			votes.Clear();
 		}
 
-		private async Awaitable BuildRecognitionIndex(IReadOnlyList<Space> all, Space shown, VisualVocabulary vocabulary)
+		private async Awaitable<VisualPlaceIndex> BuildIndexAsync(List<Space> candidates, VisualVocabulary vocabulary,
+			List<Space> unscorable = null, CancellationToken token = default)
 		{
-			List<string> ids = new();
-			foreach (Space space in all)
-				if (space != shown && !rejected.Contains(space.id) && visualMaps.HasMap(space)) ids.Add(space.id);
-
 			VisualPlaceIndex index = new();
 			await Awaitable.BackgroundThreadAsync();
 			try
 			{
-				foreach (string id in ids)
+				foreach (Space space in candidates)
 				{
-					VisualMapHeader header = visualMaps.ReadHeader(id);
-					if (header == null || header.vocabulary != vocabulary.Id) continue;
-					foreach (ulong[] bits in header.probes) index.Add(id, bits);
+					token.ThrowIfCancellationRequested();
+					VisualMapHeader header = visualMaps.ReadHeader(space.id);
+					if (header == null || header.vocabulary != vocabulary.Id || header.keyframes == 0)
+					{
+						unscorable?.Add(space);
+						continue;
+					}
+					foreach (ulong[] bits in header.probes) index.Add(space.id, bits);
 				}
+				return index;
 			}
 			finally
 			{
 				await Awaitable.MainThreadAsync();
 			}
+		}
 
-			votes.Clear();
-			recognitionIndex = index;
-			recognitionShownId = shown.id;
-			recognitionGeneration = generation;
+		private static async Awaitable<Dictionary<string, float>> ScoreAsync(VisualPlaceIndex index, VisualVocabulary vocabulary, FeatureSet features)
+		{
+			await Awaitable.BackgroundThreadAsync();
+			try
+			{
+				return index.ScoreSpaces(vocabulary.Bitset(features.descriptors, features.Count));
+			}
+			finally
+			{
+				await Awaitable.MainThreadAsync();
+			}
 		}
 
 		// ---- the camera's view -------------------------------------------------
 
-		private async Awaitable<ProbeResult> ProbeVisuallyAsync(IReadOnlyList<Space> spaces, CancellationToken token)
+		private async Awaitable<ProbeResult> ProbeVisuallyAsync(IReadOnlyList<Space> spaces, int operation, CancellationToken token)
 		{
 			List<Space> candidates = new();
 			foreach (Space space in spaces)
@@ -241,26 +255,19 @@ namespace Anaglyph.LaserTag.Maps
 			VisualLocalizer localizer = VisualLocalizer.Instance;
 			if (localizer == null || !localizer.IsAvailable || !ColocationManager.TrackingReady) return new(ProbeOutcome.Indeterminate);
 
+			bool Canceled() => token.IsCancellationRequested || operation != generation || !localizer;
+
 			// nothing to rank them by (no vocabulary yet): a guess at the first by priority, then most recent
-			VisualVocabulary vocabulary = visualMaps.Vocabulary;
+			VisualVocabulary vocabulary = await visualMaps.LoadVocabularyAsync();
+			if (Canceled()) return new(ProbeOutcome.Canceled);
 			if (vocabulary == null) return new(ProbeOutcome.Matches, candidates[0]);
 
-			VisualPlaceIndex index = new();
 			List<Space> unscorable = new();
-			foreach (Space space in candidates)
-			{
-				VisualMapHeader header = visualMaps.ReadHeader(space.id);
-				if (header == null || header.vocabulary != vocabulary.Id || header.keyframes == 0)
-				{
-					unscorable.Add(space);
-					continue;
-				}
-				foreach (ulong[] bits in header.probes) index.Add(space.id, bits);
-			}
+			VisualPlaceIndex index = await BuildIndexAsync(candidates, vocabulary, unscorable, token);
+			if (Canceled()) return new(ProbeOutcome.Canceled);
 			if (index.Count == 0) return new(ProbeOutcome.Matches, candidates[0]);
 
-			bool wasUrgent = localizer.Urgent;
-			localizer.Urgent = true;
+			localizer.Probing = true;
 			try
 			{
 				Dictionary<string, float> votes = new();
@@ -268,21 +275,24 @@ namespace Anaglyph.LaserTag.Maps
 				float deadline = Time.realtimeSinceStartup + MaxSeconds;
 				while (frames < ProbeFrames && Time.realtimeSinceStartup < deadline)
 				{
-					if (token.IsCancellationRequested) return new(ProbeOutcome.Canceled);
+					if (Canceled()) return new(ProbeOutcome.Canceled);
+					float nextCapture = Time.realtimeSinceStartup + FrameInterval;
 					VisualQuery query = await localizer.CaptureQueryAsync();
-					if (token.IsCancellationRequested) return new(ProbeOutcome.Canceled);
+					if (Canceled()) return new(ProbeOutcome.Canceled);
 					if (query?.features != null && query.features.Count >= MinFeatures)
 					{
 						localizer.ReportFeaturesSeen(query);
-						ulong[] bits = vocabulary.Bitset(query.features.descriptors, query.features.Count);
-						foreach ((string id, float score) in index.ScoreSpaces(bits))
+						Dictionary<string, float> scores = await ScoreAsync(index, vocabulary, query.features);
+						if (Canceled()) return new(ProbeOutcome.Canceled);
+						foreach ((string id, float score) in scores)
 						{
 							votes.TryGetValue(id, out float sum);
 							votes[id] = sum + score;
 						}
 						frames++;
 					}
-					if (frames < ProbeFrames) await Awaitable.WaitForSecondsAsync(FrameInterval, token);
+					float remaining = nextCapture - Time.realtimeSinceStartup;
+					if (frames < ProbeFrames && remaining > 0) await Awaitable.WaitForSecondsAsync(remaining, token);
 				}
 
 				if (frames < ProbeFrames) return new(ProbeOutcome.Indeterminate);
@@ -290,7 +300,7 @@ namespace Anaglyph.LaserTag.Maps
 				// a map saved without probes can't be ranked: it gets its turn after those that can
 				return Report(Find(candidates, guess) ?? (unscorable.Count > 0 ? unscorable[0] : null), candidates, frames, votes);
 			}
-			finally { localizer.Urgent = wasUrgent; }
+			finally { if (localizer) localizer.Probing = false; }
 		}
 
 		private static Space Find(IReadOnlyList<Space> spaces, string id)

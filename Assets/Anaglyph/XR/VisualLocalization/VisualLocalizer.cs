@@ -49,11 +49,16 @@ namespace Anaglyph.XR.VisualLocalization
 		[Tooltip("Frames kept besides those of keyframes still in the map")]
 		[SerializeField] private int recentFrames = 96;
 
-		/// <inheritdoc cref="InferenceQueue.Urgent"/>
 		public bool Urgent
 		{
-			get => queue.Urgent;
-			set => queue.Urgent = value;
+			get => queue.Aligning;
+			set => queue.Aligning = value;
+		}
+
+		public bool Probing
+		{
+			get => queue.Probing;
+			set => queue.Probing = value;
 		}
 
 		/// <summary>The pose graph keyframes are anchored to; no mapping without one.</summary>
@@ -86,7 +91,7 @@ namespace Anaglyph.XR.VisualLocalization
 		/// <summary>A keyframe is being tried, or a query holds the extractor mapping would need.</summary>
 		public bool IsMappingOrExtracting => mapper.IsBusy || queue.ExtractorBusy;
 
-		internal bool CanReadBackgroundFrame => isActiveAndEnabled && !queue.Urgent && queue.CanStartMapping;
+		internal bool CanReadBackgroundFrame => isActiveAndEnabled && queue.CanStartMapping;
 
 		/// <inheritdoc cref="InferenceQueue.HoldCapture"/>
 		public bool HoldCapture
@@ -207,8 +212,8 @@ namespace Anaglyph.XR.VisualLocalization
 			if (!queue.IsAvailable || !await queue.AcquireExtractor()) return null;
 			try
 			{
-				if (!queue.TryCapture(mapperSettings.maxAngularSpeed)) return null;
 				CapturedImage image = queue.Image;
+				if (!await CapturePixelsAsync(image, mapperSettings.maxAngularSpeed, default)) return null;
 				VisualQuery query = new()
 				{
 					intrinsics = image.intrinsics,
@@ -261,17 +266,22 @@ namespace Anaglyph.XR.VisualLocalization
 			if (!CanReadBackgroundFrame || !await queue.AcquireExtractor()) return false;
 			try
 			{
-				if (queue.AcquireFrame(into, maxAngularSpeed, out PassthroughCapture.Exposure exposure) != FrameAcquisition.Captured) return false;
-				using (exposure)
-					if (!queue.TrySchedulePixels(exposure, into)) return false;
-
-				await queue.FinishPixelsAsync(cancellation);
-				return this && isActiveAndEnabled && queue.IsAvailable && !queue.Urgent && !queue.HoldCapture && AppFocus.IsFocused;
+				return await CapturePixelsAsync(into, maxAngularSpeed, cancellation) && !queue.Urgent;
 			}
 			finally
 			{
 				queue.ReleaseExtractor();
 			}
+		}
+
+		private async Awaitable<bool> CapturePixelsAsync(CapturedImage into, float maxAngularSpeed, CancellationToken cancellation)
+		{
+			if (queue.AcquireFrame(into, maxAngularSpeed, out PassthroughCapture.Exposure exposure) != FrameAcquisition.Captured) return false;
+			using (exposure)
+				if (!queue.TrySchedulePixels(exposure, into)) return false;
+
+			await queue.FinishPixelsAsync(cancellation);
+			return this && isActiveAndEnabled && queue.IsAvailable && !queue.HoldCapture && AppFocus.IsFocused;
 		}
 
 		// what a query's features were matched to, before the solve

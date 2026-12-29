@@ -286,6 +286,7 @@ namespace Anaglyph.XR.SharedSpaces
 			// the map's frame is gone when the scan is
 			if (EnvScanner.Instance != null) EnvScanner.Instance.Cleared += ClearMap;
 			alignment.PhaseChanged += OnPhaseChanged;
+			localizer.Urgent = alignment.CurrentPhase is Phase.Searching or Phase.Relocalizing;
 			alignment.FrameAbandoned += ClearScan;
 			mapSync = new VisualMapSync(localizer, graph, track, LogTag, message => log.Outcome(message), () => AlignmentUnconfirmed) { SettleSeconds = mapSettleSeconds };
 			mapSync.HostMapReceived += OnHostMapReceived;
@@ -356,6 +357,8 @@ namespace Anaglyph.XR.SharedSpaces
 
 		private void OnPhaseChanged(Phase phase)
 		{
+			localizer.Urgent = phase is Phase.Searching or Phase.Relocalizing;
+			if (localizer.Urgent) nextQuery = Time.unscaledTime;
 			// searching means this world is not canon, whatever the map was built in
 			if (phase == Phase.Searching) ClearMap();
 			// nothing more goes into the graph until a fresh match says where this tracking is
@@ -390,10 +393,6 @@ namespace Anaglyph.XR.SharedSpaces
 			mapSync?.Update(IsRunning && SeesByCamera);
 
 			if (!queriesEnabled || queryInFlight || Time.unscaledTime < nextQuery || !SeesByCamera || !AppFocus.IsFocused) return;
-
-			// a headset waiting on an alignment runs the networks over fewer frames (while
-			// stopped, the pace is whoever else uses the localizer's to set)
-			if (IsRunning) localizer.Urgent = alignment.CurrentPhase is Phase.Searching or Phase.Relocalizing;
 
 			if (!NeedsCapture(out Purpose purpose)) return;
 			nextQuery = Time.unscaledTime + (purpose is Purpose.Colocate or Purpose.Relocalize ? searchQueryInterval : queryInterval);
@@ -447,6 +446,8 @@ namespace Anaglyph.XR.SharedSpaces
 			queryInFlight = true;
 			try
 			{
+				Phase phase = alignment.CurrentPhase;
+				int mapGeneration = localizer.Map.Generation;
 				Pending p = new()
 				{
 					purpose = purpose,
@@ -455,7 +456,8 @@ namespace Anaglyph.XR.SharedSpaces
 					query = await localizer.CaptureQueryAsync(),
 				};
 
-				if (!this) return;
+				if (!this || phase != alignment.CurrentPhase || mapGeneration != localizer.Map.Generation ||
+				    p.epoch != alignment.FrameEpoch || p.generation != alignment.Generation) return;
 				if (p.query == null)
 				{
 					// blurred (or no frame yet): try again shortly rather than after a whole interval

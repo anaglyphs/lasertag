@@ -83,18 +83,36 @@ namespace Anaglyph.LaserTag.Maps
 			{
 				if (vocabularyLooked) return vocabulary;
 				vocabularyLooked = true;
-				string path = store.VocabularyPath;
-				try
-				{
-					if (File.Exists(path))
-					{
-						using FileStream f = new(path, FileMode.Open, FileAccess.Read);
-						vocabulary = VisualVocabulary.Read(f);
-						if (vocabulary == null) Debug.LogWarning($"[{nameof(VisualMapPersistence)}] {path} is not a vocabulary: ignored");
-					}
-				}
-				catch (Exception e) { Debug.LogException(e); }
-				return vocabulary;
+				return vocabulary = ReadVocabulary();
+			}
+		}
+
+		public async Awaitable<VisualVocabulary> LoadVocabularyAsync()
+		{
+			if (vocabularyLooked) return vocabulary;
+			await Awaitable.BackgroundThreadAsync();
+			VisualVocabulary loaded = ReadVocabulary();
+			await Awaitable.MainThreadAsync();
+			if (!vocabularyLooked) vocabulary = loaded;
+			vocabularyLooked = true;
+			return vocabulary;
+		}
+
+		private VisualVocabulary ReadVocabulary()
+		{
+			string path = store.VocabularyPath;
+			if (!File.Exists(path)) return null;
+			try
+			{
+				using FileStream f = new(path, FileMode.Open, FileAccess.Read);
+				VisualVocabulary loaded = VisualVocabulary.Read(f);
+				if (loaded == null) Debug.LogWarning($"[{nameof(VisualMapPersistence)}] {path} is not a vocabulary: ignored");
+				return loaded;
+			}
+			catch (Exception e)
+			{
+				Debug.LogException(e);
+				return null;
 			}
 		}
 
