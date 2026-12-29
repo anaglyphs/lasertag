@@ -307,6 +307,11 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 					max = math.max(max, c);
 				}
 
+				// Every waypoint on a usable route is within maxLength of the origin.
+				// Face centres can lie half a voxel outside their logical chunk.
+				float radius = math.max(0f, maxLength) + voxSize;
+				min = math.max(min, WorldToCoord(origin - radius));
+				max = math.min(max, WorldToCoord(origin + radius));
 				int3 dims = max - min + 1;
 				box[0] = min;
 				if ((long)dims.x * dims.y * dims.z > MaxCells) dims = 0;
@@ -322,17 +327,20 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 				}
 				nodeBase[cells] = nodes;
 
-				BuildEdges(min, dims, cells);
+				BuildEdges(min, dims, cells, radius * radius);
 				Search(originCoord - min, dims, nodes);
 			}
 
-			private void BuildEdges(int3 min, int3 dims, int cells)
+			private void BuildEdges(int3 min, int3 dims, int cells, float radiusSquared)
 			{
 				edges.Clear();
 				for (int cell = 0; cell < cells; cell++)
 				{
 					int3 local = CellToLocal(cell, dims);
 					int3 coord = min + local;
+					float3 corner = CoordToCorner(coord) + voxSize;
+					float3 nearest = math.clamp(origin, corner, corner + chunkSize);
+					if (math.distancesq(origin, nearest) > radiusSquared) continue;
 					int slot = SlotOf(coord);
 					int count = componentCounts[slot];
 
@@ -357,7 +365,9 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 							for (int j = 0; j < nCount; j++)
 							{
 								int b = ChunkPortalStore.MaskOffset(nSlot, j) + (face ^ 1) * ChunkPortals.Span;
-								if (!ChunkPortals.SharedCentroid(masks, a, masks, b, out float2 rowAndBit)) continue;
+								float2 rowAndBit = new((ChunkPortals.Span - 1) * 0.5f);
+								if ((slot != ChunkPortalStore.OpenSlot || nSlot != ChunkPortalStore.OpenSlot) &&
+									!ChunkPortals.SharedCentroid(masks, a, masks, b, out rowAndBit)) continue;
 
 								float3 waypoint = FacePoint(faceCorner, axis, rowAndBit);
 								int u = nodeBase[cell] + i, v = nodeBase[nCell] + j;
