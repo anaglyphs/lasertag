@@ -63,7 +63,7 @@ Shader "Anaglyph/Lasertag/Laser"
 
 			Varyings vert(Attributes IN)
 			{
-				Varyings OUT;
+				Varyings OUT = (Varyings)0;
 
 				// also sets unity_StereoEyeIndex under single-pass instanced, which
 				// _WorldSpaceCameraPos indexes, so it must run before reading O
@@ -78,6 +78,12 @@ Shader "Anaglyph/Lasertag/Laser"
 				const float3 D = normalize(M._m02_m12_m22); // laser direction
 				const float R = length(M._m00_m10_m20) * 0.5f; // glow radius
 				const float L = max(length(M._m02_m12_m22) - 2.0f * R, 0.0f); // length
+				// At zero length the exposure is zero, even with the eye inside the proxy.
+				if (L == 0)
+				{
+					OUT.positionHCS = float4(2, 2, 0, 1);
+					return OUT;
+				}
 				const float3 w = centre - O; // camera to laser center
 
 				// The two cap equators sit at local Z = ±0.25. Their axial offsets
@@ -122,6 +128,7 @@ Shader "Anaglyph/Lasertag/Laser"
 				// Normalize the fade so it ends where the ray leaves the glow radius.
 				const float scaleSq = (Sq(surfaceToGlow) + widthSq) * boundFade;
 				float t = saturate(1 - abs(surfaceToGlow) * rsqrt(max(scaleSq, 1e-12)));
+				UNITY_BRANCH if (t == 0) return surfaceToGlow < 0 ? 0 : 1;
 				// The smaller share is (acos(x) - x sqrt(1 - x²)) / π, x = 1 - t.
 				float tail = t * sqrt(t) * (0.60021088 - t * (0.08879007 + t * 0.01142081));
 				return surfaceToGlow < 0 ? tail : 1 - tail;
