@@ -88,10 +88,9 @@ namespace Anaglyph.LaserTag.Interface
 			Anaglyph.XR.Input.HandInput.ScreenIsBesideHeadset = BesideHeadset;
 			if (!BesideHeadset)
 			{
-				// the blaster is the phone itself: the hands follow its camera, and a tap fires
 				Camera camera = Anaglyph.XR.MainXRRig.Camera;
 				if (camera != null) Anaglyph.XR.Input.HandInput.FollowCamera(camera.transform);
-				else Debug.LogError($"[{nameof(HandheldScreenUI)}] no camera for the hands to follow: taps will not fire");
+				else Debug.LogError($"[{nameof(HandheldScreenUI)}] no camera for the phone to aim with");
 			}
 			Anaglyph.Menu.ActOnPress.ActsOnRelease = true;
 

@@ -69,6 +69,7 @@ namespace Anaglyph.LaserTag.Weapons.Grenades
 		private void OnDisable()
 		{
 			hand.Unbind(nameof(OnFire), OnFire);
+			if (heldTrigger?.device is Touchscreen) heldTrigger = null;
 			fireRequested = false;
 			if (!didStart) return;
 			player.GrenadesRefilled -= ShowRounds;
@@ -87,6 +88,7 @@ namespace Anaglyph.LaserTag.Weapons.Grenades
 
 		public void OnFire(InputAction.CallbackContext context)
 		{
+			if (context.canceled && heldTrigger?.device is Touchscreen) heldTrigger = null;
 			if (!context.performed || !context.ReadValueAsButton() || heldTrigger != null)
 				return;
 

@@ -73,11 +73,9 @@ namespace Anaglyph.LaserTag.Player
 		public override void OnNetworkDespawn()
 		{
 			presentationRoot.SetActive(false);
-			if (IsOwner)
-			{
-				Show(WeaponDatabase.NoWeapon);
-				return;
-			}
+			selectedPrefab = null;
+			Show(WeaponDatabase.NoWeapon);
+			if (IsOwner) return;
 
 			weaponIdSync.OnValueChanged -= OnWeaponIdChanged;
 			shownSync.OnValueChanged -= OnShownChanged;
@@ -91,9 +89,8 @@ namespace Anaglyph.LaserTag.Player
 
 			WeaponSwitcher switcher = WeaponSwitcher.Instance;
 
-			if (switcher == null) { presentationRoot.SetActive(false); return; }
-
-			GameObject prefab = switcher.GetSelected(handedness);
+			GameObject prefab = switcher != null ? switcher.GetSelected(handedness) : null;
+			weaponsActive = prefab != null && switcher.WeaponsActive && !IsHeldByTrackedHand;
 
 			if (prefab != selectedPrefab)
 			{
@@ -101,8 +98,7 @@ namespace Anaglyph.LaserTag.Player
 				Show(database.IndexOf(prefab));
 			}
 
-			weaponsActive = switcher.WeaponsActive && !IsHeldByTrackedHand;
-			presentationRoot.SetActive(avatar.CanInteract && weaponsActive);
+			presentationRoot.SetActive(instance != null && avatar.CanInteract && weaponsActive);
 
 			weaponIdSync.Value = id;
 			// the visual, not the weapon - that is the object everyone else instantiates,
@@ -160,18 +156,23 @@ namespace Anaglyph.LaserTag.Player
 				visual.Fired -= OnFired;
 
 			if (instance != null)
+			{
+				// Destroy is deferred. A held trigger must stop before the replacement becomes active.
+				instance.SetActive(false);
 				Destroy(instance);
+			}
 
 			instance = null;
 			visual = null;
 			muzzle = null;
 
+			presentationRoot.SetActive(false);
+			if (id == WeaponDatabase.NoWeapon) return;
 			GameObject prefab = IsOwner ? database.GetWeapon(id) : database.GetView(id);
 
 			if (prefab == null)
 				return;
 
-			presentationRoot.SetActive(false);
 			instance = Instantiate(prefab, presentationRoot.transform, false);
 			visual = instance.GetComponentInChildren<WeaponVisual>(true);
 			PlaceHandleOnHand(instance.transform, visual != null ? visual.Handle : null);
@@ -213,9 +214,7 @@ namespace Anaglyph.LaserTag.Player
 		private void ApplySyncedState()
 		{
 			bool shown = IsSpawned && presentation.IsShown && avatar.IsAlive;
-			presentationRoot.SetActive(shown && shownSync.Value);
-			if (instance == null)
-				return;
+			presentationRoot.SetActive(instance != null && shown && shownSync.Value);
 
 			if (visual != null)
 				visual.SetFiring(shown && firingSync.Value);

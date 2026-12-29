@@ -38,25 +38,38 @@ namespace Anaglyph.XR.Input
 		public static readonly ReadOnlyDictionary<Handedness, HandInput> Hands = new(hands);
 
 		public InputActionMap Actions => actionMap;
-		/// <summary>
-		/// Set on a phone, where the hand is the screen held out in front: every hand follows this
-		/// camera (its local pose, as controller poses are), counts as tracked, and only taps on the
-		/// screen's UI block its input. Null for controllers and tracked hands.
-		/// </summary>
+
+		// Both sides stay registered on the shared rig. Only one represents the phone.
+		public const Handedness PhoneHand = Handedness.Right;
+		public static bool UsesHand(Handedness hand) => hand == PhoneHand || !FollowsCamera;
+
+		/// <summary>The phone's single hand follows its camera in tracking space. Null on headsets.</summary>
 		public static Transform FollowedCamera { get; private set; }
 
 		public static void FollowCamera(Transform camera)
 		{
 			FollowedCamera = camera;
 			foreach (HandInput hand in hands.Values)
-				if (hand != null) hand.IsTrackingChanged.Invoke(hand.IsTracking);
+			{
+				if (hand == null) continue;
+				if (hand.isActiveAndEnabled) hand.UpdateActions();
+				hand.IsTrackingChanged.Invoke(hand.IsTracking);
+			}
 		}
 
 		private static bool FollowsCamera => FollowedCamera != null;
 
+		private void UpdateActions()
+		{
+			if (UsesHand(handedness)) actionMap.Enable();
+			else actionMap.Disable();
+		}
+
 		public UnityEngine.InputSystem.InputDevice PoseDevice => FollowsCamera ? null : position.action.activeControl?.device;
-		public Vector3 Position => FollowsCamera ? FollowedCamera.localPosition : position.action.ReadValue<Vector3>();
-		public Quaternion Rotation => FollowsCamera ? FollowedCamera.localRotation : rotation.action.ReadValue<Quaternion>();
+		public Vector3 Position => !FollowsCamera ? position.action.ReadValue<Vector3>()
+			: handedness == PhoneHand ? FollowedCamera.localPosition : Vector3.zero;
+		public Quaternion Rotation => !FollowsCamera ? rotation.action.ReadValue<Quaternion>()
+			: handedness == PhoneHand ? FollowedCamera.localRotation : Quaternion.identity;
 		public Vector3 Forward => Rotation * Vector3.forward;
 		public Vector3 PointPosition => FollowsCamera ? Position : PointsFromPeripheral
 			? Position + Rotation * MountedPeripheral.Current.BarrelFromController.position
@@ -72,9 +85,9 @@ namespace Anaglyph.XR.Input
 		// describes nothing, so the peripheral's barrel replaces it rather than offsetting it.
 		private bool PointsFromPeripheral => MountedPeripheral.IsMountedOn(handedness);
 		/// <summary>Which parts of the pose the runtime currently vouches for.</summary>
-		public InputTrackingState TrackingState => FollowsCamera
-			? InputTrackingState.Position | InputTrackingState.Rotation
-			: (InputTrackingState)trackingState.action.ReadValue<int>();
+		public InputTrackingState TrackingState => !FollowsCamera
+			? (InputTrackingState)trackingState.action.ReadValue<int>()
+			: handedness == PhoneHand ? InputTrackingState.Position | InputTrackingState.Rotation : InputTrackingState.None;
 
 		public bool IsTracking => TrackingState != InputTrackingState.None;
 
@@ -82,7 +95,7 @@ namespace Anaglyph.XR.Input
 		public bool IsTrackedHand => !FollowsCamera && TrackedHandController.IsDrivingHand(
 			handedness == Handedness.Left ? UnityEngine.InputSystem.CommonUsages.LeftHand : UnityEngine.InputSystem.CommonUsages.RightHand);
 
-		/// <summary>A physical controller is tracked in either hand. Always true on a phone, whose hands are its camera.</summary>
+		/// <summary>A physical controller is tracked in either hand. Always true on a phone.</summary>
 		public static bool AnyControllerTracked => FollowsCamera || TrackedHandController.IsRealControllerTracked();
 
 		// Polled rather than latched off interactor.uiHoverEntered/Exited: the exit event is only
@@ -90,7 +103,9 @@ namespace Anaglyph.XR.Input
 		// the ray (menu closing, interactor disabled the same frame) can leave the latch stuck on.
 		// This is the same test XRI runs internally (XRUIToolkitHandler.HasUIDocument): the world
 		// space panel collider lives on the UIDocument GameObject.
-		public bool InputBlocked => FollowsCamera ? ScreenSpaceUIHit.IsPrimaryTouchOverUI() : RayHoveredDocument != null || ScreenIsTouched;
+		public bool InputBlocked => FollowsCamera
+			? handedness != PhoneHand || ScreenSpaceUIHit.IsPrimaryTouchOverUI()
+			: RayHoveredDocument != null || ScreenIsTouched;
 
 		/// <summary>
 		/// A touchscreen beside the headset carries an interface of its own: a finger on it presses that, and
@@ -204,7 +219,7 @@ namespace Anaglyph.XR.Input
 			pointPosition.action.Enable();
 			pointRotation.action.Enable();
 			trackingState.action.Enable();
-			actionMap.Enable();
+			UpdateActions();
 			Registered.Invoke(this);
 		}
 

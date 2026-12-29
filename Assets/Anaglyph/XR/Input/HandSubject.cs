@@ -42,6 +42,13 @@ namespace Anaglyph.XR.Input
 
 		public void Assign(HandInput hand)
 		{
+			// An inactive instance may be discarded before Start or OnDestroy ever runs.
+			if (!didStart && !gameObject.activeInHierarchy)
+			{
+				current = hand;
+				return;
+			}
+
 			if (hand != current) ReallyAssign(hand);
 		}
 
@@ -164,8 +171,9 @@ namespace Anaglyph.XR.Input
 
 		private void OnDestroy()
 		{
-			if (current)
-				Unsubscribe(current);
+			if (current == null) return;
+			current.IsTrackingChanged -= OnCurrentHandTrackingChanged;
+			Unsubscribe(current);
 		}
 	}
 }

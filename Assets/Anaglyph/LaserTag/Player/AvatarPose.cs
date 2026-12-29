@@ -1,3 +1,4 @@
+using Anaglyph.XR.Input;
 using Unity.Netcode;
 using Unity.XR.CoreUtils;
 using UnityEngine;
@@ -81,8 +82,8 @@ namespace Anaglyph.LaserTag.Player
 
 			// on a phone the head is the phone: its tracking is the only body pose there is
 			avatar.HeadTransform.SetWorldPose(rig.Head.GetWorldPose());
-			avatar.LeftHandTransform.SetWorldPose(rig.LeftHand.GetWorldPose());
-			avatar.RightHandTransform.SetWorldPose(rig.RightHand.GetWorldPose());
+			if (HandInput.UsesHand(Handedness.Left)) avatar.LeftHandTransform.SetWorldPose(rig.LeftHand.GetWorldPose());
+			if (HandInput.UsesHand(Handedness.Right)) avatar.RightHandTransform.SetWorldPose(rig.RightHand.GetWorldPose());
 		}
 	}
 }

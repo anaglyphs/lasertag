@@ -50,20 +50,24 @@ namespace Anaglyph.LaserTag.Weapons
 		// a weapon picked up in one session shouldn't follow the player into the next
 		private void OnNetcodeStateChanged(NetcodeState state)
 		{
-			if (state == NetcodeState.Disconnected)
-				selected.Clear();
+			if (state != NetcodeState.Disconnected) return;
+			selected.Clear();
+			arrivingFrom.Clear();
 		}
 
-		public GameObject GetSelected(Handedness handedness) =>
-			selected.TryGetValue(handedness, out GameObject prefab) && prefab != null
+		public GameObject GetSelected(Handedness handedness)
+		{
+			if (!HandInput.UsesHand(handedness)) return null;
+			return selected.TryGetValue(handedness, out GameObject prefab) && prefab != null
 				? prefab
 				: defaultWeapon;
+		}
 
 		/// <param name="arrivingFromWorldPose">Where the weapon's visual starts before flying into the hand.</param>
-		/// <returns>False when the hand already had it.</returns>
+		/// <returns>False when the hand is unused or already has this weapon.</returns>
 		public bool SwitchWeapon(GameObject prefab, Handedness handedness, Pose? arrivingFromWorldPose = null)
 		{
-			if (prefab == GetSelected(handedness))
+			if (!HandInput.UsesHand(handedness) || prefab == GetSelected(handedness))
 				return false;
 
 			selected[handedness] = prefab;

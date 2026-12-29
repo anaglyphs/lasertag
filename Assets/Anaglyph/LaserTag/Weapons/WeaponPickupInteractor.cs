@@ -46,13 +46,14 @@ namespace Anaglyph.LaserTag.Weapons
 
 		private void TakeFrom(WeaponSwitcher switcher, WeaponPickup pickup)
 		{
+			if (switcher == null || handSubject.Current == null) return;
 			if (switcher.SwitchWeapon(pickup.weaponPrefab, handSubject.Current.Handedness, pickup.ShownWeaponPose))
 				pickup.NotifyTaken();
 		}
 
 		private void OnTriggerEnter(Collider other)
 		{
-			if (!other.CompareTag(WeaponPickup.Tag))
+			if (!other.CompareTag(WeaponPickup.Tag) || handSubject.Current == null || !HandInput.UsesHand(handSubject.Current.Handedness))
 				return;
 
 			if (!other.TryGetComponent(out WeaponPickup pickup))

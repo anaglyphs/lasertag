@@ -102,6 +102,7 @@ namespace Anaglyph.LaserTag.Weapons.Placers
 		{
 			hand.Unbind(nameof(OnFire), OnFire);
 			hand.Unbind(turnInputBinding, OnTurn);
+			if (heldTrigger?.device is Touchscreen) heldTrigger = null;
 			placeRequested = false;
 			turnInput = 0;
 			fits = false;
@@ -120,6 +121,7 @@ namespace Anaglyph.LaserTag.Weapons.Placers
 
 		public void OnFire(InputAction.CallbackContext context)
 		{
+			if (context.canceled && heldTrigger?.device is Touchscreen) heldTrigger = null;
 			if (!context.performed || !context.ReadValueAsButton() || heldTrigger != null)
 				return;
 

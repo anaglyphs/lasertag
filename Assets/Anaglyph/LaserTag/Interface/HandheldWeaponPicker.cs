@@ -11,12 +11,9 @@ namespace Anaglyph.LaserTag.Interface
 	/// <summary>
 	/// A phone's weapon rack: while the player stands in their own base, every weapon is a tile in one
 	/// sideways-scrolling row along the bottom of the screen, dressed as the map editor's touch palette.
-	/// A tap arms both hands with it, as the phone fires from either.
 	/// </summary>
 	public sealed class HandheldWeaponPicker
 	{
-		private static readonly Handedness[] BothHands = { Handedness.Left, Handedness.Right };
-
 		private readonly VisualElement root;
 		private readonly ScrollView grid;
 		private readonly Dictionary<Button, GameObject> weaponByTile = new();
@@ -86,7 +83,7 @@ namespace Anaglyph.LaserTag.Interface
 			Display(shown);
 			if (!shown) return;
 
-			GameObject held = switcher.GetSelected(Handedness.Right);
+			GameObject held = switcher.GetSelected(HandInput.PhoneHand);
 			foreach ((Button tile, GameObject weapon) in weaponByTile)
 			{
 				tile.EnableInClassList("selected", weapon == held);
@@ -106,9 +103,7 @@ namespace Anaglyph.LaserTag.Interface
 		private static void Arm(GameObject weapon)
 		{
 			WeaponSwitcher switcher = WeaponSwitcher.Instance;
-			if (switcher == null) return;
-			foreach (Handedness hand in BothHands)
-				switcher.SwitchWeapon(weapon, hand);
+			if (switcher != null) switcher.SwitchWeapon(weapon, HandInput.PhoneHand);
 		}
 
 		private void Display(bool shown) => root.style.display = shown ? DisplayStyle.Flex : DisplayStyle.None;

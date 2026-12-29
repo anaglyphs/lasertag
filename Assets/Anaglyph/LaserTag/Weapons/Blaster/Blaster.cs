@@ -49,11 +49,14 @@ namespace Anaglyph.LaserTag.Weapons.Blaster
 		private void OnDisable()
 		{
 			hand.Unbind(nameof(OnFire), OnFire);
+			if (heldTrigger?.device is Touchscreen) heldTrigger = null;
 			fireRequested = false;
 		}
 
 		public void OnFire(InputAction.CallbackContext context)
 		{
+			// A finger can lift and press again between updates.
+			if (context.canceled && heldTrigger?.device is Touchscreen) heldTrigger = null;
 			if (!context.performed || !context.ReadValueAsButton() || heldTrigger != null)
 				return;
 
