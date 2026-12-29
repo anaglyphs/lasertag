@@ -24,7 +24,8 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 	/// On a phone the hand is the screen, aimed by its dot, and a finger is the trigger: a sideways
 	/// swipe turns what is carried or about to be placed, and placing waits for a tap to lift.
 	///
-	/// Tap twice or drag between wall endpoints. Aiming at a segment splits it at the new node.
+	/// Drag from a node to draw a wall, or from a segment to split it and move the new node.
+	/// A tap starts or finishes a wall, splitting a segment if needed.
 	/// Tapping the start again cancels. Grip moves a node without drawing from it.
 	/// </summary>
 	public class MapEditorTool : MonoBehaviour
@@ -276,8 +277,7 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 			if (WallPiece.TryGet(hit.collider, out WallPiece piece))
 			{
 				if (!piece.IsNode || Walls == null || !Walls.TryGetNode(piece.Node, out WallNode node)) return false;
-				grabbedWallNode = piece.Node;
-				grabOffset = hit.point - node.position;
+				GrabWallNode(piece.Node, node.position, hit);
 			}
 			else
 			{
@@ -285,13 +285,20 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 				if (target == null || !target.Movable) return false;
 				grabbedObject = target;
 				grabbedObject.TryTakeOwnership();
+				grabDistance = hit.distance;
 				grabOffset = hit.point - target.transform.position;
 				grabRotation = target.transform.eulerAngles.y;
 			}
 
-			grabDistance = hit.distance;
 			PlaySound(grabSound, hit.point);
 			return true;
+		}
+
+		private void GrabWallNode(int id, Vector3 position, RaycastHit hit)
+		{
+			grabbedWallNode = id;
+			grabDistance = hit.distance;
+			grabOffset = hit.point - position;
 		}
 
 		private static void PlaySound(AudioClip clip, Vector3 position)
@@ -353,7 +360,7 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 		{
 			bool didHit = Raycast(out RaycastHit hit);
 			int node = WallTarget(didHit, hit, out Vector3 position, out WallPiece split);
-			if (onPress && HandIsTheScreen && (wallTip != 0 || node == 0)) return;
+			if (onPress && HandIsTheScreen && (wallTip != 0 || (node == 0 && split == null))) return;
 			if (wallTip != 0 && node == wallTip)
 			{
 				if (!wallPressPoint.HasValue) StopWall();
@@ -373,8 +380,16 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 
 			if (wallTip == 0)
 			{
-				wallTip = node;
-				if (onPress) wallPressPoint = didHit ? hit.point : position;
+				if (onPress && split != null)
+				{
+					GrabWallNode(node, position, hit);
+					carryingWithTrigger = true;
+				}
+				else
+				{
+					wallTip = node;
+					if (onPress) wallPressPoint = didHit ? hit.point : position;
+				}
 				PlaySound(existing ? grabSound : placeSound, position);
 			}
 			else
@@ -398,7 +413,11 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 		// the map the work was on is gone, and nothing of it is this map's to change
 		private void ForgetWallWork()
 		{
-			if (CurrentMode == Mode.Wall) triggerIsHeld = false;
+			if (CurrentMode == Mode.Wall)
+			{
+				triggerIsHeld = false;
+				carryingWithTrigger = false;
+			}
 			wallTip = 0;
 			wallPressPoint = null;
 			wallTipMissingSince = -1;
@@ -430,12 +449,16 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 			Vector3 target = transform.position + transform.forward * grabDistance - grabOffset;
 			if (HoldingNode)
 			{
-				if (Walls == null || !Walls.TryGetNode(grabbedWallNode, out _))
+				if (Walls == null || !Walls.TryGetNode(grabbedWallNode, out WallNode node))
 				{
 					grabbedWallNode = 0;
 					grabbedWallNodeAt = null;
 					return;
 				}
+				// A tap must leave the split exactly on the segment despite controller jitter.
+				if (CurrentMode == Mode.Wall && carryingWithTrigger && !grabbedWallNodeAt.HasValue &&
+					distanceDelta == 0 && (target - node.position).sqrMagnitude < WallDragThreshold * WallDragThreshold)
+					return;
 				grabbedWallNodeAt = target;
 				Walls.PreviewMoveNode(grabbedWallNode, target);
 			}
@@ -591,7 +614,15 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 			if (!context.canceled || !triggerIsHeld) return;
 
 			triggerIsHeld = false;
-			if (!IsGrabbing && CheckCanDrawWalls() && ShouldPlaceOnRelease())
+			if (carryingWithTrigger)
+			{
+				// A short drag can cross the threshold between LateUpdate and release.
+				if (HoldingNode && !grabbedWallNodeAt.HasValue) Carry();
+				if (HoldingNode && !grabbedWallNodeAt.HasValue && CheckCanDrawWalls()) wallTip = grabbedWallNode;
+				LetGoOfWallNode();
+				carryingWithTrigger = false;
+			}
+			else if (!IsGrabbing && CheckCanDrawWalls() && ShouldPlaceOnRelease())
 				PlaceWallPoint(onPress: false);
 			wallPressPoint = null;
 		}
