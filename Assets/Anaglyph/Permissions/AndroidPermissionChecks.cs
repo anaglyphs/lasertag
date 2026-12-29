@@ -199,7 +199,7 @@ namespace Anaglyph.Permissions
 
 			void Complete(string permission, PermissionRequestOutcome outcome)
 			{
-				if (didComplete)
+				if (didComplete || permission != check.permission)
 					return;
 
 				didComplete = true;
@@ -217,7 +217,11 @@ namespace Anaglyph.Permissions
 			callbacks.PermissionRequestDismissed +=
 				permission => Complete(permission, PermissionRequestOutcome.Dismissed);
 
-			Permission.RequestUserPermission(check.permission, callbacks);
+			// Android 12+ needs both location choices in the same prompt. Only the requested precision completes it.
+			if (check.permission == Permission.FineLocation)
+				Permission.RequestUserPermissions(new[] { Permission.CoarseLocation, Permission.FineLocation }, callbacks);
+			else
+				Permission.RequestUserPermission(check.permission, callbacks);
 #else
 			completed(new PermissionRequestResult(
 				check.permission,
