@@ -143,6 +143,7 @@ namespace Anaglyph.Netcode.SyncVariables
 
 		public static unsafe void Write<T>(byte[] dst, int offset, T value) where T : unmanaged
 		{
+			if (offset < 0 || offset > dst.Length - sizeof(T)) throw new ArgumentOutOfRangeException(nameof(offset));
 			fixed (byte* p = dst)
 			{
 				*(T*)(p + offset) = value;
@@ -151,6 +152,7 @@ namespace Anaglyph.Netcode.SyncVariables
 
 		public static unsafe T Read<T>(byte[] src, int offset) where T : unmanaged
 		{
+			if (offset < 0 || offset > src.Length - sizeof(T)) throw new ArgumentOutOfRangeException(nameof(offset));
 			fixed (byte* p = src)
 			{
 				return *(T*)(p + offset);
@@ -159,6 +161,7 @@ namespace Anaglyph.Netcode.SyncVariables
 
 		public static T Read<T>(ArraySegment<byte> src, int offset) where T : unmanaged
 		{
+			if (offset < 0 || offset > src.Count - Size<T>()) throw new ArgumentOutOfRangeException(nameof(offset));
 			return Read<T>(src.Array, src.Offset + offset);
 		}
 

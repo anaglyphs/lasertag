@@ -68,11 +68,13 @@ namespace Anaglyph.Netcode.SyncVariables
 
 		internal override void ApplyBroadcast(byte[] data)
 		{
+			if (data.Length != SyncBytes.Size<T>()) return;
 			Apply(SyncBytes.Read<T>(data, 0));
 		}
 
 		internal override void ApplyRequest(ulong sender, byte[] data)
 		{
+			if (data.Length != SyncBytes.Size<T>()) return;
 			ApplyRequestChecked(sender, SyncBytes.Read<T>(data, 0));
 		}
 
@@ -83,6 +85,7 @@ namespace Anaglyph.Netcode.SyncVariables
 
 		internal override void ApplySnapshot(byte[] data)
 		{
+			if (data.Length != SyncBytes.Size<T>()) return;
 			T incoming = SyncBytes.Read<T>(data, 0);
 			if (EqualityComparer<T>.Default.Equals(current, incoming)) return;
 

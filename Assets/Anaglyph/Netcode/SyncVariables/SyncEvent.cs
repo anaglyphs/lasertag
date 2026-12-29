@@ -101,11 +101,13 @@ namespace Anaglyph.Netcode.SyncVariables
 
 		protected abstract void Receive(ulong sender, byte[] payload);
 
+		protected virtual bool AcceptsSize(int length) => true;
+
 		// Authority side: gate, deliver, and (ViaAuthority) rebroadcast with the
 		// original sender's id embedded, since the broadcast itself comes from us.
 		private void HandleRequest(ulong sender, byte[] payload)
 		{
-			if (!AcceptsRequestFrom(sender)) return;
+			if (!AcceptsRequestFrom(sender) || !AcceptsSize(payload.Length)) return;
 
 			Receive(sender, payload);
 
@@ -122,6 +124,7 @@ namespace Anaglyph.Netcode.SyncVariables
 
 		internal override void ApplyBroadcast(byte[] data)
 		{
+			if (data.Length < sizeof(ulong) || !AcceptsSize(data.Length - sizeof(ulong))) return;
 			ulong sender = SyncBytes.Read<ulong>(data, 0);
 			byte[] payload = new byte[data.Length - sizeof(ulong)];
 			Buffer.BlockCopy(data, sizeof(ulong), payload, 0, payload.Length);
@@ -135,7 +138,7 @@ namespace Anaglyph.Netcode.SyncVariables
 
 		internal override void ApplyDirect(ulong sender, byte[] data)
 		{
-			Receive(sender, data);
+			if (AcceptsSize(data.Length)) Receive(sender, data);
 		}
 	}
 
@@ -149,6 +152,8 @@ namespace Anaglyph.Netcode.SyncVariables
 		}
 
 		public void Raise() => RaiseBytes(Array.Empty<byte>());
+
+		protected override bool AcceptsSize(int length) => length == 0;
 
 		protected override void Receive(ulong sender, byte[] payload) =>
 			Received.Invoke(sender);
@@ -164,6 +169,13 @@ namespace Anaglyph.Netcode.SyncVariables
 		}
 
 		public void Raise(T argument) => RaiseBytes(SyncBytes.Of(argument));
+
+		protected override bool AcceptsSize(int length) => length == SyncBytes.Size<T>();
+
+		internal override void ApplyDirectBorrowed(ulong sender, ArraySegment<byte> data)
+		{
+			if (AcceptsSize(data.Count)) Received.Invoke(sender, SyncBytes.Read<T>(data, 0));
+		}
 
 		protected override void Receive(ulong sender, byte[] payload) =>
 			Received.Invoke(sender, SyncBytes.Read<T>(payload, 0));
