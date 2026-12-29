@@ -69,7 +69,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 39c7d15e1d5ed4e35b859aa314641a4a, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Anaglyph.Lasertag::Anaglyph.Lasertag.HandHUDPositioner
-  horizontalOffset: -0.13
+  horizontalOffset: 0.13
 --- !u!114 &8673423505586232967
 MonoBehaviour:
   m_ObjectHideFlags: 0
