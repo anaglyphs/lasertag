@@ -166,7 +166,7 @@ namespace Anaglyph.XR
 			private readonly IntPtr passthrough = Marshal.AllocHGlobal(Marshal.SizeOf<PassthroughComposition>());
 			private readonly IntPtr layerList = Marshal.AllocHGlobal(MaxLayers * IntPtr.Size);
 			private readonly IntPtr writeAlpha = Blend(BlendFactor.Zero, BlendFactor.One);
-			private readonly IntPtr readAlpha = Blend(BlendFactor.DestinationAlpha, BlendFactor.OneMinusDestinationAlpha);
+			private readonly IntPtr preserveBackground = Blend(BlendFactor.Zero, BlendFactor.One);
 
 			public PassthroughMask(int id, ulong background, ulong session, int width, int height)
 			{
@@ -197,7 +197,7 @@ namespace Anaglyph.XR
 				Marshal.StructureToPtr(new PassthroughComposition
 				{
 					type = XrStructureType.CompositionLayerPassthroughFB,
-					next = readAlpha,
+					next = preserveBackground,
 					flags = XrCompositionLayerFlags.SourceAlpha,
 					layer = unstyled
 				}, passthrough, false);
@@ -301,7 +301,7 @@ namespace Anaglyph.XR
 				Marshal.FreeHGlobal(passthrough);
 				Marshal.FreeHGlobal(layerList);
 				Marshal.FreeHGlobal(writeAlpha);
-				Marshal.FreeHGlobal(readAlpha);
+				Marshal.FreeHGlobal(preserveBackground);
 			}
 		}
 
