@@ -48,6 +48,16 @@ namespace Anaglyph.XR
 		// 256 samples ≈ 2.8s of history at 90Hz, ~2.1s at 120Hz.
 		private readonly Sample[] ring = new Sample[256];
 		private int count;
+		private bool trackingReady = true;
+		private bool awaitingSample;
+		private long validFrom = long.MinValue;
+
+		public void SetTrackingReady(bool ready)
+		{
+			trackingReady = ready;
+			count = 0;
+			awaitingSample = true;
+		}
 
 		/// <summary>A head moving further than this in one frame, meters, was a recenter or a teleport, not a walk.</summary>
 		[System.NonSerialized] public float JumpThreshold = 0.5f;
@@ -76,7 +86,7 @@ namespace Anaglyph.XR
 
 		private void Capture()
 		{
-			if (MainXRRig.Instance == null || SamplesAreCameraFrames) return;
+			if (!trackingReady || MainXRRig.Instance == null || SamplesAreCameraFrames) return;
 
 			Transform ts = MainXRRig.TrackingSpace;
 			Transform cam = MainXRRig.Camera.transform;
@@ -107,6 +117,11 @@ namespace Anaglyph.XR
 
 		private void Append(long timestampNs, Vector3 position, Quaternion rotation)
 		{
+			if (awaitingSample)
+			{
+				validFrom = timestampNs;
+				awaitingSample = false;
+			}
 			if (count > 0)
 			{
 				float step = Vector3.Distance(position, ring[(count - 1) % ring.Length].pos);
@@ -142,6 +157,8 @@ namespace Anaglyph.XR
 		/// </summary>
 		public bool TryGetLocalPose(long timestampNs, out Pose pose)
 		{
+			pose = default;
+			if (!trackingReady || awaitingSample || timestampNs < validFrom) return false;
 			if (SamplesAreCameraFrames) return TryInterpolatePose(timestampNs, out pose);
 
 			bool located = TryLocatePose(timestampNs, out pose);
