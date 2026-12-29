@@ -35,7 +35,8 @@ namespace Anaglyph.LaserTag.EnvSyncing
 		// stay reliable, since a joiner has nothing else to fill a hole with
 		private readonly SyncEventBytes frameEvent = new("env.frames", EventRoute.DirectUnreliable);
 		private readonly SyncEventBytes chunkEvent = new("env.chunks", EventRoute.Direct);
-		private readonly SyncEvent<SpaceFrame> snapshotRequest = new("env.snapshot", EventRoute.ToAuthority);
+		private readonly SyncEvent<SpaceFrame> restoreEvent = new("env.restored", EventRoute.Direct);
+		private readonly SyncEvent<SnapshotRequest> snapshotRequest = new("env.snapshot", EventRoute.ToAuthority);
 		private readonly SyncEvent<bool> visibleEvent = new("env.visible", EventRoute.Direct);
 
 		// frames go unreliable, split by the bus into at most this; snapshot chunks are
@@ -52,9 +53,10 @@ namespace Anaglyph.LaserTag.EnvSyncing
 		private const int FrameIndexOffset = ContextOffset + ContextBytes;
 		private const int FramePayloadHeaderBytes = FrameIndexOffset + sizeof(uint);
 
-		// [magic][SpaceFrame][chunk index] then the RLE bytes
+		// [magic][SpaceFrame][chunk index][request number] then the RLE bytes
 		private const int ChunkIndexOffset = ContextOffset + ContextBytes;
-		private const int ChunkPayloadHeaderBytes = ChunkIndexOffset + sizeof(int);
+		private const int RequestOffset = ChunkIndexOffset + sizeof(int);
+		private const int ChunkPayloadHeaderBytes = RequestOffset + sizeof(uint);
 
 		[Header("Frame sending")]
 		// summed quantized voxel change a single frame must cause before it is worth
@@ -104,6 +106,8 @@ namespace Anaglyph.LaserTag.EnvSyncing
 		// Invalidates work that outlives a network session or a scan.
 		private int syncGeneration;
 		private SpaceFrame requestedScan;
+		private uint requestNumber;
+		private readonly HashSet<int> receivedIndices = new();
 
 		// per-second traffic report for development builds: what went out, what came in,
 		// and why anything was dropped. silent when nothing happened
@@ -119,10 +123,13 @@ namespace Anaglyph.LaserTag.EnvSyncing
 		private int lastIntegrationFrame = -1;
 
 		private readonly Queue<ArraySegment<byte>> receivedChunks = new();
-		private byte[] inflatedChunk;
+		private const int SnapshotBatchSize = 2;
+		private readonly ChunkDecode[] chunkBatch = new ChunkDecode[SnapshotBatchSize];
 		private bool decodingChunk;
 		private bool snapshotServing;
-		private readonly Queue<(ulong client, SpaceFrame context)> snapshotQueue = new();
+		private readonly Queue<ulong> snapshotQueue = new();
+		private readonly Dictionary<ulong, uint> snapshotNumbers = new();
+		private readonly Dictionary<ulong, List<int>> missingChunks = new();
 		private readonly Dictionary<ulong, float> nextSnapshotAllowed = new();
 		private const float SnapshotInterval = 4f;
 		private float nextSnapshotTime;
@@ -154,6 +161,7 @@ namespace Anaglyph.LaserTag.EnvSyncing
 
 			frameEvent.Register(); frameEvent.ReceivedBorrowed += OnFrameReceived;
 			chunkEvent.Register(); chunkEvent.ReceivedBorrowed += OnChunkReceived;
+			restoreEvent.Register(); restoreEvent.Received += HandleRestore;
 			snapshotRequest.Register(); snapshotRequest.Received += OnSnapshotRequested;
 			visibleEvent.Register(); visibleEvent.Received += OnVisibleReceived;
 
@@ -217,6 +225,7 @@ namespace Anaglyph.LaserTag.EnvSyncing
 			SyncBus.Deactivated -= OnBusDeactivated;
 			frameEvent.ReceivedBorrowed -= OnFrameReceived; frameEvent.Unregister();
 			chunkEvent.ReceivedBorrowed -= OnChunkReceived; chunkEvent.Unregister();
+			restoreEvent.Received -= HandleRestore; restoreEvent.Unregister();
 			snapshotRequest.Received -= OnSnapshotRequested; snapshotRequest.Unregister();
 			visibleEvent.Received -= OnVisibleReceived; visibleEvent.Unregister();
 			NetcodeManagement.StateChanged -= OnNetcodeStateChanged;
@@ -240,6 +249,19 @@ namespace Anaglyph.LaserTag.EnvSyncing
 
 		private void HandlePeersChanged()
 		{
+			List<ulong> departed = null;
+			foreach (ulong client in snapshotNumbers.Keys)
+				if (!SyncBus.MayHavePeer(client)) (departed ??= new List<ulong>()).Add(client);
+			if (departed != null)
+			{
+				foreach (ulong client in departed)
+				{
+					snapshotNumbers.Remove(client);
+					missingChunks.Remove(client);
+					nextSnapshotAllowed.Remove(client);
+				}
+			}
+
 			ResetPendingSend();
 			lastSentSlot = long.MinValue;
 			lastSentTime = double.NegativeInfinity;
@@ -254,9 +276,8 @@ namespace Anaglyph.LaserTag.EnvSyncing
 			if (didStart && isActiveAndEnabled) HandlePeersChanged();
 			requestedScan = default;
 			ClearIncoming();
-			snapshotQueue.Clear();
-			nextSnapshotAllowed.Clear();
-			nextSnapshotTime = 0;
+			receivedIndices.Clear();
+			ForgetSnapshots();
 		}
 
 		/// <summary>A cleared scan is a new volume; nothing remembered about the old one applies.</summary>
@@ -329,17 +350,19 @@ namespace Anaglyph.LaserTag.EnvSyncing
 			if (SyncBus.Active && !SyncBus.IsAuthority && frame.IsSet && requestedScan != frame)
 			{
 				requestedScan = frame;
-				snapshotRequest.Raise(frame);
+				receivedIndices.Clear();
+				snapshotRequest.Raise(new SnapshotRequest { context = frame, number = ++requestNumber });
 				Debug.Log($"[{nameof(EnvSync)}] requested a scan snapshot from the authority");
 			}
 
 			if (!decodingFrames && receivedFrames.Count > 0 && framesIntegratedPerUpdate > 0)
 				DecodeFrames(syncGeneration).RunUntilCancelled();
 
-			if (!decodingChunk && receivedChunks.TryDequeue(out ArraySegment<byte> chunk))
-				ReceiveChunk(chunk, syncGeneration).RunUntilCancelled();
+			if (!decodingChunk && receivedChunks.Count > 0 && EnvScanner.Instance)
+				ReceiveChunks(syncGeneration).RunUntilCancelled();
 
-			if (!snapshotServing && snapshotQueue.Count > 0 && Time.unscaledTime >= nextSnapshotTime)
+			if (!snapshotServing && snapshotQueue.Count > 0 && Time.unscaledTime >= nextSnapshotTime &&
+			    EnvScanner.Instance && !EnvScanner.Instance.IsRestoring)
 				ServeSnapshots(syncGeneration).RunUntilCancelled();
 
 			ReportStats();
@@ -606,58 +629,100 @@ namespace Anaglyph.LaserTag.EnvSyncing
 
 		// ---- snapshots ---------------------------------------------------------
 
-		// a snapshot request standing for every peer at once
-		private const ulong EveryPeer = ulong.MaxValue;
+		private struct SnapshotRequest
+		{
+			public SpaceFrame context;
+			public uint number;
+		}
 
-		/// <summary>
-		/// A saved scan was restored after peers may have taken their snapshot: they get the
-		/// authority's whole scan again, which fuses over what they hold
-		/// </summary>
+		// Restores can finish after a peer's first request. Each peer asks for a fresh
+		// pass under its own number, including when it cleared the same space meanwhile.
 		private void OnScanRestored()
 		{
 			if (!SyncBus.MayHaveRemotePeers || !SyncBus.IsAuthority || !CanShareScan || !CurrentFrame.IsSet) return;
-			QueueSnapshot(EveryPeer, CurrentFrame);
+			ForgetSnapshots();
+			restoreEvent.Raise(CurrentFrame);
 		}
 
-		private void OnSnapshotRequested(ulong sender, SpaceFrame context)
+		private void HandleRestore(ulong sender, SpaceFrame frame)
 		{
-			if (sender == SyncBus.LocalClientId) return;
-			if (!SyncBus.IsAuthority) { Drop("snapshot request: not authority"); return; }
-			if (!CanShareScan) { Drop("snapshot request: not shareable"); return; }
-			if (!FrameMatches(context)) { Drop("snapshot request: context mismatch"); return; }
-			QueueSnapshot(sender, context);
+			if (!SyncBus.Active || SyncBus.IsAuthority || sender != SyncBus.Current.OwnerClientId || !FrameMatches(frame)) return;
+			requestedScan = default;
+			while (receivedChunks.TryDequeue(out ArraySegment<byte> chunk))
+				ArrayPool<byte>.Shared.Return(chunk.Array);
 		}
 
-		private bool SnapshotQueued(ulong client, SpaceFrame context) =>
-			snapshotQueue.Contains((client, context)) || snapshotQueue.Contains((EveryPeer, context));
-
-		private void QueueSnapshot(ulong client, SpaceFrame context)
+		private void ForgetSnapshots()
 		{
-			if (SnapshotQueued(client, context)) return;
-			if (client == EveryPeer) snapshotQueue.Clear();
-			snapshotQueue.Enqueue((client, context));
+			chunkEvent.DiscardPending();
+			snapshotQueue.Clear();
+			snapshotNumbers.Clear();
+			missingChunks.Clear();
+			nextSnapshotAllowed.Clear();
 			nextSnapshotTime = 0;
 		}
 
-		private void CollectRecipients(List<ulong> recipients, SpaceFrame context)
+		private void OnSnapshotRequested(ulong sender, SnapshotRequest request)
+		{
+			if (!SyncBus.MayHavePeer(sender)) return;
+			if (!SyncBus.IsAuthority) { Drop("snapshot request: not authority"); return; }
+			if (!CanShareScan) { Drop("snapshot request: not shareable"); return; }
+			if (!FrameMatches(request.context)) { Drop("snapshot request: context mismatch"); return; }
+			if (snapshotNumbers.TryGetValue(sender, out uint number) && number == request.number) return;
+
+			chunkEvent.DiscardPending(sender);
+			snapshotNumbers[sender] = request.number;
+			missingChunks.Remove(sender);
+			QueueSnapshot(sender);
+		}
+
+		private void QueueSnapshot(ulong client)
+		{
+			if (!snapshotQueue.Contains(client)) snapshotQueue.Enqueue(client);
+			nextSnapshotTime = 0;
+		}
+
+		private List<int> CollectRecipients(List<(ulong client, uint number)> recipients)
 		{
 			recipients.Clear();
+			List<int> retry = null;
 			nextSnapshotTime = float.PositiveInfinity;
 			float now = Time.unscaledTime;
-			// A second request can mean that a peer cleared its scan during the first transfer.
 			int waiting = snapshotQueue.Count;
 			for (int i = 0; i < waiting; i++)
 			{
-				(ulong client, SpaceFrame frame) = snapshotQueue.Dequeue();
-				if (frame != context || !HasRecipient(client)) continue;
+				ulong client = snapshotQueue.Dequeue();
+				if (!SyncBus.MayHavePeer(client) || !snapshotNumbers.TryGetValue(client, out uint number)) continue;
 				if (nextSnapshotAllowed.TryGetValue(client, out float ready) && ready > now)
 				{
-					snapshotQueue.Enqueue((client, frame));
+					snapshotQueue.Enqueue(client);
 					nextSnapshotTime = Mathf.Min(nextSnapshotTime, ready);
 					continue;
 				}
+				// Retries share only the failed subset of their original pass.
+				missingChunks.TryGetValue(client, out List<int> subset);
+				if (recipients.Count > 0 && retry != subset)
+				{
+					snapshotQueue.Enqueue(client);
+					nextSnapshotTime = 0;
+					continue;
+				}
+				retry = subset;
+				missingChunks.Remove(client);
 				nextSnapshotAllowed[client] = now + SnapshotInterval;
-				recipients.Add(client);
+				recipients.Add((client, number));
+			}
+			return retry;
+		}
+
+		private void PruneRecipients(List<(ulong client, uint number)> recipients)
+		{
+			for (int i = recipients.Count - 1; i >= 0; i--)
+			{
+				(ulong client, uint number) = recipients[i];
+				if (!snapshotNumbers.TryGetValue(client, out uint current) || current != number ||
+				    !SyncBus.MayHavePeer(client))
+					recipients.RemoveAt(i);
 			}
 		}
 
@@ -666,9 +731,74 @@ namespace Anaglyph.LaserTag.EnvSyncing
 		private bool CanServe(int generation, SpaceFrame context) =>
 			this && generation == syncGeneration && SyncBus.IsAuthority && SyncBus.MayHaveRemotePeers && FrameMatches(context);
 
-		private static bool HasRecipient(ulong client) => client == EveryPeer || SyncBus.MayHavePeer(client);
+		/// <summary>One of two reusable slots. Each GPU read finishes before its bytes are encoded or reused.</summary>
+		private sealed class SnapshotChunk : IDisposable
+		{
+			public readonly EnvScanner.ChunkReadbackBuffer readback;
+			public readonly NativeList<byte> encoding;
+			public readonly MemoryStream output = new();
+			public Awaitable<bool> read;
+			public int index;
+			public bool loaded;
 
-		/// <summary>Joiners waiting for the same scan share one readback and compression per chunk.</summary>
+			public SnapshotChunk(EnvScanner scanner)
+			{
+				readback = scanner.CreateChunkReadbackBuffer();
+				encoding = new NativeList<byte>(MaxEncodedBytes(readback.data.Length), Allocator.Persistent);
+			}
+
+			public void Dispose()
+			{
+				readback.Dispose();
+				encoding.Dispose();
+				output.Dispose();
+			}
+		}
+
+		private static async Awaitable CompressChunks(SnapshotChunk[] batch, int count)
+		{
+			await Awaitable.BackgroundThreadAsync();
+			try
+			{
+				using AndroidTrace trace = new("EnvSync.CompressChunk");
+				for (int i = 0; i < count; i++)
+				{
+					SnapshotChunk chunk = batch[i];
+					if (!chunk.loaded || !VolumeRLE.HasObservations(chunk.readback.data.Length, chunk.encoding.Length)) continue;
+					chunk.output.SetLength(ChunkPayloadHeaderBytes);
+					chunk.output.Position = ChunkPayloadHeaderBytes;
+					DepthFrameCodec.Deflate(chunk.encoding.AsArray(), chunk.output);
+				}
+			}
+			finally
+			{
+				await Awaitable.MainThreadAsync();
+			}
+		}
+
+		private void SendChunk(SnapshotChunk chunk, SpaceFrame context, List<(ulong client, uint number)> recipients,
+			ulong[] targets)
+		{
+			using AndroidTrace send = new("EnvSync.SendChunk");
+			byte[] payload = chunk.output.GetBuffer();
+			SyncBytes.Write(payload, 0, ChunkPayloadMagic);
+			WriteContext(payload, context);
+			SyncBytes.Write(payload, ChunkIndexOffset, chunk.index);
+			ArraySegment<byte> data = new(payload, 0, (int)chunk.output.Length);
+
+			// Share the compressed bytes and the transport's pieces across matching requests.
+			for (int start = 0; start < recipients.Count;)
+			{
+				uint number = recipients[start].number;
+				int count = 0;
+				while (start < recipients.Count && recipients[start].number == number)
+					targets[count++] = recipients[start++].client;
+				SyncBytes.Write(payload, RequestOffset, number);
+				chunkEvent.RaiseToPeers(targets.AsSpan(0, count), data);
+				statChunksSent += count;
+			}
+		}
+
 		private async Awaitable ServeSnapshots(int generation)
 		{
 			EnvScanner scanner = EnvScanner.Instance;
@@ -679,142 +809,145 @@ namespace Anaglyph.LaserTag.EnvSyncing
 			}
 
 			CancellationToken cancellation = destroyCancellationToken;
-			using EnvScanner.ChunkReadbackBuffer readback = scanner.CreateChunkReadbackBuffer();
-			using NativeList<byte> encoding = new(MaxEncodedBytes(readback.data.Length), Allocator.Persistent);
-			using MemoryStream sendEncoding = new();
-			List<ulong> recipients = new();
+			int limit = math.clamp(snapshotChunksPerFrame, 1, SnapshotBatchSize);
+			SnapshotChunk[] batch = new SnapshotChunk[limit];
+			List<(ulong client, uint number)> recipients = new();
 			snapshotServing = true;
 			try
 			{
 				while (generation == syncGeneration && snapshotQueue.Count > 0 && Time.unscaledTime >= nextSnapshotTime)
 				{
 					SpaceFrame context = CurrentFrame;
-					CollectRecipients(recipients, context);
+					if (!scanner || scanner.IsRestoring) return;
+					List<int> indices = CollectRecipients(recipients);
 					if (recipients.Count == 0 || !CanServe(generation, context)) continue;
 					if (scanner.ChunkTable == null) continue;
-					List<int> chunkIndices = await scanner.ReadbackStoredChunks();
-					if (!CanServe(generation, context)) return;
-					if (chunkIndices == null)
+					indices ??= await scanner.ReadbackStoredChunks();
+					if (!scanner || !CanServe(generation, context)) return;
+					PruneRecipients(recipients);
+					if (indices == null)
 					{
-						foreach (ulong client in recipients) QueueSnapshot(client, context);
+						foreach ((ulong client, uint _) in recipients) QueueSnapshot(client);
 						continue;
 					}
 
+					recipients.Sort((a, b) => a.number.CompareTo(b.number));
 					ulong[] targets = new ulong[recipients.Count];
-					int sendFrame = -1;
-					int sentThisFrame = 0;
-					foreach (int chunkIndex in chunkIndices)
+					List<int> failed = null;
+					for (int start = 0; start < indices.Count; start += limit)
 					{
-						for (int i = recipients.Count - 1; i >= 0; i--)
-							if (!HasRecipient(recipients[i]) || SnapshotQueued(recipients[i], context))
-								recipients.RemoveAt(i);
-						if (recipients.Count == 0) break;
-						bool ok = await scanner.ReadbackChunkInto(chunkIndex, readback);
-						for (int retry = 0; !ok && retry < 2 && CanServe(generation, context); retry++)
-						{
+						while (scanner && scanner.IsRestoring && CanServe(generation, context))
 							await Awaitable.NextFrameAsync(cancellation);
-							if (!CanServe(generation, context)) return;
-							ok = await scanner.ReadbackChunkInto(chunkIndex, readback);
-						}
-						if (!CanServe(generation, context)) return;
-						if (!ok)
+						if (!scanner || !CanServe(generation, context)) return;
+						PruneRecipients(recipients);
+						if (recipients.Count == 0) break;
+						int count = math.min(limit, indices.Count - start);
+						for (int i = 0; i < count; i++)
 						{
-							Drop("snapshot: chunk readback failed after retries");
-							continue;
+							SnapshotChunk chunk = batch[i] ??= new SnapshotChunk(scanner);
+							chunk.index = indices[start + i];
+							chunk.output.SetLength(0);
+							chunk.read = scanner.ReadbackChunkInto(chunk.index, chunk.readback);
 						}
+
+						for (int i = 0; i < count; i++)
+						{
+							SnapshotChunk chunk = batch[i];
+							chunk.loaded = await chunk.read;
+							if (!chunk.loaded) (failed ??= new List<int>()).Add(chunk.index);
+						}
+						if (!scanner || !CanServe(generation, context)) return;
+						PruneRecipients(recipients);
+						if (recipients.Count == 0) break;
 
 						using (new AndroidTrace("EnvSync.PackChunk"))
-							VolumeRLE.EncodeChunkNow(readback.data, encoding);
+						{
+							for (int i = 0; i < count; i++)
+							{
+								SnapshotChunk chunk = batch[i];
+								if (chunk.loaded) VolumeRLE.EncodeChunkNow(chunk.readback.data, chunk.encoding);
+							}
+						}
+						await CompressChunks(batch, count);
+						cancellation.ThrowIfCancellationRequested();
+						if (!scanner || !CanServe(generation, context)) return;
+						PruneRecipients(recipients);
+						if (recipients.Count == 0) break;
 
-						NativeArray<byte> packed = encoding.AsArray();
-						await Awaitable.BackgroundThreadAsync();
-						try
-						{
-							using AndroidTrace trace = new("EnvSync.CompressChunk");
-							sendEncoding.SetLength(ChunkPayloadHeaderBytes);
-							sendEncoding.Position = ChunkPayloadHeaderBytes;
-							DepthFrameCodec.Deflate(packed, sendEncoding);
-						}
-						finally
-						{
-							await Awaitable.MainThreadAsync();
-						}
+						for (int i = 0; i < count; i++)
+							if (batch[i].output.Length > ChunkPayloadHeaderBytes)
+								SendChunk(batch[i], context, recipients, targets);
+					}
 
-						if (!CanServe(generation, context)) return;
-						byte[] payload = sendEncoding.GetBuffer();
-						SyncBytes.Write(payload, 0, ChunkPayloadMagic);
-						WriteContext(payload, context);
-						SyncBytes.Write(payload, ChunkIndexOffset, chunkIndex);
-						ArraySegment<byte> chunk = new(payload, 0, (int)sendEncoding.Length);
-						if (sendFrame == Time.frameCount && sentThisFrame >= snapshotChunksPerFrame)
+					if (failed != null && recipients.Count != 0)
+					{
+						Drop("snapshot: chunk readback failed, retrying");
+						foreach ((ulong client, uint _) in recipients)
 						{
-							await Awaitable.NextFrameAsync(cancellation);
-							if (!CanServe(generation, context)) return;
+							missingChunks[client] = failed;
+							QueueSnapshot(client);
 						}
-						if (sendFrame != Time.frameCount)
-						{
-							sendFrame = Time.frameCount;
-							sentThisFrame = 0;
-						}
-
-						using AndroidTrace send = new("EnvSync.SendChunk");
-						if (recipients[0] == EveryPeer)
-						{
-							chunkEvent.Raise(chunk);
-							statChunksSent++;
-						}
-						else
-						{
-							int count = 0;
-							foreach (ulong client in recipients)
-								if (HasRecipient(client)) targets[count++] = client;
-							if (count == 0) break;
-							chunkEvent.RaiseToPeers(targets.AsSpan(0, count), chunk);
-							statChunksSent += count;
-						}
-						sentThisFrame++;
 					}
 				}
 			}
 			finally
 			{
+				foreach (SnapshotChunk chunk in batch) chunk?.Dispose();
 				snapshotServing = false;
 			}
 		}
 
 		private void OnChunkReceived(ulong sender, ArraySegment<byte> payload)
 		{
-			if (sender == SyncBus.LocalClientId) return;
+			if (!SyncBus.Active || SyncBus.IsAuthority || sender != SyncBus.Current.OwnerClientId) return;
 			if (!CanShareScan || !EnvScanner.Instance) { Drop("chunk: not shareable"); return; }
 			if (payload.Count < ChunkPayloadHeaderBytes) { Drop("chunk: bad size"); return; }
 			if (SyncBytes.Read<uint>(payload, 0) != ChunkPayloadMagic) { Drop("chunk: bad magic"); return; }
-			if (!FrameMatches(ReadContext(payload))) { Drop("chunk: context mismatch"); return; }
+			if (!CurrentSnapshot(payload)) { Drop("chunk: superseded"); return; }
 			int chunkIndex = SyncBytes.Read<int>(payload, ChunkIndexOffset);
 			if (chunkIndex < 0 || chunkIndex >= EnvScanner.Instance.ChunkTableLength) { Drop("chunk: bad index"); return; }
 
-			receivedChunks.Enqueue(KeepPayload(payload));
+			if (receivedIndices.Add(chunkIndex))
+				receivedChunks.Enqueue(KeepPayload(payload));
 		}
 
-		private async Awaitable ReceiveChunk(ArraySegment<byte> payload, int generation)
+		private bool CurrentSnapshot(ArraySegment<byte> payload) =>
+			requestedScan.IsSet && FrameMatches(requestedScan) && ReadContext(payload) == requestedScan &&
+			SyncBytes.Read<uint>(payload, RequestOffset) == requestNumber;
+
+		private struct ChunkDecode
+		{
+			public ArraySegment<byte> payload;
+			public byte[] inflated;
+			public int length;
+			public bool valid;
+
+			public void Inflate(int capacity)
+			{
+				if (inflated == null || inflated.Length != capacity) inflated = new byte[capacity];
+				valid = DepthFrameCodec.TryInflate(payload, ChunkPayloadHeaderBytes, inflated, capacity, out length);
+			}
+		}
+
+		private async Awaitable ReceiveChunks(int generation)
 		{
 			CancellationToken cancellation = destroyCancellationToken;
+			EnvScanner scanner = EnvScanner.Instance;
+			int side = scanner.VoxPerChunkDim;
+			int voxels = side * side * side;
+			int capacity = MaxEncodedBytes(voxels);
+			int count = math.min(receivedChunks.Count, chunkBatch.Length);
+			for (int i = 0; i < count; i++)
+				chunkBatch[i].payload = receivedChunks.Dequeue();
+
 			decodingChunk = true;
 			try
 			{
-				EnvScanner scanner = EnvScanner.Instance;
-				if (!scanner || !FrameMatches(ReadContext(payload))) return;
-				int side = scanner.VoxPerChunkDim;
-				int voxels = side * side * side;
-				int capacity = MaxEncodedBytes(voxels);
-				if (inflatedChunk == null || inflatedChunk.Length != capacity) inflatedChunk = new byte[capacity];
-
-				int length;
-				bool valid;
 				await Awaitable.BackgroundThreadAsync();
 				try
 				{
 					using AndroidTrace trace = new("EnvSync.InflateChunk");
-					valid = DepthFrameCodec.TryInflate(payload, ChunkPayloadHeaderBytes, inflatedChunk, capacity, out length);
+					for (int i = 0; i < count; i++) chunkBatch[i].Inflate(capacity);
 				}
 				finally
 				{
@@ -822,9 +955,8 @@ namespace Anaglyph.LaserTag.EnvSyncing
 				}
 
 				cancellation.ThrowIfCancellationRequested();
-				if (generation != syncGeneration || !scanner || !CanShareScan || !FrameMatches(ReadContext(payload))) return;
+				if (generation != syncGeneration || !scanner || !CanShareScan) return;
 				using AndroidTrace upload = new("EnvSync.ReceiveChunk");
-				if (!valid) { Drop("chunk: inflate failed"); return; }
 
 				if (!receivedVoxels.IsCreated || receivedVoxels.Length != voxels)
 				{
@@ -834,15 +966,30 @@ namespace Anaglyph.LaserTag.EnvSyncing
 					chunkEncoding = new NativeArray<byte>(capacity, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
 				}
 
-				NativeArray<byte>.Copy(inflatedChunk, chunkEncoding, length);
-				if (!VolumeRLE.DecodeChunkNow(chunkEncoding.GetSubArray(0, length), receivedVoxels)) { Drop("chunk: decode failed"); return; }
+				for (int i = 0; i < count; i++)
+				{
+					ChunkDecode chunk = chunkBatch[i];
+					if (!CurrentSnapshot(chunk.payload)) continue;
+					if (!chunk.valid) { Drop("chunk: inflate failed"); continue; }
+					NativeArray<byte>.Copy(chunk.inflated, chunkEncoding, chunk.length);
+					if (!VolumeRLE.DecodeChunkNow(chunkEncoding.GetSubArray(0, chunk.length), receivedVoxels))
+					{
+						Drop("chunk: decode failed");
+						continue;
+					}
 
-				int chunkIndex = SyncBytes.Read<int>(payload, ChunkIndexOffset);
-				ConfirmUpload(scanner.UploadChunkAsync(chunkIndex, receivedVoxels), generation).RunUntilCancelled();
+					int index = SyncBytes.Read<int>(chunk.payload, ChunkIndexOffset);
+					// Upload copies the voxels before awaiting the GPU acknowledgement.
+					ConfirmUpload(scanner.UploadChunkAsync(index, receivedVoxels), generation).RunUntilCancelled();
+				}
 			}
 			finally
 			{
-				ArrayPool<byte>.Shared.Return(payload.Array);
+				for (int i = 0; i < count; i++)
+				{
+					ArrayPool<byte>.Shared.Return(chunkBatch[i].payload.Array);
+					chunkBatch[i].payload = default;
+				}
 				decodingChunk = false;
 			}
 		}

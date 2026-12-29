@@ -80,6 +80,11 @@ namespace Anaglyph.XR.DepthKit.EnvScanning.Encoding
 		//               n         = next n+1 voxels are raw (value, count) pairs
 		private const int MaxRun = 128;
 
+		// An all-empty chunk takes one control byte per maximum-length run. A raw
+		// voxel adds two bytes and can never reduce the number of control bytes.
+		public static bool HasObservations(int voxelCount, int encodedBytes) =>
+			encodedBytes > (voxelCount + MaxRun - 1) / MaxRun;
+
 		[BurstCompile]
 		private struct CompressJob : IJob
 		{

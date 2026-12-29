@@ -238,6 +238,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			Awaitable<bool>[] uploads = new Awaitable<bool>[ChunksPerBatch];
 			JobHandle decoding = default;
 			int uploaded = 0;
+			scanner.BeginRestore();
 			try
 			{
 				for (int i = 0; i < ChunksPerBatch; i++)
@@ -269,6 +270,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			}
 			finally
 			{
+				if (scanner) scanner.EndRestore();
 				decoding.Complete();
 				if (scanner) scanner.Cleared -= OnCleared;
 				for (int i = 0; i < ChunksPerBatch; i++)

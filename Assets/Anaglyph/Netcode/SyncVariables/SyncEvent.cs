@@ -212,6 +212,8 @@ namespace Anaglyph.Netcode.SyncVariables
 		/// <summary>Cancel this event's queued reliable direct messages, including any partially sent.</summary>
 		public void DiscardPending() => SyncBus.DiscardPending(Id);
 
+		public void DiscardPending(ulong recipient) => SyncBus.DiscardPending(Id, recipient);
+
 		protected override void Receive(ulong sender, byte[] payload)
 		{
 			ReceivedBorrowed?.Invoke(sender, payload);

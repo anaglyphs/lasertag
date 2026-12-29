@@ -481,11 +481,11 @@ namespace Anaglyph.Netcode.SyncVariables
 			sendBudget = 0;
 		}
 
-		internal static void DiscardPending(uint id)
+		internal static void DiscardPending(uint id, ulong? recipient = null)
 		{
 			foreach ((uint id, ulong target) key in outgoingOrder)
 			{
-				if (key.id != id) continue;
+				if (key.id != id || recipient.HasValue && key.target != recipient.Value) continue;
 				Queue<OutgoingPiece> queue = outgoing[key];
 				if (!queue.TryPeek(out OutgoingPiece first)) continue;
 				queue.Clear();

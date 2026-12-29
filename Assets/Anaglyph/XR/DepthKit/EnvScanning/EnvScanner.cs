@@ -161,6 +161,11 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		/// <summary>A saved scan finished fusing into the live map: peers that never saw it may want it.</summary>
 		public event Action ScanRestored = delegate { };
 
+		public bool IsRestoring => activeRestores > 0;
+		private int activeRestores;
+		internal void BeginRestore() => activeRestores++;
+		internal void EndRestore() => activeRestores--;
+
 		internal void RaiseScanRestored() => ScanRestored.Invoke();
 
 		public readonly struct CapturedFrame
