@@ -15,7 +15,7 @@ using RecordingState = Anaglyph.LaserTag.Player.PlayerMaskRecording.State;
 
 namespace Anaglyph.LaserTag.Player
 {
-	/// <summary>Local, session-only player silhouettes shared by occlusion and the shooter's bullets.</summary>
+	/// <summary>Local player silhouettes for occlusion and their stronger pixels for the shooter's bullets.</summary>
 	[DefaultExecutionOrder(-200)]
 	public sealed class PlayerMasks : MonoBehaviour
 	{
@@ -460,7 +460,7 @@ namespace Anaglyph.LaserTag.Player
 			if (Recording != null)
 			{
 				Recording.SetState(count == 0 ? RecordingState.NoCandidate : RecordingState.Sampling);
-				Recording.Projection(time, camera, intrinsics, imageSize, (int)frame.lensPosition, devices, candidates.Count,
+				Recording.Projection(time, head, camera, intrinsics, imageSize, (int)frame.lensPosition, devices, candidates.Count,
 					(int)preferredLens, left, right);
 			}
 			if (count == 0) return;

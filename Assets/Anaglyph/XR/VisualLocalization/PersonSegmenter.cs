@@ -18,8 +18,10 @@ namespace Anaglyph.XR.VisualLocalization
 		public const int MaxBatch = 4;
 		public const int Size = 128;
 		public const int InputSize = 64;
+		public const float SupportThreshold = 1.046f;
 		private const int InputPixels = InputSize * InputSize;
 		private const int MaskPixels = Size * Size;
+		public const int MaskBytes = MaskPixels / 8;
 		private const int MapSize = 16;
 		private const int MapPixels = MapSize * MapSize;
 		private const int Channels = 8;
@@ -79,7 +81,7 @@ namespace Anaglyph.XR.VisualLocalization
 		private NativeArray<Window> windows;
 		private NativeArray<Guide> guides;
 		private NativeArray<float> rgb, maps;
-		private NativeArray<byte> binary;
+		private NativeArray<byte> binary, support;
 		private NativeArray<Result> results;
 		private Tensor<float> logits, checks;
 		private AndroidTrace.Latency pendingInference;
@@ -108,6 +110,7 @@ namespace Anaglyph.XR.VisualLocalization
 			rgb = new(images.length, Allocator.Persistent);
 			maps = new(devices.length, Allocator.Persistent);
 			binary = new(MaxBatch * MaskPixels, Allocator.Persistent);
+			support = new(MaxBatch * MaskBytes, Allocator.Persistent);
 			results = new(MaxBatch, Allocator.Persistent);
 		}
 
@@ -136,6 +139,7 @@ namespace Anaglyph.XR.VisualLocalization
 			rgb.Dispose();
 			maps.Dispose();
 			binary.Dispose();
+			support.Dispose();
 			results.Dispose();
 		}
 
@@ -237,7 +241,7 @@ namespace Anaglyph.XR.VisualLocalization
 			new MaskJob
 			{
 				logits = logits.AsReadOnlyNativeArray(), checks = checks.AsReadOnlyNativeArray(),
-				windows = windows, lastPixel = lastPixel, pixels = binary, results = results, count = count,
+				windows = windows, lastPixel = lastPixel, pixels = binary, support = support, results = results, count = count,
 				first = first, second = second
 			}.Run();
 			logits = null;
@@ -245,6 +249,10 @@ namespace Anaglyph.XR.VisualLocalization
 		}
 
 		public bool ForegroundOnly(int slot) => results[slot].foregroundOnly;
+
+		// Strong pixels of an accepted result, packed least significant bit first.
+		public ReadOnlySpan<byte> SupportMask(int slot) =>
+			support.AsReadOnlySpan().Slice(slot * MaskBytes, MaskBytes);
 
 		public Observation CopyResult(int slot, NativeArray<byte> pixels, out Vector2 centroid)
 		{
@@ -477,6 +485,7 @@ namespace Anaglyph.XR.VisualLocalization
 			[ReadOnly] public NativeArray<float>.ReadOnly logits, checks;
 			[ReadOnly] public NativeArray<Window> windows;
 			[WriteOnly] public NativeArray<byte> pixels;
+			public NativeArray<byte> support;
 			[WriteOnly] public NativeArray<Result> results;
 			public int2 lastPixel;
 			public int count;
@@ -507,6 +516,7 @@ namespace Anaglyph.XR.VisualLocalization
 				bool checkSecond = second.Intersects(window.center, extent);
 				int firstCount = 0, secondCount = 0;
 				int3 sums = 0;
+				for (int i = 0; i < MaskBytes; i++) support[slot * MaskBytes + i] = 0;
 				for (int y = 0; y < Size; y++)
 				{
 					int y0 = start + InputSize * math.max(0, (y - 1) >> 1);
@@ -531,8 +541,11 @@ namespace Anaglyph.XR.VisualLocalization
 						float top = math.lerp(logits[y0 + x0], logits[y0 + x1], tx);
 						float bottom = math.lerp(logits[y1 + x0], logits[y1 + x1], tx);
 						float value = math.lerp(top, bottom, ty);
-						pixels[pixel] = (byte)(value >= 0 ? 255 : 0);
-						if (!(value >= 1.046f)) continue;
+						// Both nonzero levels occlude. The preview dims the weaker outline.
+						bool strong = value >= SupportThreshold;
+						pixels[pixel] = (byte)(strong ? 255 : value >= 0 ? 128 : 0);
+						if (!strong) continue;
+						support[pixel >> 3] |= (byte)(1 << (pixel & 7));
 						sums += new int3(x, y, 1);
 						if (checkFirst || checkSecond)
 						{

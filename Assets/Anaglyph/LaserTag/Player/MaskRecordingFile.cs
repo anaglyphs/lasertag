@@ -26,6 +26,8 @@ namespace Anaglyph.LaserTag.Player
 		public string Failure => failure;
 		public string Name => Path.GetFileName(path);
 
+		public void Fail(string reason) => failure ??= reason;
+
 		public MaskRecordingFile(string path)
 		{
 			this.path = path;
@@ -45,11 +47,25 @@ namespace Anaglyph.LaserTag.Player
 			return writer;
 		}
 
-		public void End()
+		public void End(ReadOnlySpan<byte> vertices = default, ReadOnlySpan<byte> indices = default)
 		{
-			int size = (int)block.Position - start - sizeof(int);
+			int size = (int)block.Position - start - sizeof(int) + vertices.Length + indices.Length;
 			BinaryPrimitives.WriteInt32LittleEndian(block.GetBuffer().AsSpan(start), size);
+			// A single chunk can span several disk blocks. Only complete records survive recovery.
+			Append(vertices);
+			Append(indices);
 			if (block.Position >= BlockSize / 2) Flush();
+		}
+
+		private void Append(ReadOnlySpan<byte> bytes)
+		{
+			while (!bytes.IsEmpty && failure == null)
+			{
+				int count = Math.Min(bytes.Length, BlockSize - (int)block.Position);
+				block.Write(bytes[..count]);
+				bytes = bytes[count..];
+				if (block.Position == BlockSize) Flush();
+			}
 		}
 
 		public void FlushIfDue(long now)
@@ -65,7 +81,6 @@ namespace Anaglyph.LaserTag.Player
 			if (length == 0) return;
 			if (failure == null)
 			{
-				// A context crop plus its model input fits in the second half of a block.
 				if (length > BlockSize || !available.TryTake(out byte[] buffer, 250))
 					failure = "Storage could not keep up";
 				else

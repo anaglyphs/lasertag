@@ -1,6 +1,5 @@
 using System;
 using Anaglyph.XR.VisualLocalization;
-using Unity.Collections;
 using UnityEngine;
 
 namespace Anaglyph.LaserTag.Player
@@ -14,7 +13,8 @@ namespace Anaglyph.LaserTag.Player
 		public readonly PlayerAvatar avatar;
 		public readonly Material material;
 		private readonly Texture2D texture;
-		private readonly (long time, Vector3 head)[] history = new (long, Vector3)[32];
+		private readonly byte[] damage = new byte[PersonSegmenter.MaskBytes];
+		private readonly (long time, Pose pose)[] history = new (long, Pose)[32];
 		private int samples;
 		private PlaneCrop crop;
 		private Vector2 centroid;
@@ -54,9 +54,9 @@ namespace Anaglyph.LaserTag.Player
 
 		public void Record(long now)
 		{
-			Vector3 head = avatar.HeadTransform.position;
+			avatar.HeadTransform.GetPositionAndRotation(out Vector3 head, out Quaternion rotation);
 			bool valid = float.IsFinite(head.sqrMagnitude);
-			if (!valid || samples > 0 && (head - history[(samples - 1) % history.Length].head).sqrMagnitude > 0.6f * 0.6f)
+			if (!valid || samples > 0 && (head - history[(samples - 1) % history.Length].pose.position).sqrMagnitude > 0.6f * 0.6f)
 			{
 				lastJump = now;
 				samples = 0;
@@ -64,21 +64,24 @@ namespace Anaglyph.LaserTag.Player
 				hitMode = HitMode.Collider;
 				if (!valid) return;
 			}
-			history[samples++ % history.Length] = (now, head);
+			history[samples++ % history.Length] = (now, new Pose(head, rotation));
 		}
 
-		private bool TryHeadAt(long time, out Vector3 head)
+		internal bool TryPoseAt(long time, out Pose pose, bool includeRotation = true)
 		{
-			head = default;
+			pose = default;
 			for (int i = 1; i <= Mathf.Min(history.Length, samples); i++)
 			{
-				(long t, Vector3 p) = history[(samples - i) % history.Length];
+				(long t, Pose p) = history[(samples - i) % history.Length];
 				if (t > time) continue;
-				head = p;
+				pose = p;
 				if (i > 1)
 				{
-					(long next, Vector3 q) = history[(samples - i + 1) % history.Length];
-					if (next > t) head = Vector3.Lerp(p, q, (float)(time - t) / (next - t));
+					(long next, Pose q) = history[(samples - i + 1) % history.Length];
+					if (next <= t) return true;
+					float fraction = (float)(time - t) / (next - t);
+					pose.position = Vector3.Lerp(p.position, q.position, fraction);
+					if (includeRotation) pose.rotation = Quaternion.Slerp(p.rotation, q.rotation, fraction);
 				}
 				return true;
 			}
@@ -90,9 +93,10 @@ namespace Anaglyph.LaserTag.Player
 		{
 			projected = default;
 			device = default;
-			if (!TryHeadAt(time, out Vector3 head)) return false;
+			if (!TryPoseAt(time, out Pose head, includeRotation: false)) return false;
+			device.handheld = avatar.Telemetry.formFactor == DeviceFormFactor.Mobile;
 			Quaternion inverse = Quaternion.Inverse(camera.rotation);
-			Vector3 eyes = inverse * (head - camera.position);
+			Vector3 eyes = inverse * (head.position - camera.position);
 			Vector3 up = inverse * Vector3.up;
 			Vector3 foot = eyes - up * Height;
 			if (eyes.z <= 0.35f || foot.z <= 0.1f ||
@@ -103,7 +107,6 @@ namespace Anaglyph.LaserTag.Player
 			device.pixel = Pixel(eyes);
 			device.down = Pixel(foot) - device.pixel;
 			device.depth = eyes.z;
-			device.handheld = avatar.Telemetry.formFactor == DeviceFormFactor.Mobile;
 			if (eyes.z < 2 || time <= LastExposure) return false;
 			Vector3 crown = eyes + up * (0.07f * Height);
 			Vector3 feet = crown - up * Height;
@@ -150,6 +153,7 @@ namespace Anaglyph.LaserTag.Player
 				hitMode = HitMode.Suspended;
 			if (observation != PersonSegmenter.Observation.Accepted) return observation;
 
+			model.SupportMask(slot).CopyTo(damage);
 			// A matching body moves with the projected headset, keeping its crop-relative center close.
 			bool confirmed = crop.time != 0 && next.time - crop.time <= LifetimeNs &&
 			                 Vector2.Distance(center, centroid) < 0.12f;
@@ -205,6 +209,8 @@ namespace Anaglyph.LaserTag.Player
 			Graphics.RenderPrimitives(parameters, MeshTopology.Triangles, 6);
 		}
 
+		private bool CanDamage(int pixel) => (damage[pixel >> 3] & (1 << (pixel & 7))) != 0;
+
 		public bool TryHit(Ray ray, float maxDistance, float radius, out RaycastHit hit)
 		{
 			hit = default;
@@ -217,13 +223,13 @@ namespace Anaglyph.LaserTag.Player
 			Vector3 offset = point - Center;
 			float u = Vector3.Dot(offset, crop.right) / crop.right.sqrMagnitude + 0.5f;
 			float v = Vector3.Dot(offset, crop.down) / crop.down.sqrMagnitude + 0.5f;
-			int size = texture.width;
+			const int size = PersonSegmenter.Size;
 			float x = u * size;
 			float y = v * size;
 			if (radius <= 0)
 			{
 				if (x < 0 || y < 0 || x >= size || y >= size) return false;
-				if (texture.GetRawTextureData<byte>()[(int)y * size + (int)x] == 0) return false;
+				if (!CanDamage((int)y * size + (int)x)) return false;
 				hit = new RaycastHit { point = point, distance = distance, normal = -crop.normal };
 				return true;
 			}
@@ -234,11 +240,10 @@ namespace Anaglyph.LaserTag.Player
 			int right = Mathf.Min(size - 1, Mathf.FloorToInt(x + radius / sx));
 			int top = Mathf.Max(0, Mathf.FloorToInt(y - radius / sy));
 			int bottom = Mathf.Min(size - 1, Mathf.FloorToInt(y + radius / sy));
-			NativeArray<byte> pixels = texture.GetRawTextureData<byte>();
 			for (int row = top; row <= bottom; row++)
 			for (int column = left; column <= right; column++)
 			{
-				if (pixels[row * size + column] == 0) continue;
+				if (!CanDamage(row * size + column)) continue;
 				float dx = Mathf.Max(0, Mathf.Abs(column + 0.5f - x) - 0.5f) * sx;
 				float dy = Mathf.Max(0, Mathf.Abs(row + 0.5f - y) - 0.5f) * sy;
 				if (dx * dx + dy * dy > radius * radius) continue;

@@ -83,7 +83,7 @@ MonoBehaviour:
     m_Metadata:
       m_Items: []
   - m_Id: 29191608170700809
-    m_Localized: Saves camera crops, masks and shots on this headset without audio. Allow about 140 MB per minute per player. Taking off the headset stops recording.
+    m_Localized: Saves camera crops, masks, device poses, the room mesh and shots locally without audio. Allow about 150 MB per minute per player plus mesh updates. Taking off the headset stops recording.
     m_Metadata:
       m_Items: []
   - m_Id: 29191608170700810

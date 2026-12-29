@@ -49,8 +49,9 @@ Shader "Anaglyph/Player Mask"
 		half4 Fragment(Varyings input) : SV_Target
 		{
 			UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
-			clip(SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, input.uv).r - 0.5);
-			return _Tint;
+			half coverage = SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, input.uv).r;
+			clip(coverage - 0.5);
+			return half4(_Tint.rgb, _Tint.a * coverage);
 		}
 		ENDHLSL
 

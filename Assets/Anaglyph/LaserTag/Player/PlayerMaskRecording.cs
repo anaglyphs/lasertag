@@ -2,11 +2,14 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
+using Anaglyph.LaserTag.Maps;
 using Anaglyph.LaserTag.Weapons;
 using Anaglyph.LaserTag.Weapons.Bullets;
 using Anaglyph.Netcode;
 using Anaglyph.Netcode.SyncVariables;
 using Anaglyph.XR;
+using Anaglyph.XR.DepthKit.EnvScanning;
+using Anaglyph.XR.SharedSpaces;
 using Anaglyph.XR.VisualLocalization;
 using Unity.Collections;
 using Unity.Mathematics;
@@ -14,7 +17,7 @@ using UnityEngine;
 
 namespace Anaglyph.LaserTag.Player
 {
-	/// <summary>One observer's synchronized camera crops, inferences, live mask usage and projectile paths.</summary>
+	/// <summary>One observer's synchronized camera crops, masks, poses, collision meshes and projectile paths.</summary>
 	internal sealed class PlayerMaskRecording : IDisposable
 	{
 		private const int InputPixels = PersonSegmenter.InputSize * PersonSegmenter.InputSize;
@@ -24,8 +27,11 @@ namespace Anaglyph.LaserTag.Player
 
 		private enum Kind : byte
 		{
-			Session = 1, Projection, Crop, Prediction, View, State, Shot, Segment, ShotEnd, Damage, End
+			Session = 1, Projection, Crop, Prediction, View, State, Shot, Segment, ShotEnd, Damage, End,
+			Mesh, MeshCleared, Alignment
 		}
+
+		private enum Alignment : byte { Start, Fit, Localization, Frame, Recenter }
 
 		public enum State : byte
 		{
@@ -40,11 +46,15 @@ namespace Anaglyph.LaserTag.Player
 		private readonly Dictionary<(ulong, ushort), int> shots = new();
 		private readonly List<PlayerMask> players, targets;
 		private readonly long start;
+		private readonly EnvMesher mesher;
+		private readonly Colocator colocator;
+		private NativeList<Vector3> vertices;
+		private NativeList<byte> indices;
 		private NativeArray<byte> rgb, context, mask;
 		private NativeArray<half> scores;
 		private State? state;
 		private long nextSpaceCheck, nextUpdate, lastInput;
-		private int inputs, contexts, predictions, launches;
+		private int inputs, contexts, predictions, launches, meshes, meshClears, alignments;
 		private long bytes;
 
 		public string Failure => file.Failure;
@@ -60,14 +70,16 @@ namespace Anaglyph.LaserTag.Player
 			string name = $"{DateTime.UtcNow:yyyyMMdd-HHmmss-fff}-{Guid.NewGuid().ToString("N")[..8]}.ltmask";
 			file = new MaskRecordingFile(Path.Combine(folder, name));
 			start = HeadPoseHistory.MonotonicNs();
+			mesher = EnvMesher.Instance;
+			colocator = Colocator.Instance;
 			rgb = new NativeArray<byte>(InputPixels * 3, Allocator.Persistent);
 			context = new NativeArray<byte>(ContextSide * ContextSide * 3, Allocator.Persistent);
-			mask = new NativeArray<byte>(PersonSegmenter.Size * PersonSegmenter.Size / 8, Allocator.Persistent);
+			mask = new NativeArray<byte>(PersonSegmenter.MaskBytes, Allocator.Persistent);
 			scores = new NativeArray<half>(InputPixels, Allocator.Persistent);
 
 			BinaryWriter w = file.Begin((byte)Kind.Session, start);
 			w.Write(0x534D544C); // LTMS
-			w.Write(2);
+			w.Write(3);
 			w.Write(NetcodeManagement.GameVersion);
 			w.Write(Application.buildGUID);
 			w.Write(model);
@@ -76,7 +88,24 @@ namespace Anaglyph.LaserTag.Player
 			w.Write(ContextSide);
 			w.Write(ContextScale);
 			w.Write(ContextInterval);
+			w.Write(PersonSegmenter.SupportThreshold);
+			w.Write(mesher != null);
 			file.End();
+
+			RecordAlignment(Alignment.Start);
+			if (mesher)
+			{
+				vertices = new NativeList<Vector3>(Allocator.Persistent);
+				indices = new NativeList<byte>(Allocator.Persistent);
+				foreach (Chunk chunk in mesher.ChunksList)
+					if (chunk.meshIsPopulated) RecordChunk(chunk, start);
+				mesher.ChunkMeshUpdated += HandleChunkUpdate;
+				mesher.ChunksCleared += HandleChunksClear;
+			}
+			if (colocator) colocator.Fitted += HandleFit;
+			SpaceManager.FrameChanged += HandleFrameChange;
+			ColocationManager.LocalizedChanged += HandleLocalizationChange;
+			MainXRRig.Recentered += HandleRecenter;
 		}
 
 		private void CheckSpace()
@@ -87,6 +116,77 @@ namespace Anaglyph.LaserTag.Player
 				throw new IOException("Less than 1 GB free");
 #endif
 			nextSpaceCheck = bytes + 32 * 1024 * 1024;
+		}
+
+		private void HandleFit(Pose fitted) => RecordAlignment(Alignment.Fit, fitted);
+		private void HandleFrameChange() => RecordAlignment(Alignment.Frame);
+		private void HandleLocalizationChange(bool localized) => RecordAlignment(Alignment.Localization);
+		private void HandleRecenter() => RecordAlignment(Alignment.Recenter);
+
+		private void RecordAlignment(Alignment reason, Pose fitted = default)
+		{
+			Transform tracking = MainXRRig.TrackingSpace;
+			if (!tracking) return;
+			long time = reason == Alignment.Start ? start : HeadPoseHistory.MonotonicNs();
+			BinaryWriter w = file.Begin((byte)Kind.Alignment, time);
+			w.Write((byte)reason);
+			w.Write(ColocationManager.IsLocalized);
+			Write(w, tracking.localToWorldMatrix);
+			// Drift correction can move the rig only partway to the fit in a frame.
+			if (reason == Alignment.Fit) Write(w, fitted);
+			file.End();
+			alignments++;
+		}
+
+		private void HandleChunksClear()
+		{
+			file.Begin((byte)Kind.MeshCleared, HeadPoseHistory.MonotonicNs());
+			file.End();
+			meshClears++;
+		}
+
+		private void HandleChunkUpdate(Chunk chunk) => RecordChunk(chunk, HeadPoseHistory.MonotonicNs());
+
+		private void RecordChunk(Chunk chunk, long time)
+		{
+			if (Failure != null) return;
+			MeshCollider collider = chunk.meshCollider;
+			Mesh mesh = collider.enabled && collider.gameObject.activeInHierarchy ? collider.sharedMesh : null;
+			if (!mesh || mesh.vertexCount == 0)
+			{
+				BinaryWriter removal = file.Begin((byte)Kind.Mesh, time);
+				removal.Write(chunk.chunkIndex);
+				removal.Write(0);
+				file.End();
+				meshes++;
+				return;
+			}
+
+			if (!mesh.isReadable || mesh.subMeshCount != 1)
+			{
+				file.Fail("Cannot read the scan collider");
+				return;
+			}
+
+			// Present swaps the collider's mesh. Copy it before the mesher reuses that buffer.
+			using Mesh.MeshDataArray snapshot = Mesh.AcquireReadOnlyMeshData(mesh);
+			Mesh.MeshData data = snapshot[0];
+			int count = data.GetSubMesh(0).indexCount;
+			bool compact = data.vertexCount <= ushort.MaxValue + 1;
+			vertices.ResizeUninitialized(data.vertexCount);
+			indices.ResizeUninitialized(count * (compact ? sizeof(ushort) : sizeof(int)));
+			data.GetVertices(vertices.AsArray());
+			NativeArray<byte> indexBytes = indices.AsArray();
+			if (compact) data.GetIndices(indexBytes.Reinterpret<ushort>(sizeof(byte)), 0, true);
+			else data.GetIndices(indexBytes.Reinterpret<int>(sizeof(byte)), 0, true);
+
+			BinaryWriter w = file.Begin((byte)Kind.Mesh, time);
+			w.Write(chunk.chunkIndex);
+			w.Write(vertices.Length);
+			w.Write(count);
+			Write(w, collider.transform.localToWorldMatrix);
+			file.End(MemoryMarshal.AsBytes(vertices.AsArray().AsReadOnlySpan()), indexBytes.AsReadOnlySpan());
+			meshes++;
 		}
 
 		public bool Refresh(long now, out string status)
@@ -129,7 +229,7 @@ namespace Anaglyph.LaserTag.Player
 			file.End();
 		}
 
-		public void Projection(long exposure, Pose camera, PinholeCamera lens, Vector2Int size,
+		public void Projection(long exposure, Pose head, Pose camera, PinholeCamera lens, Vector2Int size,
 			int cameraIndex, List<PersonSegmenter.Device> devices, int candidates, int preferredLens,
 			PersonSegmenter.Occluder left, PersonSegmenter.Occluder right)
 		{
@@ -138,9 +238,7 @@ namespace Anaglyph.LaserTag.Player
 			w.Write(size.x);
 			w.Write(size.y);
 			w.Write(cameraIndex);
-			Write(w, camera.position);
-			Write(w, camera.rotation.x, camera.rotation.y);
-			Write(w, camera.rotation.z, camera.rotation.w);
+			Write(w, camera);
 			Write(w, lens.fx, lens.fy);
 			Write(w, lens.cx, lens.cy);
 			w.Write(candidates);
@@ -157,6 +255,14 @@ namespace Anaglyph.LaserTag.Player
 			w.Write(preferredLens);
 			Write(w, left);
 			Write(w, right);
+			Write(w, head);
+			Write(w, MainXRRig.TrackingSpace.localToWorldMatrix);
+			foreach (PlayerMask player in players)
+			{
+				bool tracked = player.TryPoseAt(exposure, out Pose pose);
+				w.Write(tracked);
+				if (tracked) Write(w, pose);
+			}
 			file.End();
 		}
 
@@ -207,7 +313,11 @@ namespace Anaglyph.LaserTag.Player
 			w.Write(presence);
 			w.Write(quality);
 			w.Write(MemoryMarshal.AsBytes(scores.AsReadOnlySpan()));
-			if (observation == PersonSegmenter.Observation.Accepted) w.Write(mask.AsReadOnlySpan());
+			if (observation == PersonSegmenter.Observation.Accepted)
+			{
+				w.Write(mask.AsReadOnlySpan());
+				w.Write(model.SupportMask(slot));
+			}
 			file.End();
 			predictions++;
 		}
@@ -228,6 +338,7 @@ namespace Anaglyph.LaserTag.Player
 			Write(w, avatar ? avatar.HeadTransform.position : Vector3.zero);
 			w.Write((byte)player.Mode);
 			w.Write(used && avatar && avatar.CanInteract);
+			Write(w, avatar ? avatar.HeadTransform.rotation : Quaternion.identity);
 		}
 
 		public void Launch(Bullet bullet, float radius)
@@ -272,6 +383,10 @@ namespace Anaglyph.LaserTag.Player
 			w.Write(players.Count);
 			foreach (PlayerMask candidate in players)
 				WritePlayer(w, candidate, usingMasks && targets.Contains(candidate));
+			int scanChunk = hit is MeshCollider surface && surface.TryGetComponent(out Chunk chunk) &&
+			                chunk.meshCollider == surface ? chunk.chunkIndex : -1;
+			w.Write(scanChunk);
+			w.Write(scanChunk >= 0 ? contact.triangleIndex : -1);
 			file.End();
 		}
 
@@ -313,6 +428,25 @@ namespace Anaglyph.LaserTag.Player
 			w.Write(value.z);
 		}
 
+		private static void Write(BinaryWriter w, Pose pose)
+		{
+			Write(w, pose.position);
+			Write(w, pose.rotation);
+		}
+
+		private static void Write(BinaryWriter w, Quaternion rotation)
+		{
+			Write(w, rotation.x, rotation.y);
+			Write(w, rotation.z, rotation.w);
+		}
+
+		private static void Write(BinaryWriter w, Matrix4x4 matrix)
+		{
+			for (int row = 0; row < 3; row++)
+			for (int column = 0; column < 4; column++)
+				w.Write(matrix[row, column]);
+		}
+
 		private static void Write(BinaryWriter w, float x, float y)
 		{
 			w.Write(x);
@@ -321,11 +455,23 @@ namespace Anaglyph.LaserTag.Player
 
 		public void Dispose()
 		{
+			MainXRRig.Recentered -= HandleRecenter;
+			ColocationManager.LocalizedChanged -= HandleLocalizationChange;
+			SpaceManager.FrameChanged -= HandleFrameChange;
+			if (colocator) colocator.Fitted -= HandleFit;
+			if (mesher)
+			{
+				mesher.ChunkMeshUpdated -= HandleChunkUpdate;
+				mesher.ChunksCleared -= HandleChunksClear;
+			}
 			BinaryWriter w = file.Begin((byte)Kind.End, HeadPoseHistory.MonotonicNs());
 			w.Write(inputs);
 			w.Write(contexts);
 			w.Write(predictions);
 			w.Write(launches);
+			w.Write(meshes);
+			w.Write(meshClears);
+			w.Write(alignments);
 			file.End();
 			bytes = file.Bytes;
 			file.Dispose();
@@ -333,6 +479,8 @@ namespace Anaglyph.LaserTag.Player
 			context.Dispose();
 			mask.Dispose();
 			scores.Dispose();
+			if (vertices.IsCreated) vertices.Dispose();
+			if (indices.IsCreated) indices.Dispose();
 		}
 	}
 }
