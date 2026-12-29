@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using Anaglyph.Audio;
 using Anaglyph.LaserTag.Maps;
+using Anaglyph.LaserTag.Objects.Gameplay.Base;
+using Anaglyph.LaserTag.Placement;
 using Anaglyph.LaserTag.Player.Teams;
 using Anaglyph.LaserTag.Walls;
 using Anaglyph.XR;
@@ -23,7 +25,7 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 	/// swipe turns what is carried or about to be placed, and placing waits for a tap to lift.
 	///
 	/// Walls are drawn one at a time with the trigger alone: one press picks where the wall starts and
-	/// the next where it ends, each on a node or on ground that gets a new one. Pressing the start
+	/// the next where it ends, each on an existing node or at the ray tip. Pressing the start
 	/// again cancels. A wall node is moved and deleted like an object, and a wall is deleted like one.
 	/// </summary>
 	public class MapEditorTool : MonoBehaviour
@@ -36,7 +38,7 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 			/// <summary>Place copies of the palette's selected object.</summary>
 			Place,
 
-			/// <summary>Draw walls between nodes on the ground.</summary>
+			/// <summary>Draw walls between nodes.</summary>
 			Wall
 		}
 
@@ -109,7 +111,7 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 		[SerializeField] private float distanceSpeed;
 
 		private MapObject currentSpawnObject;
-		private GameObject previewObject;
+		private PlacementHologram preview;
 		private float spawnTurnFromFacingUser;
 
 		private MapObject grabbedObject;
@@ -129,10 +131,7 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 
 		private static bool HandIsTheScreen => HandInput.FollowedCamera != null;
 
-		// a ray landing this near a node, along the ground, is on it
-		private const float WallNodeSnapRadius = .2f;
-		// how upright a surface must be to stand a wall on
-		private const float MinGroundUpness = .7f;
+		private const float FreeRayLength = 1f;
 		// a client's new node is missing from its map until the host's copy replaces it once more
 		private const float WallTipGraceSeconds = 2f;
 		// the node the wall being drawn starts from; 0 while none is
@@ -140,13 +139,14 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 		private float wallTipMissingSince = -1;
 		private int grabbedWallNode;
 		private Vector3? grabbedWallNodeAt;
-		private readonly RaycastHit[] groundHits = new RaycastHit[16];
+		private readonly RaycastHit[] dragHits = new RaycastHit[16];
 
 		private static MapWalls Walls => SpaceManager.Instance != null ? SpaceManager.Instance.Walls : null;
 
 		[SerializeField] private HandSubject handSubject;
 		public HandInput Hand => handSubject != null ? handSubject.Current : null;
 
+		[SerializeField] private Material hologramMaterial;
 		[SerializeField] private LineRenderer lineRenderer;
 		[SerializeField, Min(0)] private float lineStartOffset = 0.15f;
 
@@ -172,6 +172,7 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 
 		private void OnDestroy()
 		{
+			preview?.Dispose();
 			tools.Remove(this);
 			MapEditor.ActiveChanged -= gameObject.SetActive;
 		}
@@ -193,8 +194,7 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 			WallsView.Instance?.HidePreview();
 			WallsView.Instance?.SetHover(this, 0);
 
-			if (previewObject != null)
-				previewObject.SetActive(false);
+			preview?.Root.SetActive(false);
 		}
 
 		private void OnDominanceChanged() => ApplyMode(CurrentMode, SelectedObject);
@@ -214,10 +214,8 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 
 			currentSpawnObject = spawnObject;
 
-			if (previewObject)
-				Destroy(previewObject);
-
-			if (spawnObject != null) previewObject = InstantiateObjectAsPreview(spawnObject);
+			preview?.Dispose();
+			preview = null;
 		}
 
 		private Quaternion GetSpawnRotation(Vector3 spawnPosition)
@@ -326,51 +324,24 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 			CurrentMode == Mode.Wall && Walls != null && Walls.CanEdit &&
 			!handSubject.Current.InputBlocked && this == DominantHand;
 
-		private enum WallAim { Nothing, Unplaceable, Ground, Node }
-
-		/// <summary>
-		/// What the ray offers a wall: an existing node (<paramref name="node"/> set), ground to place one on, or a
-		/// surface that takes none, with <paramref name="position"/> on the ground below it.
-		/// </summary>
-		private WallAim AimForWall(out int node, out Vector3 position)
+		private int WallTarget(bool didHit, RaycastHit hit, out Vector3 position)
 		{
-			node = 0;
-			position = default;
-			if (Walls == null || !Raycast(out RaycastHit hit)) return WallAim.Nothing;
-
-			if (WallPiece.TryGet(hit.collider, out WallPiece piece))
+			if (didHit && WallPiece.TryGet(hit.collider, out WallPiece piece) && piece.IsNode &&
+			    Walls.TryGetNode(piece.Node, out WallNode pointed))
 			{
-				if (!piece.IsNode || !Walls.TryGetNode(piece.Node, out WallNode pointed)) return Unplaceable(hit, out position);
-				node = pointed.id;
 				position = pointed.position;
-				return WallAim.Node;
+				return pointed.id;
 			}
 
-			if (IsEditable(hit) || Vector3.Dot(hit.normal, Vector3.up) < MinGroundUpness) return Unplaceable(hit, out position);
-
-			if (Walls.TryFindNodeNear(hit.point, WallNodeSnapRadius, out WallNode near))
-			{
-				node = near.id;
-				position = near.position;
-				return WallAim.Node;
-			}
-
-			position = hit.point;
-			return WallAim.Ground;
-		}
-
-		private WallAim Unplaceable(RaycastHit hit, out Vector3 position)
-		{
-			const float clearOfSurface = .05f;
-			if (!TryRaycastGround(new Ray(hit.point + hit.normal * clearOfSurface, Vector3.down), out position))
-				position = hit.point;
-			return WallAim.Unplaceable;
+			position = didHit ? hit.point : transform.position + transform.forward * FreeRayLength;
+			return 0;
 		}
 
 		private void OnWallTap()
 		{
-			if (!CheckCanDrawWalls()) return;
-			if (AimForWall(out int node, out Vector3 position) is WallAim.Nothing or WallAim.Unplaceable) return;
+			if (!CheckCanDrawWalls() || grabbedWallNode != 0 || grabbedObject != null) return;
+			bool didHit = Raycast(out RaycastHit hit);
+			int node = WallTarget(didHit, hit, out Vector3 position);
 
 			if (wallTip == 0)
 			{
@@ -448,29 +419,26 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 				grabbedWallNodeAt = null;
 				return;
 			}
-			if (!TryRaycastGround(new Ray(transform.position, transform.forward), out Vector3 ground)) return;
-			grabbedWallNodeAt = ground;
-			Walls.PreviewMoveNode(grabbedWallNode, ground);
-		}
-
-		// the nearest upward surface along the ray that is neither a wall nor an object
-		private bool TryRaycastGround(Ray ray, out Vector3 point)
-		{
-			point = default;
-			int count = Physics.RaycastNonAlloc(ray, groundHits,
-				Mathf.Infinity, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+			// A moving node and the walls attached to it must not intercept their own drag.
+			Ray ray = new(transform.position, transform.forward);
+			int count = Physics.RaycastNonAlloc(ray, dragHits, Mathf.Infinity,
+				Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
 			float nearest = float.PositiveInfinity;
 			for (int i = 0; i < count; i++)
 			{
-				RaycastHit hit = groundHits[i];
-				if (hit.distance >= nearest || IsEditable(hit) || Vector3.Dot(hit.normal, Vector3.up) < MinGroundUpness) continue;
+				RaycastHit hit = dragHits[i];
+				if (hit.distance >= nearest) continue;
+				if (WallPiece.TryGet(hit.collider, out WallPiece piece) &&
+				    (piece.From == grabbedWallNode || piece.To == grabbedWallNode)) continue;
 				nearest = hit.distance;
-				point = hit.point;
 			}
-			return nearest < float.PositiveInfinity;
+
+			Vector3 target = ray.GetPoint(float.IsPositiveInfinity(nearest) ? FreeRayLength : nearest);
+			grabbedWallNodeAt = target;
+			Walls.PreviewMoveNode(grabbedWallNode, target);
 		}
 
-		private void UpdateWallPreview()
+		private void UpdateWallPreview(bool didHit, RaycastHit hit)
 		{
 			WallsView view = WallsView.Instance;
 			if (view == null) return;
@@ -482,32 +450,24 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 				else if (Time.unscaledTime - wallTipMissingSince > WallTipGraceSeconds) ForgetWallWork();
 			}
 
-			int node = 0;
-			Vector3 at = default;
-			WallAim aim = CheckCanDrawWalls() && grabbedWallNode == 0 && grabbedObject == null
-				? AimForWall(out node, out at) : WallAim.Nothing;
-			Vector3? from = wallTip != 0 && wallTip != node && Walls != null && Walls.TryGetNode(wallTip, out WallNode tip) ? tip.position : null;
-
-			switch (aim)
+			if (!CheckCanDrawWalls() || grabbedWallNode != 0 || grabbedObject != null)
 			{
-				case WallAim.Ground: view.ShowPreview(from, at, WallHeight); break;
-				case WallAim.Node: view.ShowJoinPreview(from, at, WallHeight); break;
-				case WallAim.Unplaceable: view.ShowInvalidPreview(at, WallHeight); break;
-				default: view.HidePreview(); break;
+				view.HidePreview();
+				return;
 			}
+
+			int node = WallTarget(didHit, hit, out Vector3 at);
+			Vector3? from = wallTip != 0 && wallTip != node && Walls.TryGetNode(wallTip, out WallNode tip)
+				? tip.position : null;
+			if (node != 0) view.ShowJoinPreview(from, at, WallHeight);
+			else view.ShowPreview(from, at, WallHeight);
 		}
 
-		// the node a press would act on
-		private int HoveredWallNode()
+		private int HoveredWallNode(bool didHit, RaycastHit hit)
 		{
 			if (grabbedWallNode != 0) return grabbedWallNode;
 			if (grabbedObject != null || Walls == null || !Walls.CanEdit || handSubject.Current.InputBlocked) return 0;
-			if (CheckCanDrawWalls())
-			{
-				AimForWall(out int node, out _);
-				return node;
-			}
-			return Raycast(out RaycastHit hit) && WallPiece.TryGet(hit.collider, out WallPiece piece) ? piece.Node : 0;
+			return didHit && WallPiece.TryGet(hit.collider, out WallPiece piece) ? piece.Node : 0;
 		}
 
 		// ------- per-frame ---------------------------------------
@@ -517,11 +477,11 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 			if (triggerIsHeld && HandIsTheScreen) TurnWithFingerSwipe();
 
 			if (grabbedWallNode != 0) CarryWallNode();
-			if (this == DominantHand) UpdateWallPreview();
-			WallsView.Instance?.SetHover(this, HoveredWallNode());
-
 			bool didHit = Raycast(out RaycastHit hit);
-			float lineDist = UpdateObjectTools(didHit, hit, didHit ? hit.distance : 1f);
+			if (this == DominantHand) UpdateWallPreview(didHit, hit);
+			WallsView.Instance?.SetHover(this, HoveredWallNode(didHit, hit));
+
+			float lineDist = UpdateObjectTools(didHit, hit, didHit ? hit.distance : FreeRayLength);
 
 			// a ray from the screen's own camera is seen end-on: the screen's dot shows where it points
 			lineRenderer.enabled = HandInput.FollowedCamera == null && !handSubject.Current.InputBlocked
@@ -536,8 +496,7 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 		{
 			if (grabbedObject != null)
 			{
-				if (previewObject != null)
-					previewObject.SetActive(false);
+				preview?.Root.SetActive(false);
 
 				if (grabbedObject.CanManage())
 				{
@@ -553,14 +512,18 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 					lineDist = grabDistance;
 				}
 			}
-			else if (previewObject != null)
+			else if (CheckCanPlace() && grabbedWallNode == 0)
 			{
 				spawnTurnFromFacingUser += rotationDelta * Time.deltaTime * rotationSpeed;
-
-				previewObject.transform.position = hit.point;
-				previewObject.transform.rotation = GetSpawnRotation(hit.point);
-				previewObject.SetActive(didHit && !IsEditable(hit) && CheckCanPlace());
+				if (didHit && !IsEditable(hit))
+				{
+					preview ??= CreatePreview(currentSpawnObject);
+					preview.Root.transform.SetPositionAndRotation(hit.point, GetSpawnRotation(hit.point));
+					preview.Root.SetActive(true);
+				}
+				else preview?.Root.SetActive(false);
 			}
+			else preview?.Root.SetActive(false);
 
 			return lineDist;
 		}
@@ -672,19 +635,9 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 			return Physics.Raycast(ray, out hit);
 		}
 
-		/// <summary>A placed object or a piece of wall: nothing is placed on it.</summary>
+		/// <summary>A placed object or a piece of wall blocks object placement.</summary>
 		private static bool IsEditable(RaycastHit hit) =>
 			hit.collider != null && (hit.collider.GetComponentInParent<MapObject>() != null || WallPiece.TryGet(hit.collider, out _));
-
-		private static readonly Type[] blacklistedPreviewComponents =
-		{
-			typeof(MonoBehaviour), typeof(Animator), typeof(Collider), typeof(Rigidbody)
-		};
-
-		private static readonly Type[] whiteListedPreviewComponents =
-		{
-			typeof(TeamColorer), typeof(TeamOwner)
-		};
 
 		public static bool SpawnMapObject(MapObject prefab, Vector3 position,
 			Quaternion rotation = default)
@@ -693,10 +646,24 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 				SpaceManager.Instance.Objects.RequestPlace(prefab, position, rotation);
 		}
 
-		private static GameObject InstantiateObjectAsPreview(MapObject obj)
+		private PlacementHologram CreatePreview(MapObject prefab)
 		{
-			GameObject preview = Instantiate(obj.Visuals);
-			return preview;
+			PlacementHologram hologram = new(prefab.Visuals, hologramMaterial);
+			if (prefab.TryGetComponent(out Base teamBase))
+				foreach (Transform copy in hologram.Root.transform)
+					teamBase.LowerPreview(copy);
+
+			// TeamColorer writes an opaque tint over the hologram material on startup.
+			foreach (TeamColorer colorer in hologram.Root.GetComponentsInChildren<TeamColorer>(true))
+				colorer.enabled = false;
+
+			if (prefab.TryGetComponent(out TeamOwner owner) && owner.Team != 0)
+			{
+				Color tint = Teams.Colors[owner.Team];
+				tint.a = hologramMaterial.GetColor("_BaseColor").a;
+				hologram.SetColor(tint);
+			}
+			return hologram;
 		}
 
 		#endregion

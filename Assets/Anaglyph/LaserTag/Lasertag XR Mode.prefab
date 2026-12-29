@@ -148,6 +148,7 @@ MonoBehaviour:
   distanceSpeed: 3
   handSubject: {fileID: 4690625453757267056}
   lineRenderer: {fileID: 7151539148833430239}
+  hologramMaterial: {fileID: 2100000, guid: 792f1f8f83e674f1c8a4ca4d0de81fd2, type: 2}
 --- !u!120 &7151539148833430239
 LineRenderer:
   serializedVersion: 3
@@ -616,6 +617,7 @@ MonoBehaviour:
   distanceSpeed: 3
   handSubject: {fileID: 4269192228584513475}
   lineRenderer: {fileID: 6259261133466939747}
+  hologramMaterial: {fileID: 2100000, guid: 792f1f8f83e674f1c8a4ca4d0de81fd2, type: 2}
 --- !u!120 &6259261133466939747
 LineRenderer:
   serializedVersion: 3

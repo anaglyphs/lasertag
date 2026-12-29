@@ -19,10 +19,6 @@ namespace Anaglyph.LaserTag.Weapons.Placers
 	[RequireComponent(typeof(HandSubject))]
 	public class PlacementGun : MonoBehaviour, IWeapon
 	{
-		private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
-		private const string HologramDepthPass = "SRPDefaultUnlit";
-		private const string HologramColorPass = "UniversalForward";
-
 		[Tooltip("A networked prefab with a Placeable, listed in the network object pool.")]
 		[SerializeField] private Placeable placeablePrefab;
 
@@ -70,9 +66,7 @@ namespace Anaglyph.LaserTag.Weapons.Placers
 		private bool placeRequested;
 
 		private HandSubject hand;
-		private GameObject hologram;
-		private Material hologramMaterialInstance;
-		private Material hologramDepthMaterial;
+		private PlacementHologram hologram;
 		private float turnInput;
 		private float turnFromAimDirection;
 
@@ -88,15 +82,13 @@ namespace Anaglyph.LaserTag.Weapons.Placers
 			TryGetComponent(out hand);
 			if (placeablePrefab != null) stock = PlacementStock.For(placeablePrefab, chargesPerLife, refill);
 			ShowCharges();
-			hologram = CreateHologram();
+			if (placeablePrefab == null || placeablePrefab.Visuals == null)
+				Debug.LogError($"'{name}' needs a placeable prefab with visuals to show where it places.", this);
+			else
+				hologram = new(placeablePrefab.Visuals, hologramMaterial);
 		}
 
-		private void OnDestroy()
-		{
-			if (hologram != null) Destroy(hologram);
-			if (hologramMaterialInstance != null) Destroy(hologramMaterialInstance);
-			if (hologramDepthMaterial != null) Destroy(hologramDepthMaterial);
-		}
+		private void OnDestroy() => hologram?.Dispose();
 
 		private void OnEnable()
 		{
@@ -111,7 +103,7 @@ namespace Anaglyph.LaserTag.Weapons.Placers
 			placeRequested = false;
 			turnInput = 0;
 			fits = false;
-			if (hologram != null) hologram.SetActive(false);
+			hologram?.Root.SetActive(false);
 			if (repairBeam != null) repairBeam.enabled = false;
 		}
 
@@ -171,7 +163,7 @@ namespace Anaglyph.LaserTag.Weapons.Placers
 		private void HideHologram()
 		{
 			fits = false;
-			if (hologram != null) hologram.SetActive(false);
+			hologram?.Root.SetActive(false);
 		}
 
 		private void UpdateRepair()
@@ -215,7 +207,7 @@ namespace Anaglyph.LaserTag.Weapons.Placers
 
 			if (!aimed)
 			{
-				if (hologram != null) hologram.SetActive(false);
+				hologram?.Root.SetActive(false);
 				return;
 			}
 
@@ -223,10 +215,10 @@ namespace Anaglyph.LaserTag.Weapons.Placers
 			fits = verdict == PlacementVerdict.Fits;
 
 			if (hologram == null) return;
-			hologram.SetActive(fits || hologramMaterialInstance != null);
-			hologram.transform.SetPositionAndRotation(placementPose.position, placementPose.rotation);
-			if (hologramMaterialInstance != null)
-				hologramMaterialInstance.SetColor(BaseColorId, fits ? fitsColor : doesNotFitColor);
+			hologram.Root.SetActive(fits || hologramMaterial != null);
+			hologram.Root.transform.SetPositionAndRotation(placementPose.position, placementPose.rotation);
+			if (hologramMaterial != null)
+				hologram.SetColor(fits ? fitsColor : doesNotFitColor);
 		}
 
 		/// <summary>Faces away from the player, turned by the stick, so it keeps its heading as the aim sweeps.</summary>
@@ -249,59 +241,6 @@ namespace Anaglyph.LaserTag.Weapons.Placers
 			stock.Spend(placed, maxStanding);
 			visual.PlayFire();
 			onPlace.Invoke();
-		}
-
-		/// <summary>
-		/// With a hologram material, the visuals are copied twice: one copy draws only depth, queued
-		/// before the other, which adds color only on the nearest surface. Every part's depth then
-		/// lands before any color, so separate meshes don't stack where they overlap either.
-		/// </summary>
-		private GameObject CreateHologram()
-		{
-			if (placeablePrefab == null || placeablePrefab.Visuals == null)
-			{
-				Debug.LogError($"'{name}' needs a placeable prefab with visuals to show where it places.", this);
-				return null;
-			}
-
-			GameObject root = new($"{placeablePrefab.name} Hologram");
-			root.SetActive(false);
-
-			if (hologramMaterial == null)
-			{
-				AddHologramCopy(root.transform, null);
-				return root;
-			}
-
-			hologramDepthMaterial = new Material(hologramMaterial);
-			hologramDepthMaterial.SetShaderPassEnabled(HologramColorPass, false);
-			hologramDepthMaterial.renderQueue = hologramMaterial.renderQueue - 1;
-
-			hologramMaterialInstance = new Material(hologramMaterial);
-			hologramMaterialInstance.SetShaderPassEnabled(HologramDepthPass, false);
-
-			AddHologramCopy(root.transform, hologramDepthMaterial);
-			AddHologramCopy(root.transform, hologramMaterialInstance);
-			return root;
-		}
-
-		private void AddHologramCopy(Transform root, Material material)
-		{
-			GameObject copy = Instantiate(placeablePrefab.Visuals, root, false);
-
-			// the gun's own aim ray must not land on its hologram
-			foreach (Collider collider in copy.GetComponentsInChildren<Collider>(true))
-				Destroy(collider);
-
-			foreach (Renderer renderer in copy.GetComponentsInChildren<Renderer>(true))
-			{
-				renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-				if (material == null) continue;
-
-				Material[] materials = new Material[renderer.sharedMaterials.Length];
-				for (int i = 0; i < materials.Length; i++) materials[i] = material;
-				renderer.sharedMaterials = materials;
-			}
 		}
 	}
 }

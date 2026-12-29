@@ -73,13 +73,25 @@ namespace Anaglyph.LaserTag.Objects.Gameplay.Base
 			meshLoweredFraction = Mathf.MoveTowards(meshLoweredFraction, lowered ? 1 : 0, step);
 			float eased = Mathf.SmoothStep(0, 1, meshLoweredFraction);
 
-			Transform mesh = meshRenderer.transform;
-			Vector3 scale = mesh.localScale;
-			scale.y = Mathf.Lerp(raisedMeshHeight, loweredMeshHeight, eased);
-			mesh.localScale = scale;
+			SetMeshHeight(meshRenderer.transform, Mathf.Lerp(raisedMeshHeight, loweredMeshHeight, eased));
 
 			foreach (RisingGlowRing ring in glowRings)
 				ring.Visibility = 1 - eased;
+		}
+
+		public void LowerPreview(Transform visuals)
+		{
+			// Each copy has the same direct children as the prefab's Visuals transform.
+			SetMeshHeight(visuals.GetChild(meshRenderer.transform.GetSiblingIndex()), loweredMeshHeight);
+			foreach (RisingGlowRing ring in visuals.GetComponentsInChildren<RisingGlowRing>(true))
+				ring.gameObject.SetActive(false);
+		}
+
+		private static void SetMeshHeight(Transform mesh, float height)
+		{
+			Vector3 scale = mesh.localScale;
+			scale.y = height;
+			mesh.localScale = scale;
 		}
 
 		private void AnimateWeaponRack(bool sunk)

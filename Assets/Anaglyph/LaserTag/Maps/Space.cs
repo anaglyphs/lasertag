@@ -175,7 +175,7 @@ namespace Anaglyph.LaserTag.Maps
 		}
 	}
 
-	/// <summary>A wall corner on the ground. Ids are unique within a map; 0 means none.</summary>
+	/// <summary>A wall endpoint. Ids are unique within a map; 0 means none.</summary>
 	[Serializable]
 	public struct WallNode
 	{

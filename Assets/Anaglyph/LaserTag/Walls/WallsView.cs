@@ -22,8 +22,6 @@ namespace Anaglyph.LaserTag.Walls
 		[SerializeField] private MeshFilter previewNode;
 		[SerializeField] private Color nodeColor = Color.grey;
 		[SerializeField] private Color hoveredNodeColor = Color.white;
-		[SerializeField] private Color validPlacementColor = Color.green;
-		[SerializeField] private Color invalidPlacementColor = Color.red;
 		[SerializeField] private float nodeDiameter = .2f;
 
 		// keeps a node's top from flickering against the top of its walls
@@ -43,9 +41,8 @@ namespace Anaglyph.LaserTag.Walls
 		private bool wallsHidden;
 
 		private readonly List<Mesh> meshes = new();
-		private MeshRenderer previewNodeRenderer;
 
-		private Material idleNode, hoveredNode, validPlacement, invalidPlacement;
+		private Material idleNode, hoveredNode;
 		// the node each pointer is on
 		private readonly Dictionary<object, int> hovers = new();
 
@@ -57,11 +54,8 @@ namespace Anaglyph.LaserTag.Walls
 			Instance = this;
 			idleNode = NodeMaterial(nodeColor);
 			hoveredNode = NodeMaterial(hoveredNodeColor);
-			validPlacement = NodeMaterial(validPlacementColor);
-			invalidPlacement = NodeMaterial(invalidPlacementColor);
 			InitializeMesh(previewWall);
 			InitializeMesh(previewNode);
-			previewNodeRenderer = previewNode.GetComponent<MeshRenderer>();
 			HidePreview();
 		}
 
@@ -83,8 +77,6 @@ namespace Anaglyph.LaserTag.Walls
 			foreach (Mesh mesh in meshes) Destroy(mesh);
 			Destroy(idleNode);
 			Destroy(hoveredNode);
-			Destroy(validPlacement);
-			Destroy(invalidPlacement);
 		}
 
 		private Material NodeMaterial(Color color)
@@ -113,7 +105,8 @@ namespace Anaglyph.LaserTag.Walls
 		/// <summary>Draws a new node at <paramref name="at"/>, walled to <paramref name="from"/> when there is one.</summary>
 		public void ShowPreview(Vector3? from, Vector3 at, float height)
 		{
-			ShowPreviewNode(at, height, validPlacement);
+			WallMesh.Cylinder(previewNode.sharedMesh, at, height + NodeRise, nodeDiameter);
+			previewNode.gameObject.SetActive(true);
 			ShowPreviewWall(from, at, height);
 		}
 
@@ -122,20 +115,6 @@ namespace Anaglyph.LaserTag.Walls
 		{
 			previewNode.gameObject.SetActive(false);
 			ShowPreviewWall(from, to, height);
-		}
-
-		/// <summary>Draws a node at <paramref name="at"/>, where none can be placed.</summary>
-		public void ShowInvalidPreview(Vector3 at, float height)
-		{
-			ShowPreviewNode(at, height, invalidPlacement);
-			previewWall.gameObject.SetActive(false);
-		}
-
-		private void ShowPreviewNode(Vector3 at, float height, Material material)
-		{
-			WallMesh.Cylinder(previewNode.sharedMesh, at, height + NodeRise, nodeDiameter);
-			previewNodeRenderer.sharedMaterial = material;
-			previewNode.gameObject.SetActive(true);
 		}
 
 		private void ShowPreviewWall(Vector3? from, Vector3 at, float height)

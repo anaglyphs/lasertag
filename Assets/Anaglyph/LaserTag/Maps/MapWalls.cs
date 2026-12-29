@@ -89,26 +89,6 @@ namespace Anaglyph.LaserTag.Maps
 			return false;
 		}
 
-		/// <summary>The nearest node within <paramref name="radius"/> of <paramref name="point"/>, measured along the ground.</summary>
-		public bool TryFindNodeNear(Vector3 point, float radius, out WallNode nearest)
-		{
-			nearest = default;
-			Map map = Map;
-			if (map == null) return false;
-			float best = radius * radius;
-			bool found = false;
-			foreach (WallNode node in map.wallNodes)
-			{
-				Vector3 offset = node.position - point;
-				offset.y = 0;
-				if (offset.sqrMagnitude > best) continue;
-				best = offset.sqrMagnitude;
-				nearest = node;
-				found = true;
-			}
-			return found;
-		}
-
 		/// <summary>How far <paramref name="point"/> is from the nearest wall's surface; 0 inside a wall, infinite with none.</summary>
 		public float Clearance(Vector3 point)
 		{
