@@ -51,13 +51,24 @@ namespace Anaglyph.XR
 		private bool trackingReady = true;
 		private bool awaitingSample;
 		private long validFrom = long.MinValue;
-		public bool TrackingReady => trackingReady;
+		public bool TrackingReady => trackingReady && AppFocus.IsFocused;
 		public event System.Action HistoryCleared = delegate { };
 
 		public void SetTrackingReady(bool ready)
 		{
 			trackingReady = ready;
+			ClearHistory();
+		}
+
+		private void OnApplicationFocus(bool focused)
+		{
+			if (AppFocus.IsLoss(focused)) ClearHistory();
+		}
+
+		private void ClearHistory()
+		{
 			count = 0;
+			LastCameraFrameTime = double.NegativeInfinity;
 			awaitingSample = true;
 			HistoryCleared();
 		}
@@ -90,7 +101,7 @@ namespace Anaglyph.XR
 
 		private void Capture()
 		{
-			if (!trackingReady || MainXRRig.Instance == null || SamplesAreCameraFrames) return;
+			if (!TrackingReady || MainXRRig.Instance == null || SamplesAreCameraFrames) return;
 
 			Transform ts = MainXRRig.TrackingSpace;
 			Transform cam = MainXRRig.Camera.transform;
@@ -106,7 +117,7 @@ namespace Anaglyph.XR
 		/// </summary>
 		public void AddCameraFrameSample(long timestampNs, Pose inCameraParent)
 		{
-			if (MainXRRig.Instance == null) return;
+			if (!TrackingReady || MainXRRig.Instance == null) return;
 			if (!SamplesAreCameraFrames)
 			{
 				SamplesAreCameraFrames = true;
@@ -163,7 +174,7 @@ namespace Anaglyph.XR
 		public bool TryGetLocalPose(long timestampNs, out Pose pose)
 		{
 			pose = default;
-			if (!trackingReady || awaitingSample || timestampNs < validFrom) return false;
+			if (!TrackingReady || awaitingSample || timestampNs < validFrom) return false;
 			if (SamplesAreCameraFrames) return TryInterpolatePose(timestampNs, out pose);
 
 			bool located = TryLocatePose(timestampNs, out pose);

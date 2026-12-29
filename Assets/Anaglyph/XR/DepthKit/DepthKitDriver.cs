@@ -155,11 +155,6 @@ namespace Anaglyph.XR.DepthKit
 			if (paused) Invalidate();
 		}
 
-		private void OnApplicationFocus(bool focused)
-		{
-			if (AppFocus.IsLoss(focused)) Invalidate();
-		}
-
 		private void Update()
 		{
 			// Some providers silently stop delivering callbacks when depth is lost.
@@ -185,7 +180,7 @@ namespace Anaglyph.XR.DepthKit
 
 		private void OnDepthFrame(AROcclusionFrameEventArgs args)
 		{
-			if (!AppFocus.IsFocused || (history && !history.TrackingReady))
+			if (history && !history.TrackingReady)
 			{
 				Invalidate();
 				return;
