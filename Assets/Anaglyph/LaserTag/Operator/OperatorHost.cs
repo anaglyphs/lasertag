@@ -41,30 +41,17 @@ namespace Anaglyph.LaserTag.Operator
 		/// <summary>The IP an operator reads out to the room, session up or not.</summary>
 		public static string LocalAddress => NetcodeManagement.GetLocalIPv4();
 
-		public static string SessionAddress
+		public static string SessionAddress => GetSessionAddress(LocalAddress);
+
+		public static string GetSessionAddress(string localAddress)
 		{
-			get
-			{
-				if (NetcodeManagement.State != NetcodeState.Connected)
-					return "";
-
-				NetworkTransport currentTransport =
-					NetworkManager.Singleton?.NetworkConfig?.NetworkTransport;
-
-				if (currentTransport == null)
-					return "";
-
-				// DistributedAuthorityTransport is internal, so identify it the same
-				// way as MultiplayerMenu rather than casting to an inaccessible type.
-				if (string.Equals(currentTransport.GetType().Name,
-					    "DistributedAuthorityTransport", StringComparison.Ordinal))
-					return MenuCopy.Format("OperatorMenu", "address.relay", NetcodeManagement.CurrentSessionName);
-
-				if (currentTransport is UnityTransport unityTransport)
-					return MenuCopy.Format("OperatorMenu", "address.lan", unityTransport.ConnectionData.Address);
-
-				return currentTransport.GetType().Name;
-			}
+			if (NetcodeManagement.State != NetcodeState.Connected) return "";
+			NetworkTransport currentTransport = NetworkManager.Singleton.NetworkConfig.NetworkTransport;
+			if (string.Equals(currentTransport.GetType().Name, "DistributedAuthorityTransport", StringComparison.Ordinal))
+				return MenuCopy.Format("OperatorMenu", "address.relay", NetcodeManagement.CurrentSessionName);
+			if (currentTransport is UnityTransport)
+				return string.IsNullOrEmpty(localAddress) ? "" : MenuCopy.Format("OperatorMenu", "address.lan", localAddress);
+			return currentTransport.GetType().Name;
 		}
 
 		/// <summary>
@@ -122,23 +109,26 @@ namespace Anaglyph.LaserTag.Operator
 			}
 		}
 
-		/// <summary>Empty while not hosting.</summary>
 		public static IReadOnlyList<ConnectedClient> GetConnectedClients()
 		{
-			NetworkManager manager = NetworkManager.Singleton;
-			if (manager == null || !manager.IsListening)
-				return Array.Empty<ConnectedClient>();
-
 			List<ConnectedClient> clients = new();
+			GetConnectedClients(clients);
+			return clients;
+		}
 
-			foreach (ulong clientId in manager.ConnectedClientsIds)
+		public static void GetConnectedClients(List<ConnectedClient> output)
+		{
+			output.Clear();
+			NetworkManager manager = NetworkManager.Singleton;
+			if (manager == null || !manager.IsListening) return;
+			IReadOnlyList<ulong> ids = manager.ConnectedClientsIds;
+			for (int i = 0; i < ids.Count; i++)
 			{
+				ulong clientId = ids[i];
 				PlayerAvatar.All.TryGetValue(clientId, out PlayerAvatar avatar);
-				clients.Add(new ConnectedClient(
+				output.Add(new ConnectedClient(
 					clientId, clientId == manager.LocalClientId, avatar));
 			}
-
-			return clients;
 		}
 	}
 }

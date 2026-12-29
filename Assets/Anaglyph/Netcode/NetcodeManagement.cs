@@ -96,6 +96,18 @@ namespace Anaglyph.Netcode
 		public static ISession CurrentSession { get; private set; }
 		public static string CurrentSessionName { get; private set; } = "";
 
+		public static string ConnectedLanHostAddress
+		{
+			get
+			{
+				if (!manager || !manager.IsConnectedClient || IsHosting ||
+					manager.NetworkConfig.UseCMBService || DirectSessionToken != "") return null;
+				string address = transport.ConnectionData.Address;
+				return IPAddress.TryParse(address, out IPAddress ip) && ip.AddressFamily == AddressFamily.InterNetwork &&
+					!ip.Equals(IPAddress.Any) ? address : null;
+			}
+		}
+
 		public static bool DirectHostingSupported => WifiDirectGroup.CanCreate;
 		public static bool DirectJoiningSupported => WifiDirectGroup.CanJoin;
 

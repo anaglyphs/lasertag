@@ -320,7 +320,8 @@ namespace Anaglyph.LaserTag
 			string previousPasswordHash = menuPasswordHash;
 			string previousPinnedAddress = pinnedHostAddress;
 			string previousDeclinedAddress = declinedHostAddress;
-			string incomingAddress = policy.hostAddress.ToString();
+			// A host listening on every adapter can advertise a different subnet from the one we reached.
+			string incomingAddress = NetcodeManagement.ConnectedLanHostAddress ?? policy.hostAddress.ToString();
 			bool operatorPinsToHost = policy.pinHeadsetsToHost != 0 &&
 			                           !string.IsNullOrEmpty(incomingAddress);
 			bool operatorRequiresPassword = policy.requireMenuPassword != 0 &&

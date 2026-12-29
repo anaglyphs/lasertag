@@ -3,7 +3,6 @@ using System.Net;
 using Anaglyph.Netcode;
 using Anaglyph.XR.QRCodes;
 using Unity.Netcode;
-using Unity.Netcode.Transports.UTP;
 using UnityEngine;
 
 namespace Anaglyph.LaserTag.Operator
@@ -43,27 +42,15 @@ namespace Anaglyph.LaserTag.Operator
 		public static string FormatRelayPayload(string roomCode) =>
 			string.IsNullOrWhiteSpace(roomCode) ? null : RelayPrefix + roomCode.Trim();
 
-		/// <summary>
-		/// Returns the QR payload for the current operator session (or local LAN address
-		/// when hosting has not started yet), or null if no address is available.
-		/// </summary>
-		public static string GetCurrentOperatorPayload()
+		public static string GetCurrentOperatorPayload() => GetCurrentOperatorPayload(OperatorHost.LocalAddress);
+
+		public static string GetCurrentOperatorPayload(string localAddress)
 		{
 			NetworkTransport transport = NetworkManager.Singleton?.NetworkConfig?.NetworkTransport;
-			if (NetcodeManagement.State == NetcodeState.Connected && transport != null)
-			{
-				if (string.Equals(transport.GetType().Name, "DistributedAuthorityTransport", StringComparison.Ordinal))
-					return FormatRelayPayload(NetcodeManagement.CurrentSessionName);
-
-				if (transport is UnityTransport unityTransport &&
-				    !string.IsNullOrWhiteSpace(unityTransport.ConnectionData.Address) &&
-				    unityTransport.ConnectionData.Address != NetcodeManagement.DefaultIP)
-				{
-					return FormatLanPayload(unityTransport.ConnectionData.Address);
-				}
-			}
-
-			return FormatLanPayload(OperatorHost.LocalAddress);
+			if (NetcodeManagement.State == NetcodeState.Connected && transport != null &&
+				string.Equals(transport.GetType().Name, "DistributedAuthorityTransport", StringComparison.Ordinal))
+				return FormatRelayPayload(NetcodeManagement.CurrentSessionName);
+			return FormatLanPayload(localAddress);
 		}
 
 		/// <summary>Generates a point-filtered QR code texture for <paramref name="payload"/>.</summary>
