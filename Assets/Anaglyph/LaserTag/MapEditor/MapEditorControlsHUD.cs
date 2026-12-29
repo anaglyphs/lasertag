@@ -49,26 +49,13 @@ namespace Anaglyph.LaserTag.MapEditor
 		private Label gripLabel;
 		private IndicatorRenderer indicators;
 		private bool projectionRequested;
-		private Color? projectionTint;
-		private Label projectionDepth;
-		private double? comparisonStart;
-		private Mesh[] comparisonGrids;
-		private int comparisonStep = -1;
-		private string comparisonLabel;
-		private string inactiveLabel;
 
 		private void Awake()
 		{
 			if (HandheldAR.IsActive) gameObject.SetActive(false);
 		}
 
-		private void Start()
-		{
-			if (Application.platform == RuntimePlatform.Android &&
-				(Debug.isDebugBuild || Application.identifier == "com.trev3d.lasertag.profiling"))
-				projectionTint = new Color(1f, 0.45f, 0.45f);
-			Bind();
-		}
+		private void Start() => Bind();
 
 		private void OnEnable()
 		{
@@ -85,7 +72,6 @@ namespace Anaglyph.LaserTag.MapEditor
 			deleteLabel = HUDElement.Require<Label>(this, "delete-callout");
 			triggerLabel = HUDElement.Require<Label>(this, "trigger-callout");
 			gripLabel = HUDElement.Require<Label>(this, "grip-callout");
-			projectionDepth = HUDElement.Require<Label>(this, "projection-depth");
 
 			HUDElement.SetDisplayed(controls, false);
 			HUDElement.SetDisplayed(callouts, false);
@@ -105,20 +91,8 @@ namespace Anaglyph.LaserTag.MapEditor
 			HUDElement.SetDisplayed(callouts, false);
 		}
 
-		private void OnDestroy()
-		{
-			if (comparisonGrids == null) return;
-			foreach (Mesh grid in comparisonGrids) Destroy(grid);
-		}
-
 		private void StopProjection()
 		{
-			if (comparisonStart.HasValue)
-			{
-				comparisonStart = null;
-				comparisonStep = -1;
-				HUDElement.SetDisplayed(projectionDepth, false);
-			}
 			if (!projectionRequested) return;
 			PassthroughStylingFeature.ClearProjectedSurface();
 			projectionRequested = false;
@@ -167,78 +141,10 @@ namespace Anaglyph.LaserTag.MapEditor
 			}
 
 			HUDElement.SetDisplayed(controls, false);
-			if (projectionTint.HasValue && controller.primaryButton.isPressed)
-			{
-				ShowDepthComparison();
-				return;
-			}
-
-			if (comparisonStart.HasValue) StopProjection();
 			HUDElement.SetDisplayed(callouts, true);
 			Pose panel = HandHUDPositioner.PoseBesideHand(hand, 0);
 			transform.SetPositionAndRotation(panel.position, panel.rotation);
 			DrawControls(hand, controller);
-		}
-
-		private void ShowDepthComparison()
-		{
-			// The last two grids straddle the Touch Plus model's 4,281 vertices.
-			comparisonGrids ??= new Mesh[] { CreateGrid(1), CreateGrid(4), CreateGrid(16), CreateGrid(64), CreateGrid(65) };
-			const double secondsPerDepth = 2.0;
-			comparisonStart ??= Time.unscaledTimeAsDouble;
-			double elapsed = Time.unscaledTimeAsDouble - comparisonStart.Value;
-			int step = (int)(elapsed / secondsPerDepth) % (comparisonGrids.Length * 2);
-			Mesh grid = comparisonGrids[step / 2];
-			bool near = step % 2 == 0;
-			if (step != comparisonStep)
-			{
-				// A rejected mesh must not disable the following density or the controller on release.
-				if (comparisonStep < 0 || step / 2 != comparisonStep / 2)
-					PassthroughStylingFeature.ClearProjectedSurface();
-				comparisonStep = step;
-				string depth = near ? "30 cm" : "2 m";
-				comparisonLabel = $"{depth}   {grid.GetIndexCount(0) / 3} tris";
-				inactiveLabel = comparisonLabel + "\nSPP inactive";
-			}
-
-			float distance = near ? 0.3f : 2f;
-			Transform head = MainXRRig.Camera.transform;
-			Pose plane = new(head.localPosition + head.localRotation * Vector3.forward * distance, head.localRotation);
-			projectionRequested = true;
-			bool submitted = PassthroughStylingFeature.ProjectSurface(grid,
-				Matrix4x4.Scale(new Vector3(0.8f, 0.4f, 1f)), plane, distance, projectionTint);
-
-			HUDElement.SetDisplayed(callouts, false);
-			HUDElement.SetDisplayed(projectionDepth, true);
-			transform.SetPositionAndRotation(head.TransformPoint(0, 0.21f, 0.8f), head.rotation);
-			// The first submission result arrives on the render thread after the mesh changes.
-			projectionDepth.text = submitted || elapsed % (2 * secondsPerDepth) < 0.15 ? comparisonLabel : inactiveLabel;
-		}
-
-		private static Mesh CreateGrid(int divisions)
-		{
-			int stride = divisions + 1;
-			Vector3[] vertices = new Vector3[stride * stride];
-			int[] indices = new int[divisions * divisions * 6];
-			int index = 0;
-			for (int y = 0; y <= divisions; y++)
-			{
-				for (int x = 0; x <= divisions; x++)
-				{
-					int corner = y * stride + x;
-					vertices[corner] = new Vector3((float)x / divisions - 0.5f, (float)y / divisions - 0.5f, 0);
-					if (x == divisions || y == divisions) continue;
-
-					indices[index++] = corner;
-					indices[index++] = corner + stride;
-					indices[index++] = corner + 1;
-					indices[index++] = corner + stride;
-					indices[index++] = corner + stride + 1;
-					indices[index++] = corner + 1;
-				}
-			}
-
-			return new Mesh { name = $"SPP grid {divisions}x{divisions}", vertices = vertices, triangles = indices };
 		}
 
 		private void DrawControls(HandInput hand, TouchPlus controller)
@@ -250,8 +156,7 @@ namespace Anaglyph.LaserTag.MapEditor
 			if (PassthroughStylingFeature.SupportsProjection)
 			{
 				projectionRequested = true;
-				PassthroughStylingFeature.ProjectSurface(controllerMesh, ModelToGrip,
-					new Pose(hand.Position, hand.Rotation), colorScale: projectionTint);
+				PassthroughStylingFeature.ProjectSurface(controllerMesh, ModelToGrip, new Pose(hand.Position, hand.Rotation));
 			}
 			else StopProjection();
 
