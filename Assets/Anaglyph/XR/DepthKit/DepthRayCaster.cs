@@ -26,6 +26,7 @@ namespace Anaglyph.XR.DepthKit
 		private readonly Vector4[] originData, directionData;
 		private readonly Matrix4x4[] capturedProjection = new Matrix4x4[2];
 		private readonly Matrix4x4[] capturedTrackingView = new Matrix4x4[2];
+		private readonly Matrix4x4[] liveTrackingView = new Matrix4x4[2];
 		private RenderTexture capturedDepth;
 		private bool captured;
 		private bool casting;
@@ -80,17 +81,21 @@ namespace Anaglyph.XR.DepthKit
 			return true;
 		}
 
-		public Awaitable<Vector4[]> CastCapturedAsync(IReadOnlyList<Ray> trackingRays) => CastAsync(trackingRays, true);
+		private enum Frame { World, Tracking, CapturedTracking }
+
+		public Awaitable<Vector4[]> CastCapturedAsync(IReadOnlyList<Ray> trackingRays) => CastAsync(trackingRays, Frame.CapturedTracking);
+		public Awaitable<Vector4[]> CastTrackingAsync(IReadOnlyList<Ray> trackingRays) => CastAsync(trackingRays, Frame.Tracking);
 
 		/// <summary>
 		/// One world-space hit per ray, at most <c>capacity</c> rays, w = 1 where it met a surface.
 		/// Null when there is no depth frame to cast against.
 		/// </summary>
-		public Awaitable<Vector4[]> CastAsync(IReadOnlyList<Ray> rays) => CastAsync(rays, false);
+		public Awaitable<Vector4[]> CastAsync(IReadOnlyList<Ray> rays) => CastAsync(rays, Frame.World);
 
-		private async Awaitable<Vector4[]> CastAsync(IReadOnlyList<Ray> rays, bool useCapture)
+		private async Awaitable<Vector4[]> CastAsync(IReadOnlyList<Ray> rays, Frame frame)
 		{
 			if (disposed || casting || !origins.IsValid()) return null;
+			bool useCapture = frame == Frame.CapturedTracking;
 			if (useCapture)
 			{
 				if (!captured || !capturedDepth || !capturedDepth.IsCreated()) return null;
@@ -107,13 +112,20 @@ namespace Anaglyph.XR.DepthKit
 			}
 
 			DepthKitDriver depth = DepthKitDriver.Instance;
+			Matrix4x4[] view = useCapture ? capturedTrackingView : depth.View;
+			if (frame == Frame.Tracking)
+			{
+				for (int eye = 0; eye < 2; eye++)
+					liveTrackingView[eye] = depth.View[eye] * depth.TrackingToWorld;
+				view = liveTrackingView;
+			}
 			origins.SetData(originData, 0, 0, count);
 			directions.SetData(directionData, 0, 0, count);
 			compute.SetInt(rayCountID, count);
 			compute.SetVector(rayRangeID, RayRange);
 			compute.SetVector(surfaceToleranceID, SurfaceTolerance);
 			compute.SetMatrixArray(DepthKitDriver.projID, useCapture ? capturedProjection : depth.Proj);
-			compute.SetMatrixArray(DepthKitDriver.viewID, useCapture ? capturedTrackingView : depth.View);
+			compute.SetMatrixArray(DepthKitDriver.viewID, view);
 			castKernel.Bind(DepthKitDriver.depthTexID, useCapture ? capturedDepth : depth.DepthTex);
 			castKernel.Bind(rayOriginsID, origins);
 			castKernel.Bind(rayDirectionsID, directions);

@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using Anaglyph.XR.DepthKit;
 using Anaglyph.XR.VisualLocalization;
+using Unity.Mathematics;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -41,7 +42,10 @@ namespace Anaglyph.XR.SharedSpaces
 		private float[] dotBornAt;
 		private bool[] dotIsRecognized;
 		private int nextRecognizedDot, nextSeenDot;
-		private readonly List<int> viewFeatures = new(), unrecognizedFeatures = new();
+		private readonly List<SeenFeature> viewFeatures = new();
+		private readonly List<int> unrecognizedFeatures = new();
+		private readonly Dictionary<float2, float> recognizedRangeByPixel = new();
+		private int generation;
 		private bool hasDots;
 		private Vector3[] vertices;
 		private Color32[] colors;
@@ -62,7 +66,6 @@ namespace Anaglyph.XR.SharedSpaces
 			colors = new Color32[maxDots * 4];
 			mesh = CreateQuadMesh(maxDots);
 			material = new Material(dotShader) { mainTexture = dotTexture };
-			localizer.FeaturesSeen += OnFeaturesSeen;
 			if (depthRayCast == null || !SystemInfo.supportsComputeShaders) return;
 			try
 			{
@@ -75,9 +78,33 @@ namespace Anaglyph.XR.SharedSpaces
 			}
 		}
 
+		private void Start() => Subscribe();
+
+		private void OnEnable()
+		{
+			if (didStart) Subscribe();
+		}
+
+		private void Subscribe()
+		{
+			localizer.FeaturesSeen += OnFeaturesSeen;
+			localizer.Map.GenerationChanged += ClearDots;
+			provider.Alignment.TrackingInvalidated += ClearDots;
+		}
+
+		private void OnDisable()
+		{
+			if (didStart)
+			{
+				localizer.FeaturesSeen -= OnFeaturesSeen;
+				localizer.Map.GenerationChanged -= ClearDots;
+				provider.Alignment.TrackingInvalidated -= ClearDots;
+			}
+			ClearDots();
+		}
+
 		private void OnDestroy()
 		{
-			if (localizer) localizer.FeaturesSeen -= OnFeaturesSeen;
 			depthRayCaster?.Dispose();
 			depthRayCaster = null;
 			Destroy(mesh);
@@ -117,47 +144,63 @@ namespace Anaglyph.XR.SharedSpaces
 
 		private int RecognizedDotSlots => maxDots - seenDotSlots;
 
-		// every recognized feature, then an even sample of the rest
-		private void PickViewFeatures(SeenFeature[] features)
+		private const float MinRangedInverseDepth = 1f / 30f, MaxRangedInverseDepthSigmaShare = 0.5f;
+
+		private void PickViewFeatures(VisualQuery query, IReadOnlyList<Correspondence> matches)
 		{
-			viewFeatures.Clear();
-			unrecognizedFeatures.Clear();
-			for (int i = 0; i < features.Length; i++)
+			recognizedRangeByPixel.Clear();
+			for (int i = 0; i < matches.Count; i++)
 			{
-				if (!features[i].recognized) unrecognizedFeatures.Add(i);
-				else if (viewFeatures.Count < RecognizedDotSlots) viewFeatures.Add(i);
+				Correspondence match = matches[i];
+				if (match.camera != 0) continue;
+				bool ranged = match.inverseDepth > MinRangedInverseDepth &&
+					match.inverseDepthSigma < MaxRangedInverseDepthSigmaShare * match.inverseDepth;
+				recognizedRangeByPixel[match.pixel] = ranged ? 1f / match.inverseDepth : 0;
 			}
 
-			int seenCount = Mathf.Min(seenDotsPerView, seenDotSlots, unrecognizedFeatures.Count);
+			viewFeatures.Clear();
+			unrecognizedFeatures.Clear();
+			for (int i = 0; i < query.features.Count; i++)
+			{
+				float2 pixel = query.features.keypoints[i];
+				if (!recognizedRangeByPixel.TryGetValue(pixel, out float range)) unrecognizedFeatures.Add(i);
+				else if (viewFeatures.Count < RecognizedDotSlots)
+					viewFeatures.Add(new SeenFeature { ray = query.intrinsics.Ray(pixel), range = range, recognized = true });
+			}
+
+			int seenCount = Mathf.Min(seenDotsPerView, Mathf.Min(seenDotSlots, unrecognizedFeatures.Count));
 			if (seenCount == 0) return;
 			float stride = unrecognizedFeatures.Count / (float)seenCount;
-			float offset = Random.value * stride;
+			float offset = UnityEngine.Random.value * stride;
 			for (int k = 0; k < seenCount; k++)
-				viewFeatures.Add(unrecognizedFeatures[Mathf.Min((int)(offset + k * stride), unrecognizedFeatures.Count - 1)]);
+			{
+				int index = unrecognizedFeatures[Mathf.Min((int)(offset + k * stride), unrecognizedFeatures.Count - 1)];
+				viewFeatures.Add(new SeenFeature { ray = query.intrinsics.Ray(query.features.keypoints[index]) });
+			}
 		}
 
-		private async void OnFeaturesSeen(Pose cameraInWorld, SeenFeature[] features)
+		private void OnFeaturesSeen(VisualQuery query, IReadOnlyList<Correspondence> matches)
 		{
-			Transform trackingSpace = MainXRRig.TrackingSpace;
-			if (casting || trackingSpace == null || !VisualAlignmentUnaligned) return;
+			if (casting || query?.features == null || query.features.Count == 0 || !MainXRRig.TrackingSpace ||
+				!VisualAlignmentUnaligned) return;
+			PickViewFeatures(query, matches);
+			if (viewFeatures.Count > 0) PlaceDotsAsync(query.cameraInTrackingSpace, generation).RunUntilCancelled();
+		}
 
-			PickViewFeatures(features);
-			if (viewFeatures.Count == 0) return;
-			int[] picked = viewFeatures.ToArray();
-
-			// held in tracking space, which moves with the room, while the depth frame is fetched
-			Pose cameraInTrackingSpace = new(trackingSpace.InverseTransformPoint(cameraInWorld.position), Quaternion.Inverse(trackingSpace.rotation) * cameraInWorld.rotation);
-			rays.Clear();
-			foreach (int i in picked)
-				rays.Add(new Ray(cameraInWorld.position, cameraInWorld.rotation * features[i].ray));
-
+		private async Awaitable PlaceDotsAsync(Pose camera, int capturedGeneration)
+		{
+			System.Threading.CancellationToken cancellation = destroyCancellationToken;
 			Vector4[] depthHits = null;
 			if (depthRayCaster != null && DepthRayCaster.CanCast)
 			{
+				rays.Clear();
+				foreach (SeenFeature feature in viewFeatures)
+					rays.Add(new Ray(camera.position, camera.rotation * feature.ray));
+
 				casting = true;
 				try
 				{
-					depthHits = await depthRayCaster.CastAsync(rays);
+					depthHits = await depthRayCaster.CastTrackingAsync(rays);
 				}
 				finally
 				{
@@ -165,17 +208,15 @@ namespace Anaglyph.XR.SharedSpaces
 				}
 			}
 
-			trackingSpace = MainXRRig.TrackingSpace;
-			if (!this || trackingSpace == null || !VisualAlignmentUnaligned) return;
-
-			Matrix4x4 worldToTrackingSpace = trackingSpace.worldToLocalMatrix;
-			for (int k = 0; k < picked.Length; k++)
+			cancellation.ThrowIfCancellationRequested();
+			if (generation != capturedGeneration || !VisualAlignmentUnaligned) return;
+			for (int k = 0; k < viewFeatures.Count; k++)
 			{
-				SeenFeature feature = features[picked[k]];
+				SeenFeature feature = viewFeatures[k];
 				if (depthHits != null && k < depthHits.Length && depthHits[k].w > 0)
-					AddDot(worldToTrackingSpace.MultiplyPoint3x4(depthHits[k]), feature.recognized);
+					AddDot(depthHits[k], feature.recognized);
 				else if (feature.range > 0)
-					AddDot(cameraInTrackingSpace.position + cameraInTrackingSpace.rotation * feature.ray * feature.range, feature.recognized);
+					AddDot(camera.position + camera.rotation * feature.ray * feature.range, feature.recognized);
 			}
 		}
 
@@ -202,6 +243,7 @@ namespace Anaglyph.XR.SharedSpaces
 
 		private void ClearDots()
 		{
+			generation++;
 			System.Array.Fill(dotBornAt, float.NegativeInfinity);
 			hasDots = false;
 		}
