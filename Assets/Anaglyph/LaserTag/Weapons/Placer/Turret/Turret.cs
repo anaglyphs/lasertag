@@ -64,7 +64,7 @@ namespace Anaglyph.LaserTag.Weapons.Placers
 		private float aimYaw, aimPitch;
 		private float nextTargetSearch;
 		private float nextShot;
-		private readonly RaycastHit[] sightHits = new RaycastHit[16];
+		private RaycastHit[] sightHits = new RaycastHit[16];
 
 		private float BuildProgress => buildSeconds <= 0 ? 1 :
 			Mathf.Clamp01((SharedNetworkTime.TimeAsFloat - buildStartSync.Value) / buildSeconds);
@@ -258,8 +258,14 @@ namespace Anaglyph.LaserTag.Weapons.Placers
 		private bool TryCastSight(Vector3 origin, Vector3 direction, float distance, out RaycastHit nearest)
 		{
 			nearest = default;
-			int count = Physics.RaycastNonAlloc(origin, direction, sightHits, distance, sightBlockers,
-				QueryTriggerInteraction.Ignore);
+			Ray ray = new(origin, direction);
+			int count;
+			while (true)
+			{
+				count = Physics.RaycastNonAlloc(ray, sightHits, distance, sightBlockers, QueryTriggerInteraction.Ignore);
+				if (count < sightHits.Length) break;
+				System.Array.Resize(ref sightHits, sightHits.Length * 2);
+			}
 
 			bool found = false;
 			for (int i = 0; i < count; i++)
@@ -271,7 +277,10 @@ namespace Anaglyph.LaserTag.Weapons.Placers
 				found = true;
 			}
 
-			return found;
+			if (!ScanCover.TryBackface(ray, found ? nearest.distance : distance, sightBlockers, out RaycastHit backface))
+				return found;
+			nearest = backface;
+			return true;
 		}
 	}
 }

@@ -228,7 +228,7 @@ MonoBehaviour:
       m_Bits: 64
     blockingLayers:
       serializedVersion: 2
-      m_Bits: 65
+      m_Bits: 1089
   visuals: {fileID: 2534334263209752042}
 --- !u!114 &4186695243686513212
 MonoBehaviour:

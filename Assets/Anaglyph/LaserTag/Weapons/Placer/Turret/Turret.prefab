@@ -422,7 +422,7 @@ MonoBehaviour:
       m_Bits: 64
     blockingLayers:
       serializedVersion: 2
-      m_Bits: 65
+      m_Bits: 1089
   visuals: {fileID: 586172826276548959}
 --- !u!114 &9127820513007548483
 MonoBehaviour:
@@ -529,7 +529,7 @@ MonoBehaviour:
   aimBelowHead: 0
   sightBlockers:
     serializedVersion: 2
-    m_Bits: 65
+    m_Bits: 1089
   fireSound: {fileID: 8300000, guid: 49adec157a499594ca49a17e286c4bb2, type: 3}
   fireSoundFullVolumeDistance: 4
   onBuilt:

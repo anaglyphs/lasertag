@@ -66,6 +66,7 @@ namespace Anaglyph.LaserTag.Weapons.Placers
 		private bool placeRequested;
 
 		private HandSubject hand;
+		private MuzzleWallCheck muzzleCheck;
 		private PlacementHologram hologram;
 		private float turnInput;
 		private float turnFromAimDirection;
@@ -80,6 +81,7 @@ namespace Anaglyph.LaserTag.Weapons.Placers
 		private void Awake()
 		{
 			TryGetComponent(out hand);
+			muzzleCheck = new MuzzleWallCheck(muzzle);
 			if (placeablePrefab != null) stock = PlacementStock.For(placeablePrefab, chargesPerLife, refill);
 			ShowCharges();
 			if (placeablePrefab == null || placeablePrefab.Visuals == null)
@@ -139,6 +141,14 @@ namespace Anaglyph.LaserTag.Weapons.Placers
 
 			ShowCharges();
 
+			if (muzzleCheck.IsBlocked)
+			{
+				placeRequested = false;
+				HideHologram();
+				if (repairBeam != null) repairBeam.enabled = false;
+				return;
+			}
+
 			if (IsRepairing)
 			{
 				placeRequested = false;
@@ -172,8 +182,7 @@ namespace Anaglyph.LaserTag.Weapons.Placers
 			if (repairBeam != null) repairBeam.enabled = beaming;
 			if (!beaming) return;
 
-			bool hitSomething = Physics.Raycast(muzzle.position, muzzle.forward, out RaycastHit hit, repairRange,
-				repairBeamBlockers, QueryTriggerInteraction.Ignore);
+			bool hitSomething = TryAim(repairRange, repairBeamBlockers, out RaycastHit hit);
 
 			if (repairBeam != null)
 			{
@@ -196,14 +205,23 @@ namespace Anaglyph.LaserTag.Weapons.Placers
 
 		private bool CanPlace => Charges > 0 && MainPlayer.Instance != null && MainPlayer.Instance.CanFire;
 
+		private bool TryAim(float range, int layers, out RaycastHit hit)
+		{
+			Ray ray = new(muzzle.position, muzzle.forward);
+			bool found = Physics.Raycast(ray, out hit, range, layers, QueryTriggerInteraction.Ignore);
+			if (!ScanCover.TryBackface(ray, found ? hit.distance : range, layers, out RaycastHit backface))
+				return found;
+			hit = backface;
+			return true;
+		}
+
 		private void UpdateHologram()
 		{
 			fits = false;
 			if (placeablePrefab == null) return;
 			PlacementRules rules = placeablePrefab.Rules;
 			RaycastHit aim = default;
-			bool aimed = CanPlace && Physics.Raycast(muzzle.position, muzzle.forward, out aim, maxRange,
-				rules.supportLayers | rules.blockingLayers, QueryTriggerInteraction.Ignore);
+			bool aimed = CanPlace && TryAim(maxRange, rules.supportLayers | rules.blockingLayers, out aim);
 
 			if (!aimed)
 			{
@@ -231,7 +249,7 @@ namespace Anaglyph.LaserTag.Weapons.Placers
 
 		public void Place()
 		{
-			if (!fits || !CanPlace)
+			if (!fits || !CanPlace || muzzleCheck.IsBlocked)
 				return;
 
 			NetworkObject placed = NetworkObjectPool.Instance.GetNetworkObject(

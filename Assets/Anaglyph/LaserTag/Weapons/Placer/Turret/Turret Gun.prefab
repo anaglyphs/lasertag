@@ -141,7 +141,7 @@ MonoBehaviour:
   secondsBetweenRepairs: 0.25
   repairBeamBlockers:
     serializedVersion: 2
-    m_Bits: 65
+    m_Bits: 1089
   repairBeam: {fileID: 5140822442869360976}
   onRepair:
     m_PersistentCalls:
