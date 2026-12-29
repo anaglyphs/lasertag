@@ -6,6 +6,7 @@ using Anaglyph.XR.Input;
 using UnityEngine;
 using UnityEngine.UIElements;
 using UnityEngine.XR;
+using UnityEngine.XR.ARFoundation;
 using TouchPlus = UnityEngine.XR.OpenXR.Features.Interactions.MetaQuestTouchPlusControllerProfile.QuestTouchPlusController;
 
 namespace Anaglyph.LaserTag.MapEditor
@@ -21,6 +22,7 @@ namespace Anaglyph.LaserTag.MapEditor
 		[SerializeField] private Mesh leftController;
 		[SerializeField] private Mesh rightController;
 		[SerializeField] private Material controllerOccluder;
+		[SerializeField] private bool projectCameraFrames = true;
 
 		// Meta XR Core v210 meshes use centimetres in OVRControllerPrefab space.
 		private static readonly Matrix4x4 ModelToGrip = Matrix4x4.TRS(
@@ -48,13 +50,19 @@ namespace Anaglyph.LaserTag.MapEditor
 		private Label triggerLabel;
 		private Label gripLabel;
 		private IndicatorRenderer indicators;
+		private ControllerProjection projection;
 
 		private void Awake()
 		{
 			if (HandheldAR.IsActive) gameObject.SetActive(false);
 		}
 
-		private void Start() => Bind();
+		private void Start()
+		{
+			projection = new ControllerProjection(FindFirstObjectByType<ARCameraManager>(), HeadPoseHistory.Instance,
+				controllerOccluder);
+			Bind();
+		}
 
 		private void OnEnable()
 		{
@@ -79,14 +87,22 @@ namespace Anaglyph.LaserTag.MapEditor
 			MenuCopy.SetBinding(gripLabel, "text", "Map", "controls.callout.grab");
 			SetMode(MapEditorTool.CurrentMode);
 			MapEditorTool.ModeChanged += SetMode;
+			MainXRRig.Recentered += projection.Clear;
 		}
 
 		private void OnDisable()
 		{
 			if (!didStart) return;
 			MapEditorTool.ModeChanged -= SetMode;
+			MainXRRig.Recentered -= projection.Clear;
+			projection.Release();
 			HUDElement.SetDisplayed(controls, false);
 			HUDElement.SetDisplayed(callouts, false);
+		}
+
+		private void OnApplicationPause(bool paused)
+		{
+			if (paused && didStart) projection.Release();
 		}
 
 		private void SetMode(MapEditorTool.Mode mode)
@@ -113,6 +129,8 @@ namespace Anaglyph.LaserTag.MapEditor
 			HandInput hand = tool != null && tool.isActiveAndEnabled ? tool.Hand : null;
 			if (hand == null || !hand.IsTracking || MainXRRig.Instance == null)
 			{
+				if (MapEditor.IsActive) projection.Clear();
+				else projection.Release();
 				HUDElement.SetDisplayed(controls, false);
 				HUDElement.SetDisplayed(callouts, false);
 				return;
@@ -122,6 +140,7 @@ namespace Anaglyph.LaserTag.MapEditor
 			if (hand.PoseDevice is not TouchPlus controller || (hand.TrackingState & pose) != pose ||
 				MountedPeripheral.IsMountedOn(hand.Handedness))
 			{
+				projection.Clear();
 				HUDElement.SetDisplayed(callouts, false);
 				HUDElement.SetDisplayed(controls, true);
 				Pose beside = HandHUDPositioner.PoseBesideHand(hand, fallbackOffset * HandHUDPositioner.ControllerSide);
@@ -142,8 +161,12 @@ namespace Anaglyph.LaserTag.MapEditor
 			Quaternion gripRotation = camera.transform.parent.rotation * hand.Rotation;
 			bool left = hand.Handedness == Handedness.Left;
 			Matrix4x4 gripToWorld = Matrix4x4.TRS(transform.position, gripRotation, Vector3.one);
+			Mesh model = left ? leftController : rightController;
+			Material surface = projectCameraFrames
+				? projection.Update(left, gripToWorld, ModelToGrip, model.bounds)
+				: controllerOccluder;
 			indicators ??= new IndicatorRenderer();
-			indicators.DrawMesh(camera, left ? leftController : rightController, controllerOccluder,
+			indicators.DrawMesh(camera, model, surface,
 				gripToWorld * ModelToGrip, Color.white, gameObject.layer);
 
 			if (MapEditorTool.CurrentMode != MapEditorTool.Mode.Wall)

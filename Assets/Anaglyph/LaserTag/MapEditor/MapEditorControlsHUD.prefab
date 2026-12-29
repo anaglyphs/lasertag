@@ -72,6 +72,7 @@ MonoBehaviour:
   leftController: {fileID: -1318633201023460034, guid: 2b1aaafc31655024394d83dc00911c1c, type: 3}
   rightController: {fileID: 1551496305373071002, guid: deed68a7fd2e9234899298cf80fae7ad, type: 3}
   controllerOccluder: {fileID: 2100000, guid: 17852a2f5479437f9aa855e395df660f, type: 2}
+  projectCameraFrames: 1
   thumbstick: {x: 0.00642, y: -0.02022, z: 0.0594}
   secondaryButton: {x: -0.01544, y: -0.01918, z: 0.05262}
   trigger: {x: -0.01188, y: -0.04652, z: 0.05637}
