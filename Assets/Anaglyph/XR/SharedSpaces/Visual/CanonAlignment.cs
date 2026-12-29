@@ -68,6 +68,7 @@ namespace Anaglyph.XR.SharedSpaces
 		/// sensed in the old frame is gone with it, and the role's own alignment is taken again.
 		/// </summary>
 		public event Action FrameAbandoned = delegate { };
+		public event Action TrackingInvalidated = delegate { };
 
 		public bool IsRunning => CurrentPhase != Phase.Stopped;
 
@@ -202,10 +203,13 @@ namespace Anaglyph.XR.SharedSpaces
 
 		// ---- relocalization ----------------------------------------------------
 
-		private void OnRecentered()
+		private void OnRecentered() => InvalidateTracking("recenter");
+
+		internal void InvalidateTracking(string why)
 		{
 			FrameEpoch++;
-			if (CurrentPhase == Phase.Aligned) BeginRelocalize("recenter");
+			TrackingInvalidated.Invoke();
+			if (CurrentPhase == Phase.Aligned) BeginRelocalize(why);
 		}
 
 		// the colocator drops to Lost on tracking loss, sleep and recenter; the alignment
@@ -258,7 +262,7 @@ namespace Anaglyph.XR.SharedSpaces
 			else if (state == ColocationAlignmentState.Lost && alignmentApplied && CurrentPhase == Phase.Aligned)
 			{
 				alignmentApplied = false;
-				BeginRelocalize("tracking lost");
+				InvalidateTracking("tracking lost");
 			}
 		}
 	}

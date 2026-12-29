@@ -14,6 +14,7 @@ namespace Anaglyph.LaserTag
 	/// shows spaces, and tracks whether the rig stands in the shown space's frame.
 	/// </summary>
 	/// <remarks>Awake touches only this component's own fields, so dependents can wire up in Start.</remarks>
+	[DefaultExecutionOrder(-900)]
 	public class ColocationManager : MonoBehaviour, IInternetAccess
 	{
 		public static ColocationManager Instance { get; private set; }
@@ -32,7 +33,7 @@ namespace Anaglyph.LaserTag
 		public static event Action<bool> LocalizedChanged = delegate { };
 
 		/// <summary>The headset is focused and head-tracked: its frame means something.</summary>
-		public static bool TrackingReady => AppFocus.IsFocused && PlayerHeadsetStatus.HeadTrackingReady;
+		public static bool TrackingReady => (Instance == null || !Instance.paused) && AppFocus.IsFocused && PlayerHeadsetStatus.HeadTrackingReady;
 
 		/// <summary>
 		/// In a session whose authority has told this device it can't reach the internet: it
@@ -72,6 +73,7 @@ namespace Anaglyph.LaserTag
 		private readonly SyncVariable<bool> authorityHasInternet = new("colocation.authorityHasInternet", true);
 		private float nextInternetCheck;
 		private readonly SyncVariable<bool> authoritySharesAnchors = new("colocation.authoritySharesAnchors", true);
+		private bool paused, trackingInterrupted;
 		private bool authorityWasOffline;
 		private bool authoritySharedNoAnchors;
 
@@ -122,12 +124,26 @@ namespace Anaglyph.LaserTag
 
 		private void OnApplicationFocus(bool focused)
 		{
-			if (AppFocus.IsLoss(focused)) TrackingOriginChanged();
+			if (AppFocus.IsLoss(focused)) trackingInterrupted = true;
 		}
 
 		private void OnApplicationPause(bool paused)
 		{
-			if (paused) TrackingOriginChanged();
+			this.paused = paused;
+			if (paused) trackingInterrupted = true;
+		}
+
+		private void Update()
+		{
+			// Pause and resume can arrive without a frame between them. Let pause saves finish first.
+			bool ready = HeadsetConfiguration.IsOperatorDevice || TrackingReady;
+			if ((trackingInterrupted || !ready) && visualProvider.TrackingReady && !HeadsetConfiguration.IsOperatorDevice)
+			{
+				TrackingOriginChanged();
+				visualProvider.TrackingReady = false;
+			}
+			trackingInterrupted = false;
+			visualProvider.TrackingReady = ready;
 		}
 
 		private void OnStateChanged(ColocationAlignmentState state) => RefreshLocalized();

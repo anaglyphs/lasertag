@@ -124,15 +124,43 @@ namespace Anaglyph.XR.SharedSpaces
 		// the camera has shown this headset a frame: it can match views against a map
 		private bool SeesByCamera => localizer.IsAvailable && localizer.CameraDelivers;
 
-		// a joiner with no camera stands on the session anchor as the runtime tracks it now: nothing it holds goes stale
-		private bool FollowsSessionAnchor => !SeesByCamera && alignment.CurrentPhase == Phase.Aligned && anchorFollowedIn == alignment.Generation;
+		private int trackingChangedFrame = -1;
+
+		public bool TrackingReady
+		{
+			get => localizer.TrackingReady;
+			set
+			{
+				if (localizer.TrackingReady == value) return;
+				localizer.TrackingReady = value;
+				if (!value) alignment.InvalidateTracking("tracking lost");
+				else ResetPoseHistory();
+			}
+		}
+
+		private void ResetPoseHistory()
+		{
+			trackingChangedFrame = Time.frameCount;
+			if (HeadPoseHistory.Instance) HeadPoseHistory.Instance.SetTrackingReady(TrackingReady);
+		}
+
+		private void HandleTrackingInvalidated()
+		{
+			ResetPoseHistory();
+			localizer.InvalidateTracking();
+			joinPool.Clear();
+			gate.Clear();
+			hints.Clear();
+			anchorFollowedIn = -1;
+			unfamiliarPlace.BeginLooking(Time.unscaledTime, relocalizingAgainstAGuess);
+		}
 
 		/// <summary>What the player can do to help while this headset looks for where it is: none once aligned, or with no camera to look with.</summary>
 		public AlignmentHint Hint
 		{
 			get
 			{
-				if (!IsRunning || !SeesByCamera) return AlignmentHint.None;
+				if (!IsRunning || !TrackingReady || !SeesByCamera || localizer.CameraStalled) return AlignmentHint.None;
 				return alignment.CurrentPhase switch
 				{
 					Phase.Searching => HasMapToMatch ? hints.Current : AlignmentHint.DownloadingMap,
@@ -279,7 +307,7 @@ namespace Anaglyph.XR.SharedSpaces
 			unfamiliarPlace = new UnfamiliarPlaceVerdict(unfamiliarPlaceSettings);
 			graph = new KeyframeGraph(graphSettings, localizer, track);
 			track.KnotFor = graph.KnotFor;
-			alignment = new CanonAlignment(LogTag, () => IsAvailable && !FollowsSessionAnchor, CanRelocalize);
+			alignment = new CanonAlignment(LogTag, () => IsAvailable, CanRelocalize);
 			sessionAnchor = new SessionAnchor(CanonOf, () => HasInternet, message => log.Outcome(message));
 			standIn = new FrameStandIn();
 			localizer.KeyframeExtracted += graph.Add;
@@ -296,6 +324,7 @@ namespace Anaglyph.XR.SharedSpaces
 			debugView = new VisualAlignmentDebugView(localizer, graph);
 			// the map's frame is gone when the scan is
 			if (EnvScanner.Instance != null) EnvScanner.Instance.Cleared += ClearMap;
+			alignment.TrackingInvalidated += HandleTrackingInvalidated;
 			alignment.PhaseChanged += OnPhaseChanged;
 			localizer.Urgent = alignment.CurrentPhase is Phase.Searching or Phase.Relocalizing;
 			alignment.FrameAbandoned += ClearScan;
@@ -326,6 +355,7 @@ namespace Anaglyph.XR.SharedSpaces
 		private void OnDestroy()
 		{
 			if (Colocator.Instance != null) Colocator.Instance.Fitted -= OnFitted;
+			alignment.TrackingInvalidated -= HandleTrackingInvalidated;
 			alignment.Dispose();
 			sessionAnchor.Dispose();
 			standIn.Dispose();
@@ -386,11 +416,8 @@ namespace Anaglyph.XR.SharedSpaces
 			relocalizingAgainstAGuess &= phase == Phase.Relocalizing;
 			unfamiliarPlace.BeginLooking(Time.unscaledTime, relocalizingAgainstAGuess);
 			// frames from the search go on being solved with those after a rough alignment
-			if (phase != Phase.Aligned)
-			{
-				localizer.InvalidateTracking();
-				joinPool.Clear();
-			}
+			if (phase == Phase.Stopped) localizer.InvalidateTracking();
+			if (phase != Phase.Aligned) joinPool.Clear();
 			alignmentIsRough = false;
 			hints.Clear();
 		}
@@ -405,16 +432,16 @@ namespace Anaglyph.XR.SharedSpaces
 			if (SyncBus.IsAuthority && watch.Watching) watch.End();
 			alignment.Update();
 			// a view mapped under a search or a rough alignment would hold the next alignment to where that one put it
-			localizer.MappingPaused = IsRunning && (SavedMapIsLoading || alignment.CurrentPhase != Phase.Aligned || alignmentIsRough);
+			localizer.MappingPaused = !TrackingReady || IsRunning && (SavedMapIsLoading || alignment.CurrentPhase != Phase.Aligned || alignmentIsRough);
 			UpdateStandIn();
 			UpdateSessionAnchor();
-			track.Update(alignment);
+			if (TrackingReady) track.Update(alignment);
 			graph.Update();
 			graphSync?.Update();
 			// a headset with no camera has nothing to match the authority's map with
 			mapSync?.Update(IsRunning && SeesByCamera);
 
-			if (!queriesEnabled || queryInFlight || Time.unscaledTime < nextQuery || !SeesByCamera || !AppFocus.IsFocused) return;
+			if (!TrackingReady || !queriesEnabled || queryInFlight || Time.unscaledTime < nextQuery || !SeesByCamera || !AppFocus.IsFocused) return;
 
 			if (!NeedsCapture(out Purpose purpose)) return;
 			nextQuery = Time.unscaledTime + (purpose is Purpose.Colocate or Purpose.Relocalize ? searchQueryInterval : queryInterval);
@@ -482,13 +509,21 @@ namespace Anaglyph.XR.SharedSpaces
 				if (!IsCurrent(p)) return;
 				if (p.query == null)
 				{
-					// blurred (or no frame yet): try again shortly rather than after a whole interval
+					// A missing image and a blurred one both warrant another attempt soon.
 					nextQuery = Time.unscaledTime + blurredRetry;
 					if (purpose == Purpose.Check) nextCheck = Time.unscaledTime + blurredRetry;
 					if (purpose is Purpose.Colocate or Purpose.Relocalize)
 					{
-						NoteWaiting($"{purpose}: no sharp frame to match");
-						hints.Observe(AlignmentHint.LookSlower, Time.unscaledTime);
+						if (localizer.LastFrameBlurred)
+						{
+							NoteWaiting($"{purpose}: no sharp frame to match");
+							hints.Observe(AlignmentHint.LookSlower, Time.unscaledTime);
+						}
+						else
+						{
+							NoteWaiting($"{purpose}: no camera frame with a tracking pose");
+							hints.Clear();
+						}
 					}
 					return;
 				}
@@ -504,7 +539,7 @@ namespace Anaglyph.XR.SharedSpaces
 		}
 
 		private bool IsCurrent(Pending p) =>
-			this && p.phase == alignment.CurrentPhase && p.mapGeneration == localizer.Map.Generation &&
+			this && TrackingReady && p.phase == alignment.CurrentPhase && p.mapGeneration == localizer.Map.Generation &&
 			p.epoch == alignment.FrameEpoch && p.generation == alignment.Generation && (SyncBus.IsAuthority || HasMapToMatch);
 
 		private async Awaitable Localize(Pending p)
@@ -730,8 +765,9 @@ namespace Anaglyph.XR.SharedSpaces
 				return;
 			}
 
-			sessionAnchor.UpdateJoiner(phase == Phase.Searching || !SeesByCamera);
-			if (phase == Phase.Searching && TryGetSessionAnchor(out Pose live, out Pose canon)) AlignToSessionAnchor(live, canon);
+			bool recover = phase == Phase.Searching || phase == Phase.Relocalizing && localizer.CameraStalled;
+			sessionAnchor.UpdateJoiner(TrackingReady && (recover || !SeesByCamera || FollowingAnchor));
+			if (recover && TryGetSessionAnchor(out Pose live, out Pose canon)) AlignToSessionAnchor(live, canon);
 		}
 
 		// ---- an authority with no rig -----------------------------------------------
@@ -747,7 +783,7 @@ namespace Anaglyph.XR.SharedSpaces
 		/// <summary>The owner's initial tracking frame is provisional until the saved map is restored.</summary>
 		public bool SavedMapIsLoading { get; set; }
 
-		private bool HasUsableAlignment => !SavedMapIsLoading && alignment.CurrentPhase == Phase.Aligned;
+		private bool HasUsableAlignment => TrackingReady && !SavedMapIsLoading && alignment.CurrentPhase == Phase.Aligned;
 
 		private void UpdateStandIn()
 		{
@@ -777,7 +813,7 @@ namespace Anaglyph.XR.SharedSpaces
 			}
 
 			FrameStandIn.Assignment named = standIn.Current;
-			bool nothingToAlignTo = standIn.IsThisHeadset && alignment.CurrentPhase == Phase.Searching && SeesByCamera &&
+			bool nothingToAlignTo = TrackingReady && standIn.IsThisHeadset && alignment.CurrentPhase == Phase.Searching && SeesByCamera &&
 			                        mapSync.HasHostMap && mapSync.HostEpoch == named.mapEpoch && localizer.Map.Count == 0;
 			if (!nothingToAlignTo) return;
 			if (foundedMapEpoch != named.mapEpoch) FoundFrame(named.mapEpoch);
@@ -805,7 +841,8 @@ namespace Anaglyph.XR.SharedSpaces
 		private bool TryGetSessionAnchor(out Pose live, out Pose canon)
 		{
 			live = canon = default;
-			return shareSessionAnchor && SyncBus.Active && !SyncBus.IsAuthority && IsAvailable && sessionAnchor.TryGetTracked(out live, out canon);
+			return shareSessionAnchor && TrackingReady && Time.frameCount > trackingChangedFrame && SyncBus.Active &&
+			       !SyncBus.IsAuthority && IsAvailable && sessionAnchor.TryGetTracked(out live, out canon);
 		}
 
 		/// <summary>The rig turned about the anchor and moved, so the anchor stands where the authority says it does.</summary>
@@ -819,7 +856,7 @@ namespace Anaglyph.XR.SharedSpaces
 			graph.LinkNextTrack(0, canon.position);
 			alignment.Apply(worldToCanon, new Pose(space.position, space.rotation));
 			alignmentIsRough = false;
-			anchorFollowedIn = -1;
+			RememberAnchor(live, canon);
 			log.Outcome($"Colocate: applied {worldToCanon} (the session anchor)");
 		}
 
@@ -834,26 +871,35 @@ namespace Anaglyph.XR.SharedSpaces
 
 		private Pose anchorInSpace, anchorCanon;
 		private int anchorFollowedIn = -1;
+		private int anchorEpoch;
+		private System.Guid followedAnchor;
+
+		private bool FollowingAnchor => !SyncBus.IsAuthority &&
+			(!SeesByCamera || localizer.CameraStalled && anchorFollowedIn == alignment.Generation);
+
+		private void RememberAnchor(Pose live, Pose canon)
+		{
+			Transform space = MainXRRig.TrackingSpace;
+			anchorInSpace = new Pose(space.InverseTransformPoint(live.position), Quaternion.Inverse(space.rotation) * live.rotation);
+			anchorCanon = canon;
+			anchorFollowedIn = alignment.Generation;
+			anchorEpoch = alignment.FrameEpoch;
+			followedAnchor = sessionAnchor.PublishedGuid;
+		}
 
 		/// <summary>
 		/// A headset with no camera has no views for the graph to place: it stays on the session anchor, where the
 		/// runtime tracks it, or where it last did.
 		/// </summary>
-		private bool TryFollowSessionAnchor(List<ColocationConstraint> results)
+		private void FollowSessionAnchor(List<ColocationConstraint> results)
 		{
-			if (SeesByCamera) return false;
 			Transform space = MainXRRig.TrackingSpace;
-			if (TryGetSessionAnchor(out Pose live, out Pose canon))
-			{
-				anchorInSpace = new Pose(space.InverseTransformPoint(live.position), Quaternion.Inverse(space.rotation) * live.rotation);
-				anchorCanon = canon;
-				anchorFollowedIn = alignment.Generation;
-			}
-			else if (anchorFollowedIn != alignment.Generation) return false;
+			if (TryGetSessionAnchor(out Pose live, out Pose canon)) RememberAnchor(live, canon);
+			else if (anchorFollowedIn != alignment.Generation || anchorEpoch != alignment.FrameEpoch ||
+			         followedAnchor == System.Guid.Empty || followedAnchor != sessionAnchor.PublishedGuid) return;
 
 			results.Add(new ColocationConstraint(
 				new Pose(space.TransformPoint(anchorInSpace.position), space.rotation * anchorInSpace.rotation), anchorCanon, hasReliableRotation: true));
-			return true;
 		}
 
 		private static Pose4 SpaceOf(VisualQuery query) => Pose4.FromPose(query.trackingSpace.position, query.trackingSpace.rotation);
@@ -881,8 +927,8 @@ namespace Anaglyph.XR.SharedSpaces
 		public void GetColocationConstraints(List<ColocationConstraint> results)
 		{
 			if (!HasUsableAlignment || !IsAvailable) return;
-			if (TryFollowSessionAnchor(results)) return;
-			if (graph.TryTipConstraint(WorldFromPlaced, out ColocationConstraint tip)) results.Add(tip);
+			if (FollowingAnchor) FollowSessionAnchor(results);
+			else if (graph.TryTipConstraint(WorldFromPlaced, out ColocationConstraint tip)) results.Add(tip);
 			else alignment.AddConstraint(results);
 		}
 

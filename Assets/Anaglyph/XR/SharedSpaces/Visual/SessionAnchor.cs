@@ -35,6 +35,8 @@ namespace Anaglyph.XR.SharedSpaces
 		// a maker that isn't the authority asks it to publish: what is published trails what this headset holds by this long at most
 		private const float PublishSeconds = 2f;
 
+		public Guid PublishedGuid => published.Value.guid;
+
 		private readonly SyncVariable<Published> published = new("colocation.visual.sessionAnchor");
 		private readonly Func<Pose, Pose> canonOf;
 		private readonly Func<bool> hasInternet;
@@ -116,7 +118,8 @@ namespace Anaglyph.XR.SharedSpaces
 		{
 			live = canon = default;
 			Published now = published.Value;
-			if (held == null || guid == Guid.Empty || guid != now.guid || held.trackingState != TrackingState.Tracking) return false;
+			if (!manager || !manager.isActiveAndEnabled || !held || !held.isActiveAndEnabled ||
+			    guid == Guid.Empty || guid != now.guid || held.trackingState != TrackingState.Tracking) return false;
 			live = PoseOf(held);
 			canon = now.canon;
 			return true;
