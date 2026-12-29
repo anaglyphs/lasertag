@@ -44,6 +44,6 @@ MonoBehaviour:
   _insightPassthroughSupport: 2
   isPassthroughCameraAccessEnabled: 0
   _processorFavor: 1
-  systemSplashScreen: {fileID: 2800000, guid: c087b9a70bd36a94eba9c66b91b16521, type: 3}
+  systemSplashScreen: {fileID: 2800000, guid: ce9827bf9c6474a24b75102f4968f93a, type: 3}
   systemSplashScreenType: 0
   _systemLoadingScreenBackground: 1
