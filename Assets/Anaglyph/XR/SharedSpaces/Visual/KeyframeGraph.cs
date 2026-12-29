@@ -1197,6 +1197,15 @@ namespace Anaglyph.XR.SharedSpaces
 		private int Overlap(VisualKeyframe newer, VisualKeyframe older, int overlapLimit)
 		{
 			OlderView view = LoadOlder(older, acceptOldDepths: true);
+			int count = CountOverlap(newer, older, view, overlapLimit);
+			// Cached points may qualify a pass cheaply. Only current points can rule one out.
+			if (count < overlapLimit && view.depthRevision != localizer.Map.DepthRevision)
+				return CountOverlap(newer, older, LoadOlder(older), overlapLimit);
+			return count;
+		}
+
+		private int CountOverlap(VisualKeyframe newer, VisualKeyframe older, OlderView view, int overlapLimit)
+		{
 			if (view.count < settings.minInliers) return 0;
 #if UNITY_EDITOR
 			overlapLimit = int.MaxValue;

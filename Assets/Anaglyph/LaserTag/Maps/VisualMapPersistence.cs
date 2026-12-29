@@ -69,8 +69,6 @@ namespace Anaglyph.LaserTag.Maps
 
 		private int mapsLoading;
 
-		/// <summary>An unforced or forced save of the space's map is being written: the live world is in the space's frame.</summary>
-		public event Action<Space> Saving = delegate { };
 		/// <summary>The space's saved map relocalized the rig: the live world is back in the space's frame.</summary>
 		public event Action<Space> Relocalized = delegate { };
 
@@ -229,11 +227,7 @@ namespace Anaglyph.LaserTag.Maps
 				catch (Exception e) { Debug.LogException(e); }
 				finally { writesInFlight--; }
 			}
-			else
-			{
-				WriteAsync(data, path, sequence, revision, space.id, sources, mayBuildVocabulary).RunUntilCancelled();
-				Saving.Invoke(space);
-			}
+			else WriteAsync(data, path, sequence, revision, space.id, sources, mayBuildVocabulary).RunUntilCancelled();
 		}
 
 		private async Awaitable WriteAsync(VisualMapData data, string path, int sequence, (int map, int graph) revision, string spaceId,

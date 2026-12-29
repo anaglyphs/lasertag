@@ -186,21 +186,14 @@ namespace Anaglyph.XR.SharedSpaces
 
 		private ushort CurrentEpoch => IsHost ? epoch : hostEpoch;
 
-		private bool MarkIfAdding(VisualKeyframe view)
-		{
-			if (view.shared || !SightsEnough(view) || !AddsCoverage(view)) return false;
-			view.shared = true;
-			return true;
-		}
-
 		// a view any headset already holds this place and heading from adds nothing to send
-		private bool AddsCoverage(VisualKeyframe view)
+		private bool AddsCoverage(VisualKeyframe view, HashSet<VisualKeyframe> selected = null)
 		{
 			float cosine = math.cos(math.radians(CoverAngle));
 			Vector3 at = view.camera.position, forward = view.camera.forward;
 			float radiusSquared = math.square(math.max(0, CoverDistance));
 			foreach (VisualKeyframe k in localizer.Map.Keyframes)
-				if (k.shared && (k.camera.position - at).sqrMagnitude < radiusSquared && Vector3.Dot(k.camera.forward, forward) > cosine)
+				if ((k.shared || selected != null && selected.Contains(k)) && (k.camera.position - at).sqrMagnitude < radiusSquared && Vector3.Dot(k.camera.forward, forward) > cosine)
 					return false;
 			return true;
 		}
@@ -255,8 +248,9 @@ namespace Anaglyph.XR.SharedSpaces
 			foreach (VisualMapData.Landmark l in data.landmarks)
 			{
 				if (l.owner != graph.Owner || !localizer.Map.TryGetLandmark(l.id, out Landmark own)) continue;
-				own.sentInverseDepth = SentDepth(l.inverseDepth);
-				own.sentUnestablished = !own.established;
+				// A targeted snapshot cannot advance what existing subscribers have received.
+				if (kind == KindSnapshot && own.sentInverseDepth > 0) continue;
+				NoteSent(own);
 			}
 
 			HashSet<ulong> named = new();
@@ -305,11 +299,16 @@ namespace Anaglyph.XR.SharedSpaces
 		private float nextDepthReport;
 
 		// the depth a landmark is marked sent at: above 0, which reads as not sent yet
-		private static float SentDepth(float inverseDepth) => math.max(inverseDepth, 1e-6f);
+		private static void NoteSent(Landmark landmark)
+		{
+			landmark.sentInverseDepth = math.max(landmark.inverseDepth, 1e-6f);
+			landmark.sentInverseDepthSigma = math.min(landmark.SharedInverseDepthSigma, 65000f);
+			landmark.sentUnestablished = !landmark.established;
+		}
 
 		private void OnLandmarkDepthChanged(Landmark landmark)
 		{
-			if (landmark.owner == graph.Owner) refined.Add(landmark);
+			if (SyncBus.Active && landmark.owner == graph.Owner && landmark.sentInverseDepth > 0) refined.Add(landmark);
 		}
 
 		private void SendRefinedDepths()
@@ -325,9 +324,14 @@ namespace Anaglyph.XR.SharedSpaces
 
 			List<Landmark> sending = new();
 			foreach (Landmark l in refined)
-				// one that hasn't gone out yet goes as it is then, with its views
-				if (l.sentInverseDepth > 0 && ((l.established && l.sentUnestablished) || math.abs(l.inverseDepth - l.sentInverseDepth) >= DepthResendShare * l.sentInverseDepth))
+			{
+				if (l.references == 0) continue;
+				float sigma = math.min(l.SharedInverseDepthSigma, 65000f);
+				if (l.established && l.sentUnestablished ||
+				    math.abs(l.inverseDepth - l.sentInverseDepth) >= DepthResendShare * l.sentInverseDepth ||
+				    math.abs(sigma - l.sentInverseDepthSigma) >= DepthResendShare * math.max(l.sentInverseDepthSigma, 1e-6f))
 					sending.Add(l);
+			}
 			refined.Clear();
 			if (sending.Count == 0) return;
 
@@ -343,8 +347,7 @@ namespace Anaglyph.XR.SharedSpaces
 				SyncBytes.Write(message, at, l.ownerId);
 				SyncBytes.Write(message, at + sizeof(int), ((half)l.inverseDepth).value);
 				SyncBytes.Write(message, at + sizeof(int) + sizeof(ushort), ((half)math.min(l.SharedInverseDepthSigma, 65000f)).value);
-				l.sentInverseDepth = SentDepth(l.inverseDepth);
-				l.sentUnestablished = !l.established;
+				NoteSent(l);
 			}
 
 			depthsSent += sending.Count;
@@ -420,12 +423,12 @@ namespace Anaglyph.XR.SharedSpaces
 
 		private void OnMapCleared()
 		{
+			settling.Clear();
+			refined.Clear();
 			if (IsHost)
 			{
 				// restoring a saved map clears first and fills after: sent next frame, whole
 				epoch++;
-				settling.Clear();
-				refined.Clear();
 				views.Clear();
 				idsByOwner.Clear();
 				resync = true;
@@ -437,8 +440,6 @@ namespace Anaglyph.XR.SharedSpaces
 				arrived.Clear();
 				HasHostMap = false;
 				nextSnapshotPart = 0;
-				settling.Clear();
-				refined.Clear();
 				early.Clear();
 				earlyDepths.Clear();
 				idsByOwner.Clear();
@@ -496,13 +497,15 @@ namespace Anaglyph.XR.SharedSpaces
 			try
 			{
 				Dictionary<uint, List<VisualKeyframe>> byOwner = new() { [graph.Owner] = new() };
+				HashSet<VisualKeyframe> selected = new();
 				List<VisualKeyframe> held = new(localizer.Map.Keyframes);
 				held.Sort((a, b) => a.timestampNs.CompareTo(b.timestampNs));
 				double deadline = Time.realtimeSinceStartupAsDouble + SnapshotSelectionSeconds;
 				foreach (VisualKeyframe k in held)
 				{
-					if (localizer.Map.Holds(k) && (k.shared || MarkIfAdding(k)))
+					if (localizer.Map.Holds(k) && (k.shared || SightsEnough(k) && AddsCoverage(k, selected)))
 					{
+						if (!k.shared) selected.Add(k);
 						if (!byOwner.TryGetValue(k.owner, out List<VisualKeyframe> list)) byOwner[k.owner] = list = new();
 						list.Add(k);
 					}
@@ -532,6 +535,8 @@ namespace Anaglyph.XR.SharedSpaces
 						if (!Current()) return;
 						SendPart(message);
 						if (!Current() || recipients.Count == 0) return;
+						if (recipients.Count == subscribers.Count)
+							foreach (VisualKeyframe sent in sending) sent.shared = true;
 						bytes += message.Length;
 						viewCount += sending.Count;
 					}

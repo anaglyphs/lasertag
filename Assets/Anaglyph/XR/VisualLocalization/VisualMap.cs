@@ -104,7 +104,7 @@ namespace Anaglyph.XR.VisualLocalization
 		public event Action GenerationChanged = delegate { };
 		/// <summary>A landmark's depth moved: this headset's fit found a better one, or its owner sent one.</summary>
 		public event Action<Landmark> LandmarkDepthChanged = delegate { };
-		/// <summary>Bumped when a landmark's depth moves, so anything holding its points knows to read them again.</summary>
+		/// <summary>Changes to the ranged features a view can contribute to the graph.</summary>
 		public int DepthRevision { get; private set; }
 		public int Count => keyframes.Count;
 		public IKeyframeAnchoring Anchoring { get; set; }
@@ -238,6 +238,7 @@ namespace Anaglyph.XR.VisualLocalization
 			{
 				Revision++;
 				keyframe.landmarks[feature] = landmark.id;
+				DepthRevision++;
 				landmark.references++;
 				return false;
 			}
@@ -247,6 +248,7 @@ namespace Anaglyph.XR.VisualLocalization
 
 			Revision++;
 			keyframe.landmarks[feature] = landmark.id;
+			DepthRevision++;
 			landmark.references++;
 			landmark.observations.Add(new Observation
 			{
@@ -266,6 +268,7 @@ namespace Anaglyph.XR.VisualLocalization
 			VisualKeyframe k = observation.keyframe;
 			if (k == null || !landmarks.TryGetValue(k.landmarks[observation.feature], out Landmark landmark)) return;
 			k.landmarks[observation.feature] = -1;
+			DepthRevision++;
 			Revision++;
 			k.stableSightings = -1;
 			Release(landmark);
@@ -430,6 +433,7 @@ namespace Anaglyph.XR.VisualLocalization
 				int id = ids[l.id];
 				if (landmarks.TryGetValue(id, out Landmark orphan) && orphan.references == 0) landmarks.Remove(id);
 			}
+			if (data.landmarks.Count > 0) DepthRevision++;
 			Revision++;
 			return restored;
 		}
@@ -637,6 +641,7 @@ namespace Anaglyph.XR.VisualLocalization
 			foreach (int id in ownerLandmarks) landmarks.Remove(id);
 
 			FlushWrites();
+			DepthRevision++;
 			Revision++;
 			Generation++;
 			GenerationChanged.Invoke();

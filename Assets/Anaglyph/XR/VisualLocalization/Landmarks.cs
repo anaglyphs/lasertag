@@ -113,7 +113,7 @@ namespace Anaglyph.XR.VisualLocalization
 		/// </summary>
 		public bool established;
 		/// <summary>The depth other headsets last got for it; 0 until it has been sent.</summary>
-		public float sentInverseDepth;
+		public float sentInverseDepth, sentInverseDepthSigma;
 		/// <summary>Other headsets last got it before it was established: as a direction.</summary>
 		public bool sentUnestablished;
 		/// <summary>

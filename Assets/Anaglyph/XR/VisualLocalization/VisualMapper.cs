@@ -107,6 +107,7 @@ namespace Anaglyph.XR.VisualLocalization
 			this.owner = owner;
 			this.settings = settings;
 			this.queue = queue;
+			Map.Cleared += refining.Clear;
 		}
 
 		private VisualMap Map => owner.Map;
@@ -439,14 +440,12 @@ namespace Anaglyph.XR.VisualLocalization
 			for (int i = 0; i < fitting.Length; i++)
 			{
 				Landmark l = fitting[i];
-				float before = l.inverseDepth;
+				float before = l.inverseDepth, sigma = l.inverseDepthSigma;
 				List<Observation> rejected = l.Apply(fits[i]);
-				// one too far to range before has no share to move by: any depth is news
-				bool moved = before > 0 ? math.abs(l.inverseDepth - before) > DepthMoved * before : l.inverseDepth > 0;
-				if (l.established && moved)
+				if (before != l.inverseDepth || sigma != l.inverseDepthSigma)
 				{
 					Map.NoteDepthChanged(l);
-					refined++;
+					if (l.established) refined++;
 				}
 
 				if (rejected == null) continue;
@@ -474,9 +473,6 @@ namespace Anaglyph.XR.VisualLocalization
 			LogKeyframe(keyframe, $"{matched.Count} trusted neighbors{lonely}, {extended} sightings extended tracks, {sighted} sighted established landmarks, {started} started ({sensed} ranged by the depth sensor), {dropped} rejected, {refined} refined");
 		}
 
-		// a depth moving by less than this share isn't worth rereading or sending
-		private const float DepthMoved = 0.01f;
-
 		// farther along the same walk, a view away from the last that did, and room for it
 		private bool Refines(Landmark landmark, VisualKeyframe keyframe)
 		{
@@ -492,7 +488,7 @@ namespace Anaglyph.XR.VisualLocalization
 			for (int i = refining.Count - 1; i >= 0; i--)
 			{
 				Landmark l = refining[i];
-				if (Anchoring.WalkDrift(l.node, node) <= settings.refineWalkDrift && l.observations.Count < settings.refineMaxViews) continue;
+				if (l.references > 0 && Anchoring.WalkDrift(l.node, node) <= settings.refineWalkDrift && l.observations.Count < settings.refineMaxViews) continue;
 				Map.StopRefining(l);
 				refining[i] = refining[^1];
 				refining.RemoveAt(refining.Count - 1);
