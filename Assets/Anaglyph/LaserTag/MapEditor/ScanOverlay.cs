@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Anaglyph.XR;
 using Anaglyph.XR.DepthKit.EnvScanning;
 using UnityEngine;
+using UnityEngine.Experimental.Rendering;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.RenderGraphModule;
 using UnityEngine.Rendering.RenderGraphModule.Util;
@@ -10,7 +11,7 @@ using UnityEngine.Rendering.Universal;
 
 namespace Anaglyph.LaserTag.MapEditor
 {
-	/// <summary>Shows scanned surfaces while the local map editor is open.</summary>
+	/// <summary>Reveals natural passthrough over scanned areas in the local map editor.</summary>
 	[RequireComponent(typeof(EnvMesher))]
 	public sealed class ScanOverlay : MonoBehaviour
 	{
@@ -33,15 +34,15 @@ namespace Anaglyph.LaserTag.MapEditor
 		}
 
 		[SerializeField] private Material material;
-		private Material preview;
+		private Material maskMaterial;
 		private bool visible;
 		private EnvMesher mesher;
-		private ScanBorderPass borderPass;
+		private ScanCoveragePass coveragePass;
 
 		private void Start()
 		{
 			mesher = GetComponent<EnvMesher>();
-			preview = new Material(material);
+			maskMaterial = new Material(material);
 			Subscribe();
 		}
 
@@ -63,65 +64,65 @@ namespace Anaglyph.LaserTag.MapEditor
 			HandleScanOpacityChanged(0);
 		}
 
-		private void OnDestroy() => Destroy(preview);
+		private void OnDestroy() => Destroy(maskMaterial);
 
 		private void HandleScanOpacityChanged(float opacity)
 		{
-			preview.SetFloat(OpacityId, opacity);
+			maskMaterial.SetFloat(OpacityId, opacity);
 			if (MaskedOpacity > 0) SetMaskedOpacity(opacity);
 
 			if (visible == (opacity > 0)) return;
 			visible = opacity > 0;
-			mesher.SetChunkPreview(visible ? preview : null);
 			if (visible)
 			{
-				borderPass ??= new ScanBorderPass(preview);
+				coveragePass ??= new ScanCoveragePass(maskMaterial);
 				Application.onBeforeRender += PassthroughStylingFeature.RequestPassthroughMaskImages;
-				RenderPipelineManager.beginCameraRendering += EnqueueBorderPass;
+				RenderPipelineManager.beginCameraRendering += EnqueueCoveragePass;
 			}
 			else
 			{
 				Application.onBeforeRender -= PassthroughStylingFeature.RequestPassthroughMaskImages;
-				RenderPipelineManager.beginCameraRendering -= EnqueueBorderPass;
-				borderPass.ClearMask();
+				RenderPipelineManager.beginCameraRendering -= EnqueueCoveragePass;
+				coveragePass.ClearMask();
 			}
 		}
 
-		private void EnqueueBorderPass(ScriptableRenderContext context, Camera camera)
+		private void EnqueueCoveragePass(ScriptableRenderContext context, Camera camera)
 		{
-			if (mesher.ChunksVisible || (camera.cullingMask & borderPass.LayerMask) == 0)
+			if (camera != MainXRRig.Camera || camera.cameraType != CameraType.Game) return;
+			if (mesher.ChunksVisible || (camera.cullingMask & coveragePass.LayerMask) == 0)
 			{
-				if (camera == MainXRRig.Camera) borderPass.ClearMask();
+				coveragePass.ClearMask();
 				return;
 			}
-			if (camera.cameraType is not (CameraType.Game or CameraType.SceneView)) return;
 
 			ScriptableRenderer renderer = camera.TryGetComponent(out UniversalAdditionalCameraData data)
 				? data.scriptableRenderer
 				: UniversalRenderPipeline.asset.scriptableRenderer;
-			renderer.EnqueuePass(borderPass);
+			renderer.EnqueuePass(coveragePass);
 		}
 
-		/// <summary>Renders the scan alone so borders follow its silhouettes and gaps.</summary>
-		private sealed class ScanBorderPass : ScriptableRenderPass
+		/// <summary>Writes the union of visible scan triangles to a stereo coverage mask.</summary>
+		private sealed class ScanCoveragePass : ScriptableRenderPass
 		{
-			private static readonly int ViewProjectionId = Shader.PropertyToID("_ScanBorderVP");
+			private static readonly int ViewProjectionId = Shader.PropertyToID("_ScanCoverageVP");
 			private readonly Dictionary<RenderTexture, RTHandle> maskTargets = new();
-			private readonly ShaderTagId shaderTag = new("ScanBorderDepth");
-			private readonly int depthId = Shader.PropertyToID("_ScanBorderDepth");
+			private readonly ShaderTagId shaderTag = new("UniversalForward");
 			public int LayerMask { get; } = UnityEngine.LayerMask.GetMask(EnvMesher.EnvironmentMeshLayerName);
 
-			private readonly Material preview;
+			private readonly Material material;
+			private readonly int coveragePassIndex;
 			private readonly int maskPass;
 			private readonly int fallbackPass;
 			private double? maskMissingSince;
 			private bool reportedMissingMask;
 
-			public ScanBorderPass(Material preview)
+			public ScanCoveragePass(Material material)
 			{
-				this.preview = preview;
-				maskPass = preview.FindPass("ScanMask");
-				fallbackPass = preview.FindPass("UnscannedBackground");
+				this.material = material;
+				coveragePassIndex = material.FindPass("ScanCoverage");
+				maskPass = material.FindPass("ScanMask");
+				fallbackPass = material.FindPass("UnscannedBackground");
 				renderPassEvent = RenderPassEvent.BeforeRenderingOpaques;
 			}
 
@@ -135,95 +136,74 @@ namespace Anaglyph.LaserTag.MapEditor
 			public override void RecordRenderGraph(RenderGraph graph, ContextContainer frameData)
 			{
 				UniversalCameraData camera = frameData.Get<UniversalCameraData>();
-				UniversalRenderingData rendering = frameData.Get<UniversalRenderingData>();
 				RenderTextureDescriptor target = camera.cameraTargetDescriptor;
-				int width = Mathf.Max(1, target.width / 2);
-				int height = Mathf.Max(1, target.height / 2);
-				bool stereo = camera.xr.enabled && camera.xr.singlePassEnabled;
-				TextureHandle depth = graph.CreateTexture(new TextureDesc(width, height)
-				{
-					name = "Scan border depth",
-					dimension = target.dimension,
-					slices = target.volumeDepth,
-					vrUsage = target.vrUsage,
-					depthBufferBits = DepthBits.Depth16,
-					clearBuffer = true
-				});
-
-				RecordBorders(graph, camera, rendering, frameData.Get<UniversalLightData>(), depth, stereo);
-				if (camera.camera != MainXRRig.Camera) return;
-				if (!stereo || target.volumeDepth != 2)
+				if (!camera.xr.enabled || !camera.xr.singlePassEnabled || target.volumeDepth != 2)
 				{
 					ClearMask();
 					return;
 				}
 
+				int width = Mathf.Max(1, target.width / 2);
+				int height = Mathf.Max(1, target.height / 2);
 				bool available = PassthroughStylingFeature.TryGetPassthroughMask(width, height, out RenderTexture left,
 					out RenderTexture right);
+				bool submitted = available && PassthroughStylingFeature.MaskSubmitted;
+				SetMaskedOpacity(submitted ? MapEditor.ScanOpacity : 0);
+				if (submitted) maskMissingSince = null;
+				else maskMissingSince ??= Time.unscaledTimeAsDouble;
+				bool fallback = maskMissingSince.HasValue && Time.unscaledTimeAsDouble - maskMissingSince.Value >= 0.5;
+				if (!available && !fallback) return;
+
+				TextureHandle coverage = graph.CreateTexture(new TextureDesc(width, height)
+				{
+					name = "Scan coverage",
+					dimension = target.dimension,
+					slices = target.volumeDepth,
+					vrUsage = target.vrUsage,
+					format = GraphicsFormat.R8_UNorm,
+					clearBuffer = true,
+					clearColor = Color.clear
+				});
+
+				RecordCoverage(graph, camera, frameData.Get<UniversalRenderingData>(), frameData.Get<UniversalLightData>(), coverage);
 				if (available)
 				{
-					CopyEye(graph, depth, left, 0);
-					CopyEye(graph, depth, right, 1);
+					CopyEye(graph, coverage, left, 0);
+					CopyEye(graph, coverage, right, 1);
 				}
 
-				if (available && PassthroughStylingFeature.MaskSubmitted)
-				{
-					maskMissingSince = null;
-					SetMaskedOpacity(MapEditor.ScanOpacity);
-					return;
-				}
-
-				SetMaskedOpacity(0);
-				maskMissingSince ??= Time.unscaledTimeAsDouble;
-				if (Time.unscaledTimeAsDouble - maskMissingSince.Value < 0.5) return;
+				if (!fallback) return;
 				if (!reportedMissingMask)
 				{
 					reportedMissingMask = true;
 					Debug.LogWarning($"Using scan background tint because {PassthroughStylingFeature.MaskUnavailableReason}.");
 				}
-				DrawFallback(graph, frameData.Get<UniversalResourceData>());
+				UniversalResourceData resources = frameData.Get<UniversalResourceData>();
+				bool flip = SystemInfo.graphicsUVStartsAtTop && resources.isActiveTargetBackBuffer;
+				RenderGraphUtils.BlitMaterialParameters background = new(coverage, resources.activeColorTexture,
+					flip ? new Vector2(1, -1) : Vector2.one, flip ? Vector2.up : Vector2.zero, material, fallbackPass);
+				graph.AddBlitPass(background, passName: "Unscanned background");
 			}
 
-			/// <summary>Background drawn before opaque scan surfaces replace it with their own alpha.</summary>
-			private sealed class BackgroundData
-			{
-				public Material material;
-				public int shaderPass;
-			}
-
-			private void DrawFallback(RenderGraph graph, UniversalResourceData resources)
-			{
-				using IRasterRenderGraphBuilder builder = graph.AddRasterRenderPass<BackgroundData>(
-					"Unscanned background", out BackgroundData data);
-				data.material = preview;
-				data.shaderPass = fallbackPass;
-				builder.SetRenderAttachment(resources.activeColorTexture, 0, AccessFlags.ReadWrite);
-				builder.SetRenderFunc(static (BackgroundData pass, RasterGraphContext ctx) =>
-					ctx.cmd.DrawProcedural(Matrix4x4.identity, pass.material, pass.shaderPass, MeshTopology.Triangles, 3, 1));
-			}
-
-			private void RecordBorders(RenderGraph graph, UniversalCameraData camera, UniversalRenderingData rendering,
-				UniversalLightData lights, TextureHandle depth, bool stereo)
+			private void RecordCoverage(RenderGraph graph, UniversalCameraData camera, UniversalRenderingData rendering,
+				UniversalLightData lights, TextureHandle coverage)
 			{
 				DrawingSettings drawing = RenderingUtils.CreateDrawingSettings(shaderTag, rendering, camera, lights,
-					camera.defaultOpaqueSortFlags);
+					SortingCriteria.OptimizeStateChanges);
+				drawing.overrideMaterial = material;
+				drawing.overrideMaterialPassIndex = coveragePassIndex;
 				drawing.perObjectData = PerObjectData.None;
 				FilteringSettings filter = new(RenderQueueRange.opaque, LayerMask);
-				using IRasterRenderGraphBuilder builder = graph.AddRasterRenderPass<PassData>("Scan borders", out PassData data);
+				using IRasterRenderGraphBuilder builder = graph.AddRasterRenderPass<PassData>("Scan coverage", out PassData data);
 
-				// The eye buffer and the offscreen depth texture can have opposite Y orientations.
 				for (int eye = 0; eye < data.viewProjection.Length; eye++)
-				{
-					int view = stereo ? eye : 0;
-					data.viewProjection[eye] = GL.GetGPUProjectionMatrix(camera.GetProjectionMatrix(view), true) *
-					                           camera.GetViewMatrix(view);
-				}
+					data.viewProjection[eye] = GL.GetGPUProjectionMatrix(camera.GetProjectionMatrix(eye), true) *
+					                           camera.GetViewMatrix(eye);
 
 				data.surfaces = graph.CreateRendererList(new RendererListParams(rendering.cullResults, drawing, filter));
 				builder.UseRendererList(data.surfaces);
-				builder.SetRenderAttachmentDepth(depth, AccessFlags.Write);
+				builder.SetRenderAttachment(coverage, 0, AccessFlags.Write);
 				builder.AllowGlobalStateModification(true);
-				builder.SetGlobalTextureAfterPass(depth, depthId);
 				builder.SetRenderFunc(static (PassData pass, RasterGraphContext ctx) =>
 				{
 					ctx.cmd.SetGlobalMatrixArray(ViewProjectionId, pass.viewProjection);
@@ -231,7 +211,7 @@ namespace Anaglyph.LaserTag.MapEditor
 				});
 			}
 
-			private void CopyEye(RenderGraph graph, TextureHandle depth, RenderTexture target, int eye)
+			private void CopyEye(RenderGraph graph, TextureHandle coverage, RenderTexture target, int eye)
 			{
 				if (!maskTargets.TryGetValue(target, out RTHandle handle))
 				{
@@ -242,8 +222,8 @@ namespace Anaglyph.LaserTag.MapEditor
 				// OpenXR swapchain images can have the opposite origin to the offscreen scan.
 				bool flip = SystemInfo.graphicsUVStartsAtTop &&
 					(target.descriptor.flags & RenderTextureCreationFlags.AllowVerticalFlip) == 0;
-				RenderGraphUtils.BlitMaterialParameters blit = new(depth, graph.ImportTexture(handle),
-					flip ? new Vector2(1, -1) : Vector2.one, flip ? Vector2.up : Vector2.zero, preview, maskPass)
+				RenderGraphUtils.BlitMaterialParameters blit = new(coverage, graph.ImportTexture(handle),
+					flip ? new Vector2(1, -1) : Vector2.one, flip ? Vector2.up : Vector2.zero, material, maskPass)
 				{
 					sourceSlice = eye,
 					numSlices = 1
