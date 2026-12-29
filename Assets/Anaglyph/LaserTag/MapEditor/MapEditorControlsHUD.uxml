@@ -6,9 +6,9 @@
         <ui:Label name="controls-bindings" picking-mode="Ignore" text="controls"/>
     </ui:VisualElement>
     <ui:VisualElement name="touch-plus-controls" picking-mode="Ignore" class="player-ui" style="display: none; width: 800px; height: 480px; overflow: visible; text-shadow: 0 1px 5px #090624; -unity-text-outline: 0.8px #05051a;">
-        <ui:Label name="stick-callout" picking-mode="Ignore"/>
-        <ui:Label name="delete-callout" picking-mode="Ignore"/>
-        <ui:Label name="trigger-callout" picking-mode="Ignore"/>
-        <ui:Label name="grip-callout" picking-mode="Ignore"/>
+        <ui:Label name="stick-callout" picking-mode="Ignore" usage-hints="DynamicTransform"/>
+        <ui:Label name="delete-callout" picking-mode="Ignore" usage-hints="DynamicTransform"/>
+        <ui:Label name="trigger-callout" picking-mode="Ignore" usage-hints="DynamicTransform"/>
+        <ui:Label name="grip-callout" picking-mode="Ignore" usage-hints="DynamicTransform"/>
     </ui:VisualElement>
 </ui:UXML>

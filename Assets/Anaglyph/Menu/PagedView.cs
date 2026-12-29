@@ -73,6 +73,7 @@ namespace Anaglyph.Menu
 			viewport.style.overflow = Overflow.Hidden;
 
 			content.AddToClassList(contentUssClassName);
+			content.usageHints |= UsageHints.DynamicTransform;
 			content.style.position = Position.Absolute;
 			content.style.left = 0;
 			content.style.right = 0;

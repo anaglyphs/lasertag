@@ -59,8 +59,9 @@ namespace Anaglyph.LaserTag.Interface.HUD
 			HandInput other = dominant == leftHand ? rightHand : leftHand;
 			HandInput follow = dominant.IsTracking ? dominant : other.IsTracking ? other : null;
 
-			positioner.SetHand(follow);
-			HUDElement.SetDisplayed(hud, follow != null && MatchReferee.State != MatchState.NotPlaying);
+			bool visible = follow != null && MatchReferee.State != MatchState.NotPlaying;
+			positioner.SetHand(visible ? follow : null);
+			HUDElement.SetDisplayed(hud, visible);
 		}
 	}
 }

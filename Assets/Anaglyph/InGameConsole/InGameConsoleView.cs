@@ -77,6 +77,7 @@ namespace Anaglyph.InGameConsole
 		public void Dispose()
 		{
 			SetVisible(false);
+			RemoveLabels();
 
 			clearButton.clicked -= InGameConsole.Clear;
 			stackTracesToggle.UnregisterValueChangedCallback(OnStackTracesToggled);
@@ -122,11 +123,16 @@ namespace Anaglyph.InGameConsole
 
 		private void OnCleared()
 		{
+			RemoveLabels();
+			drawnVersion = InGameConsole.Version;
+		}
+
+		private void RemoveLabels()
+		{
 			foreach (Label label in labels)
 				label.RemoveFromHierarchy();
 
 			labels.Clear();
-			drawnVersion = InGameConsole.Version;
 		}
 
 		private void OnStackTracesToggled(ChangeEvent<bool> change)
@@ -206,6 +212,7 @@ namespace Anaglyph.InGameConsole
 		private void ScrollToBottom()
 		{
 			scrollToBottomQueued = false;
+			if (!isVisible) return;
 			Scroller scroller = scrollView.verticalScroller;
 			scroller.value = scroller.highValue;
 		}

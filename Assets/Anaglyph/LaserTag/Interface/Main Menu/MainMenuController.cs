@@ -545,7 +545,9 @@ namespace Anaglyph.LaserTag.Interface
 			mapTransition?.Advance(step);
 
 			if (IsVisible && MenuAtCenter) UpdateMenuFacing();
-			WorldTitles?.Update(!OnScreen && gamePanelOnHandProgress < 1 && (IsVisible || IsClosing) ? titleDepthInMeters : 0);
+			bool fitTitles = (IsVisible || IsClosing) && (OnScreen || gamePanelOnHandProgress < 1);
+			if (fitTitles || WorldTitles?.Enabled == true)
+				WorldTitles?.Update(fitTitles && !OnScreen ? titleDepthInMeters : 0);
 
 			if (tintProgress != targetTintProgress)
 			{
@@ -640,16 +642,25 @@ namespace Anaglyph.LaserTag.Interface
 		private void ApplyPanelLayout()
 		{
 			if (OnScreen) return;
+			float onHandLerp = gamePanelOnHandProgress;
+			Transform gamePanelTransform = gamePanel.transform;
+			Pose besideHand = default;
+			bool hasHandPose = onHandLerp > 0 && TryGetPoseBesideOffHand(out besideHand);
+			if (hasHandPose && onHandLerp == 1 && GamePanelOnHand)
+			{
+				gamePanelTransform.SetPositionAndRotation(besideHand.position, besideHand.rotation);
+				gamePanelTransform.localScale = gamePanelScale * gamePanelScaleOnHand;
+				return;
+			}
+
 			float centerDistance = Mathf.Lerp(radius + 0.2f, radius, transitionProgress);
 			// The front and rear menus share a top edge.
 			float contentTop = secretsPanel.EdgeHeightAbovePivot(1);
 			float panelTop = gamePanel.ContentSizeInLocalUnits.y * 0.5f * gamePanelScale.y;
 			PlaceInCenterSlot(gamePanel, contentTop - panelTop, centerDistance);
 
-			float onHandLerp = gamePanelOnHandProgress;
-			Transform gamePanelTransform = gamePanel.transform;
 			Vector3 scale = gamePanelScale;
-			if (onHandLerp > 0 && TryGetPoseBesideOffHand(out Pose besideHand))
+			if (hasHandPose)
 			{
 				gamePanelTransform.SetPositionAndRotation(
 					Vector3.Lerp(gamePanelTransform.position, besideHand.position, onHandLerp) + Vector3.up * JumpHeight,
