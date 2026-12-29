@@ -14,52 +14,54 @@ using UnityEngine.InputSystem.Utilities;
 
 namespace Anaglyph.StrikerSupport
 {
+	/// <summary>Reports the mounted Mavrik and its trigger while both the service and gun are connected.</summary>
 	public class StrikerInputDevice : MonoBehaviour
 	{
 		[SerializeField] private HandPeripheral peripheral;
 
 		private MavrikDevice inputDevice;
 
-		private StrikerClient strikerClient;
-		private DeviceBase strikerDevice;
+		private StrikerController controller;
+		private bool waitForRelease;
 
-		private void Awake()
+		private void Awake() => inputDevice = InputSystem.AddDevice<MavrikDevice>();
+
+		private void Start()
 		{
-			inputDevice = InputSystem.AddDevice<MavrikDevice>();
-		
-			InputSystem.onBeforeUpdate += OnBeforeInputUpdate;
+			controller = StrikerController.Controller;
+			InputSystem.onBeforeUpdate += HandleInputUpdate;
 		}
 
-		private void OnDestroy()
+		private void OnEnable()
 		{
-			InputSystem.RemoveDevice(inputDevice);
-			InputSystem.onBeforeUpdate -= OnBeforeInputUpdate;
+			if (didStart) InputSystem.onBeforeUpdate += HandleInputUpdate;
+		}
 
+		private void OnDisable()
+		{
+			InputSystem.onBeforeUpdate -= HandleInputUpdate;
+			if (!didStart) return;
+			waitForRelease |= inputDevice.trigger.isPressed;
+			InputSystem.ResetDevice(inputDevice);
 			MountedPeripheral.Set(null);
 		}
 
-		public void OnBeforeInputUpdate()
+		private void OnDestroy() => InputSystem.RemoveDevice(inputDevice);
+
+		private void HandleInputUpdate()
 		{
-			float triggerAxis = 0;
-
-			StrikerClient strikerClient = StrikerController.Controller.GetClient();
-
-			if (strikerClient != null && strikerClient.IsConnected)
-			{
-				if (strikerDevice == null || !strikerDevice.Connected)
-				{
-					strikerDevice = strikerClient.GetDevice(0);
-				}
-				else if(strikerDevice.Connected)
-				{
-					triggerAxis = strikerDevice.GetAxis(DeviceAxis.TriggerAxis);
-				}
-			}
-
-			bool mounted = strikerDevice != null && strikerDevice.Connected;
+			StrikerClient client = controller.GetClient();
+			// Device state persists in the SDK across a service disconnect.
+			DeviceBase device = client != null && client.IsConnected ? client.GetDevice(0) : null;
+			bool mounted = device != null && device.Connected;
 			MountedPeripheral.Set(mounted ? peripheral : null);
 
-			if(triggerAxis != inputDevice.trigger.value)
+			float triggerAxis = mounted ? device.GetAxis(DeviceAxis.TriggerAxis) : 0;
+			if (!mounted) waitForRelease |= inputDevice.trigger.isPressed;
+			else if (triggerAxis <= inputDevice.trigger.pressPointOrDefault * InputSystem.settings.buttonReleaseThreshold)
+				waitForRelease = false;
+			if (waitForRelease) triggerAxis = 0;
+			if (triggerAxis != inputDevice.trigger.value)
 				inputDevice.trigger.QueueValueChange(triggerAxis);
 		}
 	}
@@ -90,13 +92,13 @@ namespace Anaglyph.StrikerSupport
 		[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
 		private static void InitializeInPlayer() { }
 
-		public AxisControl trigger { get; private set; }
+		public ButtonControl trigger { get; private set; }
 
 
 		protected override void FinishSetup()
 		{
 			base.FinishSetup();
-			trigger = GetChildControl<AxisControl>(nameof(MavrikState.trigger));
+			trigger = GetChildControl<ButtonControl>(nameof(MavrikState.trigger));
 		}
 	}
 }
