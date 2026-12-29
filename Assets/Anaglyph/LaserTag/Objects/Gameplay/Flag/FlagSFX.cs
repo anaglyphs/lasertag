@@ -29,7 +29,7 @@ namespace Anaglyph.LaserTag.Objects.Gameplay.Flag
 			if (PlayerAvatar.Local?.Team != holder.Team)
 			{
 				Vector3 pos = holder.HeadTransform.position;
-				AudioPool.Play(enemyStoleFlag, pos);
+				AudioPool.Play(enemyStoleFlag, pos, priority: SoundPriority.Important);
 			}
 		}
 
@@ -41,7 +41,7 @@ namespace Anaglyph.LaserTag.Objects.Gameplay.Flag
 			if (PlayerAvatar.Local && PlayerAvatar.Local?.Team != holder.Team)
 				sfx = enemyCapturedFlag;
 
-			AudioPool.Play(sfx, pos);
+			AudioPool.Play(sfx, pos, priority: SoundPriority.Important);
 		}
 	}
 }

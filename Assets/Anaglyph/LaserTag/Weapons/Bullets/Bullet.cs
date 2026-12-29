@@ -277,7 +277,7 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 
 			float lifetime = visuals.Impact(surface, IsShooters && !Shot.fromBot);
 			releaseAt = Time.time + Mathf.Max(secondsShownAfterImpact, lifetime);
-			AudioPool.Play(collideSFX, transform.position, 1, collideSFXFullVolumeDistance);
+			AudioPool.Play(collideSFX, transform.position, 1, collideSFXFullVolumeDistance, SoundPriority.Repeated);
 		}
 
 		internal void ShowDeath(Vector3 point, bool killer)
