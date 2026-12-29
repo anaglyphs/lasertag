@@ -87,7 +87,10 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			if (!due || Time.unscaledTime - lastSearchTime < minSecondsBetweenSearches) return;
 
 			using AndroidTrace trace = new("EnvPathField.Schedule");
-			search = new SearchJob
+			int3 originCoord = scanner.WorldPosToChunkCoord(origin);
+			int originComponent = ComponentAt(scanner, origin);
+			back.clearedCount = mesher.ChunksClearedCount;
+			JobHandle build = new BuildGraphJob
 			{
 				slotOfChunk = portals.SlotOfChunk,
 				masks = portals.Masks,
@@ -98,7 +101,21 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 				voxSize = scanner.VoxSize,
 				originOffset = scanner.OriginOffset,
 				origin = origin,
-				originComponent = ComponentAt(scanner, origin),
+				originCoord = originCoord,
+				maxLength = maxLength,
+				box = back.box,
+				nodeBase = back.nodeBase,
+				slots = scratch.slots,
+				edges = scratch.edges
+			}.Schedule();
+			portals.AddReader(build);
+
+			// Only graph construction reads the live scan. Mesh publication can overlap the search.
+			search = new SearchJob
+			{
+				origin = origin,
+				originCoord = originCoord,
+				originComponent = originComponent,
 				maxLength = maxLength,
 				box = back.box,
 				nodeBase = back.nodeBase,
@@ -109,8 +126,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 				edgeStart = scratch.edgeStart,
 				sortedEdges = scratch.sortedEdges,
 				heap = scratch.heap
-			}.Schedule();
-			portals.AddReader(search);
+			}.Schedule(build);
 			JobHandle.ScheduleBatchedJobs();
 
 			searching = true;
@@ -134,7 +150,8 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			firstTurn = target;
 
 			EnvScanner scanner = EnvScanner.Instance;
-			if (!mesher || !scanner || !front.box.IsCreated) return EnvPathResult.Unknown;
+			if (!mesher || !scanner || !front.box.IsCreated || front.clearedCount != mesher.ChunksClearedCount)
+				return EnvPathResult.Unknown;
 
 			int3 boxMin = front.box[0], boxDims = front.box[1];
 			int3 local = scanner.WorldPosToChunkCoord(target) - boxMin;
@@ -215,6 +232,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 
 		private sealed class SearchResult : IDisposable
 		{
+			public int clearedCount = -1;
 			// box min, box dims
 			public NativeArray<int3> box = new(2, Allocator.Persistent);
 
@@ -236,6 +254,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 
 		private sealed class Scratch : IDisposable
 		{
+			public NativeList<int> slots = new(Allocator.Persistent);
 			public NativeList<Edge> edges = new(Allocator.Persistent);
 			public NativeList<int> edgeStart = new(Allocator.Persistent);
 			public NativeList<Edge> sortedEdges = new(Allocator.Persistent);
@@ -243,6 +262,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 
 			public void Dispose()
 			{
+				slots.Dispose();
 				edges.Dispose();
 				edgeStart.Dispose();
 				sortedEdges.Dispose();
@@ -263,7 +283,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		}
 
 		[BurstCompile]
-		private struct SearchJob : IJob
+		private struct BuildGraphJob : IJob
 		{
 			[ReadOnly] public NativeHashMap<int, int> slotOfChunk;
 			[ReadOnly] public NativeArray<uint> masks;
@@ -276,27 +296,20 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			public float3 originOffset;
 
 			public float3 origin;
-			public int originComponent;
+			public int3 originCoord;
 			public float maxLength;
 
 			public NativeArray<int3> box;
 			public NativeList<int> nodeBase;
-			public NativeList<float> dist;
-			public NativeList<int> parent;
-			public NativeList<float3> arrival;
-
+			public NativeList<int> slots;
 			public NativeList<Edge> edges;
-			public NativeList<int> edgeStart;
-			public NativeList<Edge> sortedEdges;
-			public NativeList<HeapItem> heap;
 
 			public void Execute()
 			{
 #if UNITY_ANDROID && !UNITY_EDITOR
-				FixedString64Bytes traceName = "EnvPathField.Search";
+				FixedString64Bytes traceName = "EnvPathField.BuildGraph";
 				using AndroidTrace trace = new(ref traceName.ElementAt(0));
 #endif
-				int3 originCoord = WorldToCoord(origin);
 				int3 min = originCoord, max = originCoord;
 				for (int slot = 0; slot < chunkOfSlot.Length; slot++)
 				{
@@ -319,16 +332,18 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 				int cells = dims.x * dims.y * dims.z;
 
 				nodeBase.ResizeUninitialized(cells + 1);
+				slots.ResizeUninitialized(cells);
 				int nodes = 0;
 				for (int cell = 0; cell < cells; cell++)
 				{
 					nodeBase[cell] = nodes;
-					nodes += componentCounts[SlotOf(min + CellToLocal(cell, dims))];
+					int slot = SlotOf(min + CellToLocal(cell, dims));
+					slots[cell] = slot;
+					nodes += componentCounts[slot];
 				}
 				nodeBase[cells] = nodes;
 
 				BuildEdges(min, dims, cells, radius * radius);
-				Search(originCoord - min, dims, nodes);
 			}
 
 			private void BuildEdges(int3 min, int3 dims, int cells, float radiusSquared)
@@ -341,7 +356,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 					float3 corner = CoordToCorner(coord) + voxSize;
 					float3 nearest = math.clamp(origin, corner, corner + chunkSize);
 					if (math.distancesq(origin, nearest) > radiusSquared) continue;
-					int slot = SlotOf(coord);
+					int slot = slots[cell];
 					int count = componentCounts[slot];
 
 					// each shared face once, from its lower side: +X, +Y, +Z
@@ -352,9 +367,9 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 						if (nLocal[axis] >= dims[axis]) continue;
 
 						int3 nCoord = min + nLocal;
-						int nSlot = SlotOf(nCoord);
-						int nCount = componentCounts[nSlot];
 						int nCell = LocalToCell(nLocal, dims);
+						int nSlot = slots[nCell];
+						int nCount = componentCounts[nSlot];
 						float3 faceCorner = CoordToCorner(nCoord);
 
 						for (int i = 0; i < count; i++)
@@ -393,8 +408,55 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 				return upperCorner + voxel * voxSize;
 			}
 
-			private void Search(int3 originLocal, int3 dims, int nodes)
+			private int SlotOf(int3 coord)
 			{
+				if (math.any(coord < 0) || math.any(coord >= tableDims)) return ChunkPortalStore.OpenSlot;
+				int index = coord.x + coord.y * tableDims.x + coord.z * tableDims.x * tableDims.y;
+				return slotOfChunk.TryGetValue(index, out int slot) ? slot : ChunkPortalStore.OpenSlot;
+			}
+
+			// mirror EnvScanner's chunk addressing
+			private int3 IndexToCoord(int index) => new(
+				index % tableDims.x,
+				index / tableDims.x % tableDims.y,
+				index / (tableDims.x * tableDims.y));
+
+			private int3 WorldToCoord(float3 world) =>
+				(int3)math.floor((world - originOffset) / chunkSize) + tableDims / 2;
+
+			private float3 CoordToCorner(int3 coord) =>
+				(float3)(coord - tableDims / 2) * chunkSize - voxSize + originOffset;
+
+			private static int3 CellToLocal(int cell, int3 dims) =>
+				new(cell % dims.x, cell / dims.x % dims.y, cell / (dims.x * dims.y));
+		}
+
+		[BurstCompile]
+		private struct SearchJob : IJob
+		{
+			public float3 origin;
+			public int3 originCoord;
+			public int originComponent;
+			public float maxLength;
+
+			[ReadOnly] public NativeArray<int3> box;
+			[ReadOnly] public NativeList<int> nodeBase;
+			public NativeList<float> dist;
+			public NativeList<int> parent;
+			public NativeList<float3> arrival;
+
+			[ReadOnly] public NativeList<Edge> edges;
+			public NativeList<int> edgeStart;
+			public NativeList<Edge> sortedEdges;
+			public NativeList<HeapItem> heap;
+
+			public void Execute()
+			{
+#if UNITY_ANDROID && !UNITY_EDITOR
+				FixedString64Bytes traceName = "EnvPathField.Search";
+				using AndroidTrace trace = new(ref traceName.ElementAt(0));
+#endif
+				int nodes = nodeBase[nodeBase.Length - 1];
 				dist.ResizeUninitialized(nodes);
 				parent.ResizeUninitialized(nodes);
 				arrival.ResizeUninitialized(nodes);
@@ -412,15 +474,19 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 				for (int e = 0; e < edges.Length; e++) edgeStart[edges[e].from + 1]++;
 				for (int n = 0; n < nodes; n++) edgeStart[n + 1] += edgeStart[n];
 				sortedEdges.ResizeUninitialized(edges.Length);
-				NativeArray<int> fill = new(nodes, Allocator.Temp);
-				for (int e = 0; e < edges.Length; e++)
+				// Consume each range from its end so ties keep encounter order without a second cursor array.
+				for (int e = edges.Length - 1; e >= 0; e--)
 				{
 					Edge edge = edges[e];
-					sortedEdges[edgeStart[edge.from] + fill[edge.from]++] = edge;
+					int end = edgeStart[edge.from + 1] - 1;
+					sortedEdges[end] = edge;
+					edgeStart[edge.from + 1] = end;
 				}
+				for (int n = 0; n < nodes; n++) edgeStart[n] = edgeStart[n + 1];
+				edgeStart[nodes] = edges.Length;
 
 				heap.Clear();
-				int originCell = LocalToCell(originLocal, dims);
+				int originCell = LocalToCell(originCoord - box[0], box[1]);
 				int first = nodeBase[originCell], count = nodeBase[originCell + 1] - first;
 				for (int k = 0; k < count; k++)
 				{
@@ -488,30 +554,8 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 				heap[i] = last;
 				return top;
 			}
-
-			private int SlotOf(int3 coord)
-			{
-				if (math.any(coord < 0) || math.any(coord >= tableDims)) return ChunkPortalStore.OpenSlot;
-				int index = coord.x + coord.y * tableDims.x + coord.z * tableDims.x * tableDims.y;
-				return slotOfChunk.TryGetValue(index, out int slot) ? slot : ChunkPortalStore.OpenSlot;
-			}
-
-			// mirror EnvScanner's chunk addressing
-			private int3 IndexToCoord(int index) => new(
-				index % tableDims.x,
-				index / tableDims.x % tableDims.y,
-				index / (tableDims.x * tableDims.y));
-
-			private int3 WorldToCoord(float3 world) =>
-				(int3)math.floor((world - originOffset) / chunkSize) + tableDims / 2;
-
-			private float3 CoordToCorner(int3 coord) =>
-				(float3)(coord - tableDims / 2) * chunkSize - voxSize + originOffset;
-
-			private static int3 CellToLocal(int cell, int3 dims) =>
-				new(cell % dims.x, cell / dims.x % dims.y, cell / (dims.x * dims.y));
-
-			private static int LocalToCell(int3 local, int3 dims) => local.x + dims.x * (local.y + dims.y * local.z);
 		}
+
+		private static int LocalToCell(int3 local, int3 dims) => local.x + dims.x * (local.y + dims.y * local.z);
 	}
 }
