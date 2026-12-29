@@ -70,9 +70,8 @@ namespace Anaglyph.LaserTag.Maps
 		private bool changingMap;
 		private float changeStarted;
 		private const float ChangeTimeout = 20f;
-		// a space startup loaded on the probe's word: backed out of if its map fails to relocalize
-		private string provisionalSpaceId;
-		private long provisionalLastUsed;
+		// Edits to an automatic guess belong to the saved room only once it relocalizes.
+		[NonSerialized] private Space beforeGuess;
 		// a blank space startup fell back to, nothing done to it yet: a recognized place replaces it
 		private string replaceableSpaceId;
 		private const int MaxKeyframesToReplace = 150;
@@ -194,6 +193,9 @@ namespace Anaglyph.LaserTag.Maps
 
 		private void Update()
 		{
+			if (beforeGuess != null && !RoundInProgress && Role != SpaceRole.Client &&
+				Discovery.GetPresence(space.id) == MapPresence.Elsewhere)
+				OnRelocalizationFailed(space);
 			if (dirty && Time.unscaledTime >= saveDue)
 			{
 				if (showingSessionSpace) KeepSessionSpace(forceVisualSave: false);
@@ -279,11 +281,11 @@ namespace Anaglyph.LaserTag.Maps
 
 		private void Show(Space next, Map nextMap, bool guessed = false)
 		{
+			DiscardUnconfirmedGuess();
 			ForgetShownMapIfEmpty();
 			Space left = space;
 			RenewShownToken();
-			provisionalSpaceId = guessed ? next.id : null;
-			if (guessed) provisionalLastUsed = next.lastUsed;
+			beforeGuess = guessed ? next?.Copy() : null;
 			replaceableSpaceId = null;
 			space = next;
 			if (space != null) space.lastUsed = DateTime.UtcNow.Ticks;
@@ -291,10 +293,24 @@ namespace Anaglyph.LaserTag.Maps
 			RestartAlignment();
 			if (space != null && colocationManager.VisualProvider)
 				colocationManager.VisualProvider.Note($"Space: showing {space.name} ({space.id.Substring(0, 8)}){(store.HasVisualMap(space.id) ? ", has a saved map" : ", no saved map")}");
-			if (space != null) visualMaps.LoadAndRelocalize(space, shown.Token, OnRelocalizationFailed, loaded => loaded.id == provisionalSpaceId);
+			if (space != null) visualMaps.LoadAndRelocalize(space, shown.Token, OnRelocalizationFailed, loaded => loaded.id == beforeGuess?.id);
 			SpaceChanged.Invoke();
 			MapChanged.Invoke();
 			if (left != null && left != space && !spaces.Contains(left)) Forget(left);
+		}
+
+		private void DiscardUnconfirmedGuess()
+		{
+			if (beforeGuess == null) return;
+			int index = spaces.IndexOf(space);
+			if (index >= 0)
+			{
+				spaces[index] = beforeGuess;
+				spaces.Sort(ByLastUsed);
+			}
+			space = beforeGuess;
+			map = null;
+			beforeGuess = null;
 		}
 
 		private void RestartAlignment()
@@ -327,9 +343,9 @@ namespace Anaglyph.LaserTag.Maps
 		private void HandleRelocalized(Space restored)
 		{
 			if (restored != space || shown == null) return;
-			if (restored.id == provisionalSpaceId)
+			if (beforeGuess != null)
 			{
-				provisionalSpaceId = null;
+				beforeGuess = null;
 				MarkDirty();
 			}
 			envScans.Restore(restored, shown.Token).RunUntilCancelled();
@@ -351,9 +367,8 @@ namespace Anaglyph.LaserTag.Maps
 			Debug.Log($"[{nameof(SpaceManager)}] space {failed.id} ({failed.name}) didn't relocalize: this room is not that space");
 			if (colocationManager.VisualProvider) colocationManager.VisualProvider.Note($"Space: {failed.name} didn't relocalize, rejected for this room");
 			dirty = false;
-			bool guessed = failed.id == provisionalSpaceId;
-			if (guessed) failed.lastUsed = provisionalLastUsed;
-			else store.Save(failed);
+			bool guessed = beforeGuess != null;
+			if (!guessed) store.Save(failed);
 			if (guessed && Role == SpaceRole.Offline)
 			{
 				Show(null, null);
@@ -398,9 +413,9 @@ namespace Anaglyph.LaserTag.Maps
 				shown?.Cancel();
 				ForgetShownMapIfEmpty();
 				Save();
+				localSpaceIsUnconfirmedGuess = beforeGuess != null;
+				DiscardUnconfirmedGuess();
 				localSpace = space;
-				localSpaceIsUnconfirmedGuess = space != null && space.id == provisionalSpaceId;
-				provisionalSpaceId = null;
 				Objects.RemoveLocalObjects();
 				showingSessionSpace = true;
 			}
@@ -573,7 +588,7 @@ namespace Anaglyph.LaserTag.Maps
 			if (showingSessionSpace) return true;
 			dirty = false;
 			if (space == null) return true;
-			if (space.id == provisionalSpaceId)
+			if (beforeGuess != null)
 			{
 				forceVisualSave = false;
 				Publish();
@@ -594,7 +609,7 @@ namespace Anaglyph.LaserTag.Maps
 
 		private void ListShownSpaceWhileSaved()
 		{
-			if (space == null || showingSessionSpace) return;
+			if (space == null || showingSessionSpace || beforeGuess != null) return;
 			bool saved = store.Keeps(space);
 			if (saved == spaces.Contains(space)) return;
 			if (saved) spaces.Insert(0, space);
@@ -610,7 +625,7 @@ namespace Anaglyph.LaserTag.Maps
 
 		private void SaveVisualMap(bool force, bool synchronous)
 		{
-			if (space.id == provisionalSpaceId) return;
+			if (beforeGuess != null) return;
 			if (!force && !synchronous && (!isActiveAndEnabled || RoundInProgress)) return;
 			visualMaps.Save(space, force, synchronous, shown.Token);
 			// A switch or pause keeps the last complete scan. A fresh GPU capture needs several frames.
@@ -923,7 +938,9 @@ namespace Anaglyph.LaserTag.Maps
 			}
 			showingSessionSpace = false;
 			Space local = localSpace;
+			bool guessed = localSpaceIsUnconfirmedGuess;
 			localSpace = null;
+			localSpaceIsUnconfirmedGuess = false;
 			if (StandsAlignedInSessionSpace) KeepShowingSessionSpace(local);
 			else
 			{
@@ -931,7 +948,7 @@ namespace Anaglyph.LaserTag.Maps
 				// kept of it is local, shown next as this device's own
 				space = null;
 				map = null;
-				Show(local, local != null ? MostRecentMap(local) : null);
+				Show(local, local != null ? MostRecentMap(local) : null, guessed);
 			}
 			Save();
 			if (space == null) Startup(lifetime.Token).RunUntilCancelled();
@@ -951,7 +968,6 @@ namespace Anaglyph.LaserTag.Maps
 			space = kept ? local : space.Copy();
 			space.lastUsed = DateTime.UtcNow.Ticks;
 			RenewShownToken();
-			provisionalSpaceId = null;
 			replaceableSpaceId = null;
 			SetMap(MostRecentMap(space));
 			SpaceChanged.Invoke();
