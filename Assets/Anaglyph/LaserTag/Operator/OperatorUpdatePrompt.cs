@@ -97,7 +97,8 @@ namespace Anaglyph.LaserTag.Operator
 			updateButton.SetEnabled(false);
 			try
 			{
-				await updater.InstallAndRestartAsync(release,
+				string playerAssembly = typeof(OperatorUpdatePrompt).Assembly.GetName().Name + ".dll";
+				await updater.InstallAndRestartAsync(release, playerAssembly,
 					progress => ShowState(() => MenuCopy.Format("OperatorMenu", "update.downloading",
 						release.buildNumber, Mathf.RoundToInt(progress * 100))),
 					cancellation.Token);

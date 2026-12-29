@@ -139,7 +139,7 @@ namespace Anaglyph.Updates
 			}
 		}
 
-		public async Awaitable InstallAndRestartAsync(Release release, Action<float> downloadProgress,
+		public async Awaitable InstallAndRestartAsync(Release release, string playerAssembly, Action<float> downloadProgress,
 			CancellationToken cancellationToken)
 		{
 			if (!PlatformCanInstall)
@@ -168,7 +168,7 @@ namespace Anaglyph.Updates
 				try
 				{
 					ExtractInto(zipPath, stagingFolder, cancellationToken);
-					entries = PlayerEntries(stagingFolder, installFolder, data, executable, windows);
+					entries = PlayerEntries(stagingFolder, installFolder, data, executable, playerAssembly, windows);
 					File.Delete(zipPath);
 				}
 				finally
@@ -187,14 +187,22 @@ namespace Anaglyph.Updates
 			Application.Quit();
 		}
 
-		private static string[] PlayerEntries(string staging, string install, string data, string executable, bool windows)
+		private static string[] PlayerEntries(string staging, string install, string data, string executable, string playerAssembly, bool windows)
 		{
-			string runtime = windows ? "MonoBleedingEdge" : Path.Combine(data, "MonoBleedingEdge");
+			bool HasFile(string relative)
+			{
+				FileInfo file = new(Path.Combine(staging, relative));
+				return file.Exists && file.Length > 0;
+			}
+
+			string runtime = windows ? Path.Combine("MonoBleedingEdge", "EmbedRuntime", "mono-2.0-bdwgc.dll")
+				: Path.Combine(data, "MonoBleedingEdge", "x86_64", "libmonobdwgc-2.0.so");
 			if (!File.Exists(Path.Combine(install, executable)) ||
-			    !File.Exists(Path.Combine(staging, executable)) ||
-			    !File.Exists(Path.Combine(staging, windows ? "UnityPlayer.dll" : "UnityPlayer.so")) ||
-			    !Directory.Exists(Path.Combine(staging, data, "Managed")) ||
-			    !Directory.Exists(Path.Combine(staging, runtime)))
+				!HasFile(executable) || !HasFile(windows ? "UnityPlayer.dll" : "UnityPlayer.so") ||
+				!HasFile(Path.Combine(data, "globalgamemanagers")) ||
+				!HasFile(Path.Combine(data, "Managed", playerAssembly)) ||
+				!HasFile(Path.Combine(data, "Managed", "UnityEngine.CoreModule.dll")) ||
+				!HasFile(runtime))
 				throw new InvalidDataException("The update does not contain a complete desktop player.");
 
 			string[] entries = Array.ConvertAll(Directory.GetFileSystemEntries(staging), path => Path.GetFileName(path));
@@ -324,9 +332,9 @@ rm -rf -- ""$update""
 			Debug.Log($"[{nameof(GitHubReleaseUpdater)}] Installing from {updateFolder}");
 		}
 
-		private static string PowerShellQuote(string text) => $"'{text.Replace("'", "''")}'";
+		private static string PowerShellQuote(string text) => "'" + text.Replace("'", "''") + "'";
 
-		private static string ShellQuote(string text) => $"'{text.Replace("'", "'\\''")}'";
+		private static string ShellQuote(string text) => "'" + text.Replace("'", "'\\''") + "'";
 
 		[Serializable] private class ReleaseList { public ReleaseJson[] items; }
 
