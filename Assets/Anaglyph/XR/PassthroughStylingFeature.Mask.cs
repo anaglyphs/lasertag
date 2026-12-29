@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.InteropServices;
+using System.Threading;
 using UnityEngine;
 using UnityEngine.XR.OpenXR;
 using UnityEngine.XR.OpenXR.CompositionLayers;
@@ -19,8 +20,28 @@ namespace Anaglyph.XR
 		private static int nextMaskId = int.MaxValue;
 		private static readonly OpenXRLayerUtility.StereoSwapchainCallbackDelegate swapchainCreated =
 			HandleSwapchainCreated;
+		private static readonly OpenXRLayerUtility.StereoRenderTextureIdsCallbackDelegate imagesAcquired =
+			HandleImagesAcquired;
 
 		public static bool MaskSubmitted => mask?.submitted == true;
+
+		public static string MaskUnavailableReason
+		{
+			get
+			{
+				if (!OpenXRLayerProvider.isStarted) return "OpenXR composition layers are stopped";
+				if (!IsColorLutSupported) return "passthrough LUTs are unavailable";
+				if (!OpenXRRuntime.IsExtensionEnabled(AlphaBlendExtension)) return "layer alpha blending is unavailable";
+				if (originalEndFrame == null || originalDestroyLayer == null) return "OpenXR layer hooks are unavailable";
+				PassthroughMask current = mask;
+				if (current == null) return "no passthrough background is available";
+				if (current.failed) return "OpenXR rejected the layer";
+				if (!current.created) return "the stereo swapchains are not ready";
+				if (Interlocked.Read(ref current.images) == 0) return "no stereo mask images were acquired";
+				if (!current.ready) return "Unity could not resolve the eye textures";
+				return current.submissionIssue;
+			}
+		}
 
 		public static bool TryGetPassthroughMask(int width, int height, out RenderTexture left, out RenderTexture right)
 		{
@@ -47,11 +68,9 @@ namespace Anaglyph.XR
 					}
 				}
 				if (mask == null || mask.failed || !mask.created) return false;
-				if (OpenXRLayerUtility.CreateOrGetStereoRenderTextureIds(mask.id, out uint leftId, out uint rightId))
-				{
-					left = OpenXRLayerUtility.FindRenderTexture(texId: leftId);
-					right = OpenXRLayerUtility.FindRenderTexture(texId: rightId);
-				}
+				long images = Interlocked.Read(ref mask.images);
+				left = OpenXRLayerUtility.FindRenderTexture(texId: (uint)images);
+				right = OpenXRLayerUtility.FindRenderTexture(texId: (uint)(images >> 32));
 				mask.ready = left != null && right != null;
 				return mask.ready;
 			}
@@ -65,6 +84,22 @@ namespace Anaglyph.XR
 			current.left = left;
 			current.right = right;
 			current.created = left != 0 && right != 0;
+		}
+
+		public static void RequestPassthroughMaskImages()
+		{
+			PassthroughMask current = mask;
+			if (current == null || !current.created || current.failed) return;
+			OpenXRLayerUtility.RequestStereoRenderTextureIds(current.id, imagesAcquired);
+		}
+
+		[AOT.MonoPInvokeCallback(typeof(OpenXRLayerUtility.StereoRenderTextureIdsCallbackDelegate))]
+		private static void HandleImagesAcquired(int id, uint left, uint right)
+		{
+			PassthroughMask current = mask;
+			if (current == null || current.id != id) return;
+			// Unity acquires on the graphics thread. Publish both eyes from the same acquisition together.
+			Interlocked.Exchange(ref current.images, (long)right << 32 | left);
 		}
 
 		public static void ClearPassthroughMask()
@@ -115,10 +150,12 @@ namespace Anaglyph.XR
 			public readonly ulong session;
 			public ulong left;
 			public ulong right;
+			public long images;
 			public volatile bool created;
 			public volatile bool ready;
 			public volatile bool submitted;
 			public volatile bool failed;
+			public volatile string submissionIssue = "no masked frame was submitted";
 
 			private readonly XrExtent2Di extent;
 			private ulong unstyled;
@@ -182,7 +219,11 @@ namespace Anaglyph.XR
 
 			public bool Insert(ref FrameEndInfo frame)
 			{
-				if (frame.layerCount > MaxLayers - 2) return false;
+				if (frame.layerCount > MaxLayers - 2)
+				{
+					submissionIssue = "the frame reached its layer limit";
+					return false;
+				}
 				int count = 0;
 				bool inserted = false;
 				bool foundViews = false;
@@ -201,7 +242,12 @@ namespace Anaglyph.XR
 					if (inserted && !foundViews && type == XrStructureType.CompositionLayerProjection)
 						foundViews = CopyEyeViews(Marshal.PtrToStructure<Projection>(entry));
 				}
-				if (!foundViews) return false;
+				if (!foundViews)
+				{
+					submissionIssue = inserted ?
+						"the stereo scene does not follow passthrough" : "the frame has no matching background";
+					return false;
+				}
 				frame.layers = layerList;
 				frame.layerCount = (uint)count;
 				return true;

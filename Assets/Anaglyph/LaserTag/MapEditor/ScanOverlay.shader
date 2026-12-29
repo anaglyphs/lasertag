@@ -3,6 +3,7 @@ Shader "Anaglyph/Lasertag/Scan Overlay"
 	Properties
 	{
 		_Opacity ("Opacity", Range(0, 1)) = 1
+		_UnscannedColor ("Unscanned fallback", Color) = (0.53, 0.5, 1, 0.38)
 		_Contour ("Contour opacity", Range(0, 1)) = 0.32
 		_Dots ("Dot opacity", Range(0, 1)) = 0.46
 		_Border ("Border opacity", Range(0, 1)) = 0.58
@@ -25,6 +26,7 @@ Shader "Anaglyph/Lasertag/Scan Overlay"
 		float4x4 _ScanBorderVP[2];
 
 		CBUFFER_START(UnityPerMaterial)
+			half4 _UnscannedColor;
 			half _Opacity, _Contour, _Dots, _Border;
 			float _Spacing, _BorderWidth;
 		CBUFFER_END
@@ -180,6 +182,44 @@ Shader "Anaglyph/Lasertag/Scan Overlay"
 			{
 				float depth = SAMPLE_TEXTURE2D_ARRAY_LOD(_BlitTexture, sampler_PointClamp, uv, _BlitTexArraySlice, 0).r;
 				return half4(0, 0, 0, depth == UNITY_RAW_FAR_CLIP_VALUE ? 0 : _Opacity);
+			}
+			ENDHLSL
+		}
+
+		Pass
+		{
+			Name "UnscannedBackground"
+			Tags { "LightMode" = "UnscannedBackground" }
+			Cull Off
+			ZWrite Off
+			ZTest Always
+			Blend OneMinusDstAlpha One
+
+			HLSLPROGRAM
+			#pragma target 3.5
+			#pragma vertex BackgroundVert
+			#pragma fragment BackgroundFrag
+			#pragma multi_compile_instancing
+
+			struct BackgroundInput
+			{
+				uint id : SV_VertexID;
+				UNITY_VERTEX_INPUT_INSTANCE_ID
+			};
+
+			Varyings BackgroundVert(BackgroundInput input)
+			{
+				Varyings output = (Varyings)0;
+				UNITY_SETUP_INSTANCE_ID(input);
+				UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);
+				output.positionCS = GetFullScreenTriangleVertexPosition(input.id);
+				return output;
+			}
+
+			half4 BackgroundFrag() : SV_Target
+			{
+				half alpha = _UnscannedColor.a * _Opacity;
+				return half4(_UnscannedColor.rgb * alpha, alpha);
 			}
 			ENDHLSL
 		}

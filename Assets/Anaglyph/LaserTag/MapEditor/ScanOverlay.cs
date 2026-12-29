@@ -76,10 +76,12 @@ namespace Anaglyph.LaserTag.MapEditor
 			if (visible)
 			{
 				borderPass ??= new ScanBorderPass(preview);
+				Application.onBeforeRender += PassthroughStylingFeature.RequestPassthroughMaskImages;
 				RenderPipelineManager.beginCameraRendering += EnqueueBorderPass;
 			}
 			else
 			{
+				Application.onBeforeRender -= PassthroughStylingFeature.RequestPassthroughMaskImages;
 				RenderPipelineManager.beginCameraRendering -= EnqueueBorderPass;
 				borderPass.ClearMask();
 			}
@@ -111,11 +113,15 @@ namespace Anaglyph.LaserTag.MapEditor
 
 			private readonly Material preview;
 			private readonly int maskPass;
+			private readonly int fallbackPass;
+			private double? maskMissingSince;
+			private bool reportedMissingMask;
 
 			public ScanBorderPass(Material preview)
 			{
 				this.preview = preview;
 				maskPass = preview.FindPass("ScanMask");
+				fallbackPass = preview.FindPass("UnscannedBackground");
 				renderPassEvent = RenderPassEvent.BeforeRenderingOpaques;
 			}
 
@@ -152,16 +158,48 @@ namespace Anaglyph.LaserTag.MapEditor
 					return;
 				}
 
-				if (!PassthroughStylingFeature.TryGetPassthroughMask(width, height, out RenderTexture left,
-					out RenderTexture right))
+				bool available = PassthroughStylingFeature.TryGetPassthroughMask(width, height, out RenderTexture left,
+					out RenderTexture right);
+				if (available)
 				{
-					SetMaskedOpacity(0);
+					CopyEye(graph, depth, left, 0);
+					CopyEye(graph, depth, right, 1);
+				}
+
+				if (available && PassthroughStylingFeature.MaskSubmitted)
+				{
+					maskMissingSince = null;
+					SetMaskedOpacity(MapEditor.ScanOpacity);
 					return;
 				}
 
-				CopyEye(graph, depth, left, 0);
-				CopyEye(graph, depth, right, 1);
-				SetMaskedOpacity(PassthroughStylingFeature.MaskSubmitted ? MapEditor.ScanOpacity : 0);
+				SetMaskedOpacity(0);
+				maskMissingSince ??= Time.unscaledTimeAsDouble;
+				if (Time.unscaledTimeAsDouble - maskMissingSince.Value < 0.5) return;
+				if (!reportedMissingMask)
+				{
+					reportedMissingMask = true;
+					Debug.LogWarning($"Using scan background tint because {PassthroughStylingFeature.MaskUnavailableReason}.");
+				}
+				DrawFallback(graph, frameData.Get<UniversalResourceData>());
+			}
+
+			/// <summary>Background drawn before opaque scan surfaces replace it with their own alpha.</summary>
+			private sealed class BackgroundData
+			{
+				public Material material;
+				public int shaderPass;
+			}
+
+			private void DrawFallback(RenderGraph graph, UniversalResourceData resources)
+			{
+				using IRasterRenderGraphBuilder builder = graph.AddRasterRenderPass<BackgroundData>(
+					"Unscanned background", out BackgroundData data);
+				data.material = preview;
+				data.shaderPass = fallbackPass;
+				builder.SetRenderAttachment(resources.activeColorTexture, 0, AccessFlags.ReadWrite);
+				builder.SetRenderFunc(static (BackgroundData pass, RasterGraphContext ctx) =>
+					ctx.cmd.DrawProcedural(Matrix4x4.identity, pass.material, pass.shaderPass, MeshTopology.Triangles, 3, 1));
 			}
 
 			private void RecordBorders(RenderGraph graph, UniversalCameraData camera, UniversalRenderingData rendering,
@@ -215,6 +253,8 @@ namespace Anaglyph.LaserTag.MapEditor
 
 			public void ClearMask()
 			{
+				maskMissingSince = null;
+				reportedMissingMask = false;
 				SetMaskedOpacity(0);
 				foreach (RTHandle handle in maskTargets.Values) handle.Release();
 				maskTargets.Clear();
