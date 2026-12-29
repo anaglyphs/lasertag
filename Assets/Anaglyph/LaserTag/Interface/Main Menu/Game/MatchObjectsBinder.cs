@@ -30,19 +30,20 @@ namespace Anaglyph.LaserTag.Interface
 		public const string WallsEntryName = "match-object-walls";
 		public const string ShortWallsEntryName = "match-object-short-walls";
 		private const string WallPairUssClassName = "match-object-pair--walls";
-		public const string PulseLowUssClassName = "match-object-rows--pulse-low";
 		private const int PulseHalfPeriodMs = 500;
 
 		private readonly struct Entry
 		{
 			public readonly MapObject prefab;
 			public readonly Button button;
+			public readonly VisualElement indicator;
 			public readonly bool isBase;
 
 			public Entry(MapObject prefab, Button button, bool isBase)
 			{
 				this.prefab = prefab;
 				this.button = button;
+				indicator = button.Q(className: "match-object__state");
 				this.isBase = isBase;
 			}
 		}
@@ -52,6 +53,8 @@ namespace Anaglyph.LaserTag.Interface
 		private readonly VisualElement rows;
 		private readonly List<Entry> entries = new();
 		private readonly IVisualElementScheduledItem pulse;
+		private bool hasNeededObjects;
+		private bool dimmed;
 		private readonly (Button button, float height)[] wallEntries;
 
 		public Button StartButton { get; }
@@ -67,7 +70,9 @@ namespace Anaglyph.LaserTag.Interface
 			rows = Require<VisualElement>(page, "match-object-rows");
 			StartButton = Require<Button>(page, "start-match-button");
 
-			pulse = rows.schedule.Execute(() => rows.ToggleInClassList(PulseLowUssClassName)).Every(PulseHalfPeriodMs);
+			pulse = rows.schedule.Execute(() => SetDimmed(!dimmed)).Every(PulseHalfPeriodMs);
+			pulse.Pause();
+			rows.RegisterCallback<GeometryChangedEvent>(HandleRowsResized);
 			wallEntries = new[]
 			{
 				(Require<Button>(rows, WallsEntryName), MapWalls.DefaultHeight),
@@ -97,6 +102,7 @@ namespace Anaglyph.LaserTag.Interface
 				}
 				SetShown(pair, entries.Count > previousCount);
 			}
+			MapEditorTool.ModeChanged += HandleModeChanged;
 		}
 
 		private static MapObjectDatabase.Entry FindObject(MapObjectDatabase database, bool isBase, bool red)
@@ -117,8 +123,54 @@ namespace Anaglyph.LaserTag.Interface
 		public void Dispose()
 		{
 			bindings.Dispose();
+			MapEditorTool.ModeChanged -= HandleModeChanged;
+			recognizingSpaceLabel.Flashing = false;
+			rows.UnregisterCallback<GeometryChangedEvent>(HandleRowsResized);
 			pulse.Pause();
-			rows.RemoveFromClassList(PulseLowUssClassName);
+			SetDimmed(false);
+		}
+
+		private void HandleRowsResized(GeometryChangedEvent _) => UpdatePulse();
+
+		private void UpdatePulse()
+		{
+			bool visible = rows.layout.width > 0 && rows.layout.height > 0;
+			bool shouldPulse = hasNeededObjects && visible;
+			if (shouldPulse && !pulse.isActive) pulse.ExecuteLater(PulseHalfPeriodMs);
+			if (!shouldPulse) pulse.Pause();
+			SetDimmed(shouldPulse && dimmed);
+		}
+
+		private void SetDimmed(bool value)
+		{
+			dimmed = value;
+			foreach (Entry entry in entries)
+				entry.indicator.style.opacity = dimmed && entry.button.ClassListContains(NeededUssClassName) ? .5f : 1;
+		}
+
+		private void HandleModeChanged(MapEditorTool.Mode mode)
+		{
+			bool placing = MapEditor.MapEditor.IsActive && mode == MapEditorTool.Mode.Place;
+			bool drawingWalls = MapEditor.MapEditor.IsActive && mode == MapEditorTool.Mode.Wall;
+			foreach (Entry entry in entries)
+				entry.button.EnableInClassList(ArmedUssClassName, placing && MapEditorTool.SelectedObject == entry.prefab);
+			foreach ((Button button, float height) in wallEntries)
+				button.EnableInClassList(ArmedUssClassName, drawingWalls && Mathf.Approximately(MapEditorTool.WallHeight, height));
+		}
+
+		public void RefreshWalls()
+		{
+			Map map = SpaceManager.Instance?.Map;
+			foreach ((Button button, float height) in wallEntries)
+				button.EnableInClassList(PlacedUssClassName, HasWallAtHeight(map, height));
+		}
+
+		private static bool HasWallAtHeight(Map map, float height)
+		{
+			if (map == null) return false;
+			foreach (WallSegment segment in map.wallSegments)
+				if (Mathf.Approximately(segment.height, height)) return true;
+			return false;
 		}
 
 		/// <summary>Marks what is placed, needed and armed. True when a match with these settings can start.</summary>
@@ -131,13 +183,8 @@ namespace Anaglyph.LaserTag.Interface
 			SetShown(rows, !recognizingSpace);
 
 			MissingMatchObjects missing = MapRequirements.MissingFor(settings);
-			bool editing = MapEditor.MapEditor.IsActive && MapEditorTool.CurrentMode == MapEditorTool.Mode.Place;
-			bool drawingWalls = MapEditor.MapEditor.IsActive && MapEditorTool.CurrentMode == MapEditorTool.Mode.Wall;
-			foreach ((Button button, float height) in wallEntries)
-			{
-				button.EnableInClassList(ArmedUssClassName, drawingWalls && Mathf.Approximately(MapEditorTool.WallHeight, height));
-				button.EnableInClassList(PlacedUssClassName, spaces?.Map != null && spaces.Map.wallSegments.Exists(wall => Mathf.Approximately(wall.height, height)));
-			}
+			HandleModeChanged(MapEditorTool.CurrentMode);
+			RefreshWalls();
 			DefaultObject = null;
 			foreach (Entry entry in entries)
 			{
@@ -146,9 +193,10 @@ namespace Anaglyph.LaserTag.Interface
 				if (needed && DefaultObject == null) DefaultObject = entry.prefab;
 				entry.button.EnableInClassList(PlacedUssClassName, placed);
 				entry.button.EnableInClassList(NeededUssClassName, needed);
-				entry.button.EnableInClassList(ArmedUssClassName, editing && MapEditorTool.SelectedObject == entry.prefab);
 			}
 
+			hasNeededObjects = !recognizingSpace && DefaultObject != null;
+			UpdatePulse();
 			if (DefaultObject == null && entries.Count > 0) DefaultObject = entries[0].prefab;
 			bool canStart = !recognizingSpace && missing == MissingMatchObjects.None;
 			StartButton.SetEnabled(canStart);

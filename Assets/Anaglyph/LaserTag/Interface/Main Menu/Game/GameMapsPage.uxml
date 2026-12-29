@@ -12,7 +12,7 @@
         <ui:VisualElement class="panel-content">
             <ui:VisualElement name="loaded-space-maps-section" class="map-catalog-section">
                 <ui:ScrollView name="map-list"/>
-                <Anaglyph.Menu.FlashingLabel name="recognizing-space-label" class="body-copy recognizing-space-label">
+                <Anaglyph.Menu.FlashingLabel name="recognizing-space-label" flashing="false" class="body-copy recognizing-space-label">
                     <Bindings>
                         <UnityEngine.Localization.LocalizedString property="text" table="Map" entry="maps.recognizing"/>
                     </Bindings>

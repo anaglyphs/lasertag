@@ -430,7 +430,7 @@
 	background-position: center;
 	background-repeat: no-repeat;
 	-unity-background-image-tint-color: var(--ivory);
-	transition-property: -unity-background-image-tint-color;
+	transition-property: opacity;
 	transition-duration: 0.5s;
 }
 
@@ -442,10 +442,6 @@
 .match-object--needed .match-object__state {
 	display: flex;
 	background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/plus.svg?fileID=7388822144124034973&guid=9a1fa187910de450e893b1074e91461c&type=3#plus");
-}
-
-.match-object-rows--pulse-low .match-object--needed .match-object__state {
-	-unity-background-image-tint-color: rgba(255, 251, 246, 0.5);
 }
 
 .touch-screen .palette-page {

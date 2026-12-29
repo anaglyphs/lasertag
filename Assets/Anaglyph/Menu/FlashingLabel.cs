@@ -13,6 +13,7 @@ namespace Anaglyph.Menu
 		private bool flashing = true;
 		private int intervalMs = 600;
 		private bool dimmed;
+		private bool ShouldFlash => flashing && panel != null && layout.width > 0 && layout.height > 0;
 
 		[UxmlAttribute("flashing")]
 		public bool Flashing
@@ -47,13 +48,17 @@ namespace Anaglyph.Menu
 			flashTick.Pause();
 			RegisterCallback<AttachToPanelEvent>(_ => RestartFlashing());
 			RegisterCallback<DetachFromPanelEvent>(_ => flashTick.Pause());
+			RegisterCallback<GeometryChangedEvent>(_ =>
+			{
+				if (flashTick.isActive != ShouldFlash) RestartFlashing();
+			});
 		}
 
 		private void RestartFlashing()
 		{
 			flashTick.Pause();
 			SetDimmed(false);
-			if (flashing && panel != null)
+			if (ShouldFlash)
 				flashTick.Every(intervalMs).ExecuteLater(intervalMs);
 		}
 

@@ -59,7 +59,6 @@ namespace Anaglyph.LaserTag.Operator
 		private NavView mapsNav;
 		private NavPage mapEditingPage;
 		private MapNameBinder mapName;
-		private bool mapSettingsPresented;
 		private MenuAlerts mapAlerts;
 
 		private MultiColumnListView clientList;
@@ -234,7 +233,6 @@ namespace Anaglyph.LaserTag.Operator
 			mapAlerts?.Unbind();
 			mapName?.Dispose();
 			mapName = null;
-			mapSettingsPresented = false;
 			mapsNav = null;
 			SaveSplitSizes();
 			UnbindViewportFromCamera();
@@ -257,8 +255,6 @@ namespace Anaglyph.LaserTag.Operator
 			if (qrPopupVisible && Time.frameCount != qrPopupShownFrame &&
 			    Keyboard.current != null && Keyboard.current.anyKey.wasPressedThisFrame)
 				HideQrPopup();
-
-			RefreshMapSettings();
 		}
 
 		private void LateUpdate()
@@ -295,8 +291,6 @@ namespace Anaglyph.LaserTag.Operator
 			mapEditingPage = mapsNav.GetPage("map-editing-page");
 			mapManager.Bind(Require<VisualElement>(mapsNav, "map-catalog-section"),
 				() => mapsNav.GoToPage(mapEditingPage), mapAlerts);
-			mapName = new MapNameBinder(Require<VisualElement>(mapEditingPage, "map-name-section"));
-
 			bindings.Click(Require<Button>(mapEditingPage, "finish-editing-button"), mapsNav.GoBack);
 
 			mapsNav.Changed += OnMapsPageChanged;
@@ -306,13 +300,9 @@ namespace Anaglyph.LaserTag.Operator
 
 		private void OnMapsPageChanged(NavPage page)
 		{
-			mapSettingsPresented = page == mapEditingPage;
-			RefreshMapSettings();
-		}
-
-		private void RefreshMapSettings()
-		{
-			if (mapSettingsPresented) mapName.Refresh();
+			if (page != mapEditingPage) return;
+			mapName ??= new MapNameBinder(Require<VisualElement>(mapEditingPage, "map-name-section"));
+			mapName.Refresh();
 		}
 
 		private void Start()

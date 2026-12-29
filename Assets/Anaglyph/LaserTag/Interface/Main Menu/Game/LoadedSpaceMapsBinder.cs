@@ -38,6 +38,7 @@ namespace Anaglyph.LaserTag.Interface
 			SpaceManager.SpacesChanged -= Rebuild;
 			NetcodeManagement.StateChanged -= OnNetcodeStateChanged;
 			MatchReferee.StateChanged -= OnMatchStateChanged;
+			recognizingLabel.Flashing = false;
 			mapList.Clear();
 		}
 

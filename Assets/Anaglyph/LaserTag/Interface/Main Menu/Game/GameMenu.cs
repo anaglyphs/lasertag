@@ -40,8 +40,8 @@ namespace Anaglyph.LaserTag.Interface
 		private MatchObjectsBinder matchObjects;
 		private NavPage matchObjectsPage;
 		private bool placingMatchObjects;
-		private float nextMatchObjectsRefresh;
-		private const float MatchObjectsRefreshSeconds = .25f;
+		private MapWalls walls;
+		private bool matchObjectsDirty;
 		private MapNameBinder mapName;
 
 		private MatchReferee Referee => MatchReferee.Instance;
@@ -75,13 +75,9 @@ namespace Anaglyph.LaserTag.Interface
 			mapManager = GetComponent<MapManagerUI>();
 			if (mapManager == null)
 				throw new InvalidOperationException("GameMenu requires MapManagerUI on the same object.");
-			mapManager.Bind(Require<VisualElement>(root, "map-catalog-section"), ShowMapEditing, alerts);
-			mapProbe = new MapProbeBinder(Require<Button>(root, "probe-maps-button"));
-			loadedSpaceMaps = new LoadedSpaceMapsBinder(Require<VisualElement>(root, "loaded-space-maps-section"), ShowMapEditing);
 			matchSettings = PlayerMatchGrid.Bind(Require<VisualElement>(root, "match-settings"));
 			matchObjects = new MatchObjectsBinder(matchObjectsPage, objectDatabase, ArmObjectForPlacing, ArmWalls);
 			if (placingMatchObjects) RefreshMatchObjects();
-			mapName = new MapNameBinder(Require<VisualElement>(editingMapPage, "map-name-section"));
 			mapsNavigation.Changed += OnNavPageChanged;
 			matchNavigation.Changed += OnMatchPageChanged;
 			bindings.Navigation(sessionPage.GetFirstAncestorOfType<NavView>(), HandleSessionPageChanged);
@@ -95,12 +91,32 @@ namespace Anaglyph.LaserTag.Interface
 				() => MapEditor.MapEditor.SetActive(false));
 		}
 
-		private void Start() => matchSettings.BindToSpace();
+		private void BindMapPages()
+		{
+			mapManager.Bind(Require<VisualElement>(mapsNavigation, "map-catalog-section"), ShowMapEditing, alerts);
+			mapProbe = new MapProbeBinder(Require<Button>(mapsNavigation, "probe-maps-button"));
+			loadedSpaceMaps = new LoadedSpaceMapsBinder(Require<VisualElement>(mapsNavigation, "loaded-space-maps-section"), ShowMapEditing);
+			mapName = new MapNameBinder(Require<VisualElement>(editingMapPage, "map-name-section"));
+		}
+
+		private void Start() => BindToSpace();
+
+		private void BindToSpace()
+		{
+			matchSettings.BindToSpace();
+			SpaceManager.SpaceChanged += MarkMatchObjectsDirty;
+			SpaceManager.MapChanged += MarkMatchObjectsDirty;
+			walls = SpaceManager.Instance?.Walls;
+			if (walls != null) walls.Changed += matchObjects.RefreshWalls;
+			MapObject.Added += HandleMapObjectChanged;
+			MapObject.Removed += HandleMapObjectChanged;
+			MarkMatchObjectsDirty();
+		}
 
 		private void OnEnable()
 		{
 			InitializeUI(Require<VisualElement>(GetComponent<UIDocument>().rootVisualElement, "match-view"));
-			if (didStart) matchSettings.BindToSpace();
+			if (didStart) BindToSpace();
 
 			MatchReferee.StateChanged += OnMatchStateChanged;
 			NetcodeManagement.StateChanged += OnNetcodeStateChanged;
@@ -121,6 +137,12 @@ namespace Anaglyph.LaserTag.Interface
 
 		private void OnDisable()
 		{
+			SpaceManager.SpaceChanged -= MarkMatchObjectsDirty;
+			SpaceManager.MapChanged -= MarkMatchObjectsDirty;
+			if (walls != null) walls.Changed -= matchObjects.RefreshWalls;
+			walls = null;
+			MapObject.Added -= HandleMapObjectChanged;
+			MapObject.Removed -= HandleMapObjectChanged;
 			alerts?.Unbind();
 			bindings.Dispose();
 			mapManager?.Unbind();
@@ -144,7 +166,6 @@ namespace Anaglyph.LaserTag.Interface
 			if (mapsNavigation != null) mapsNavigation.Changed -= OnNavPageChanged;
 			if (matchNavigation != null) matchNavigation.Changed -= OnMatchPageChanged;
 			SetEditorActive(false);
-			MapEditor.MapEditor.SetHandPaletteHidden(false);
 			menu?.SetGamePanelOnHand(false);
 			mapName?.Dispose();
 			mapName = null;
@@ -153,17 +174,20 @@ namespace Anaglyph.LaserTag.Interface
 			matchNavigation = null;
 		}
 
+		private void HandleMapObjectChanged(MapObject _) => MarkMatchObjectsDirty();
+		private void MarkMatchObjectsDirty() => matchObjectsDirty = true;
+
 		private void Update()
 		{
-			if (shownSection == Section.Match && matchNavigation.CurrentPage == matchObjectsPage && Time.unscaledTime >= nextMatchObjectsRefresh)
+			// MapObject announces additions and removals before the other components finish registering.
+			if (matchObjectsDirty && shownSection == Section.Match && matchNavigation.CurrentPage == matchObjectsPage)
 				RefreshMatchObjects();
-			if (shownSection != Section.Maps) return;
-			if (mapsNavigation?.CurrentPage == editingMapPage) mapName?.Refresh();
 		}
 
 		private void ShowSection(Section section)
 		{
 			if (section == Section.Maps && matchInProgress) return;
+			if (section == Section.Maps && mapName == null) BindMapPages();
 			shownSection = section;
 			mapsNavigation.EnableInClassList("game-menu-hidden", section != Section.Maps);
 			matchNavigation.EnableInClassList("game-menu-hidden", section != Section.Match);
@@ -174,14 +198,12 @@ namespace Anaglyph.LaserTag.Interface
 		{
 			ShowMatchObjects();
 			MapEditorTool.SetMode(MapEditorTool.Mode.Place, prefab);
-			RefreshMatchObjects();
 		}
 
 		private void ArmWalls(float height)
 		{
 			ShowMatchObjects();
 			MapEditorTool.SetMode(MapEditorTool.Mode.Wall, wallHeight: height);
-			RefreshMatchObjects();
 		}
 
 		// Closing the menu around the hand palette ends setup. With no off hand the palette is the panel in the
@@ -199,10 +221,11 @@ namespace Anaglyph.LaserTag.Interface
 		{
 			if (matchInProgress || placingMatchObjects && matchNavigation.CurrentPage == matchObjectsPage) return;
 			menu?.SelectSettings(false);
-			placingMatchObjects = true;
-			matchNavigation.GoToPage(matchObjectsPage);
+			if (matchNavigation.CurrentPage == matchObjectsPage)
+				OnMatchPageChanged(matchObjectsPage);
+			else
+				matchNavigation.GoToPage(matchObjectsPage);
 			ShowSection(Section.Match);
-			RefreshMatchObjects();
 		}
 
 		private void LeaveMatchObjects()
@@ -217,7 +240,7 @@ namespace Anaglyph.LaserTag.Interface
 
 		private bool RefreshMatchObjects()
 		{
-			nextMatchObjectsRefresh = Time.unscaledTime + MatchObjectsRefreshSeconds;
+			matchObjectsDirty = false;
 			return matchObjects.Refresh(matchSettings.Settings);
 		}
 
@@ -244,7 +267,7 @@ namespace Anaglyph.LaserTag.Interface
 		private void OnMatchPageChanged(NavPage page)
 		{
 			placingMatchObjects = page == matchObjectsPage;
-			RefreshMatchObjects();
+			if (placingMatchObjects) RefreshMatchObjects();
 			UpdateEditor();
 		}
 
@@ -265,7 +288,6 @@ namespace Anaglyph.LaserTag.Interface
 		{
 			if (sessionPage.ParentView?.CurrentPage != sessionPage)
 			{
-				MapEditor.MapEditor.SetHandPaletteHidden(false);
 				menu?.SetGamePanelOnHand(false);
 				SetEditorActive(false);
 				return;
@@ -275,26 +297,27 @@ namespace Anaglyph.LaserTag.Interface
 			bool placingForMatch = shownSection == Section.Match && placingMatchObjects &&
 				matchNavigation.CurrentPage == matchObjectsPage;
 			bool gamePanelIsThePalette = placingForMatch && menu != null && menu.SessionVisible;
-			// the game panel stays the palette while the menu is closed
-			MapEditor.MapEditor.SetHandPaletteHidden(placingForMatch && menu != null);
 			// in the room it goes to the off hand when both hands track, since the other one places, and stays there through lost tracking
 			menu?.SetGamePanelOnHand(gamePanelIsThePalette &&
 				(menu.OnScreen || menu.GamePanelOnHand || MainMenuController.BothHandsAreTracked));
 			// the tools wait for the panel to land on the hand
 			bool toolsReadyForMatch = placingForMatch && (menu == null || !menu.GamePanelIsJumpingToHand);
-			SetEditorActive(editingFromMaps || toolsReadyForMatch);
+			SetEditorActive(editingFromMaps || toolsReadyForMatch, placingForMatch && menu != null);
 			// setup always has an object or walls armed
 			if (toolsReadyForMatch && MapEditorTool.CurrentMode == MapEditorTool.Mode.Move && matchObjects.DefaultObject != null)
-			{
 				MapEditorTool.SetMode(MapEditorTool.Mode.Place, matchObjects.DefaultObject);
-				RefreshMatchObjects();
-			}
 		}
 
-		private void SetEditorActive(bool active)
+		private void SetEditorActive(bool active, bool hideHandPalette = false)
 		{
 			updatingEditor = true;
-			try { MapEditor.MapEditor.SetActive(active); }
+			try
+			{
+				// The separate hand palette is live whenever the editor is active and the game panel isn't the palette.
+				if (hideHandPalette) MapEditor.MapEditor.SetHandPaletteHidden(true);
+				MapEditor.MapEditor.SetActive(active);
+				if (!hideHandPalette) MapEditor.MapEditor.SetHandPaletteHidden(false);
+			}
 			finally { updatingEditor = false; }
 		}
 
@@ -309,7 +332,7 @@ namespace Anaglyph.LaserTag.Interface
 				ShowSection(Section.Match);
 				return;
 			}
-			if (page == editingMapPage) mapName.Refresh();
+			if (page == editingMapPage) mapName?.Refresh();
 			UpdateEditor();
 			if (shownSection == Section.Maps && page == manageMapsPage) mapProbe?.Probe();
 		}

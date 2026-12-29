@@ -7,7 +7,7 @@
             <ui:VisualElement name="palette-shade" picking-mode="Ignore"/>
             <Anaglyph.Menu.NavButton name="map-back-button" class="no-press-flash" style="align-self: flex-start; margin-top: 0; margin-right: 0; margin-bottom: 0;"/>
             <ui:VisualElement name="palette-tools" style="flex-grow: 1; flex-basis: 0;">
-                <Anaglyph.Menu.FlashingLabel name="recognizing-space-label" class="body-copy recognizing-space-label">
+                <Anaglyph.Menu.FlashingLabel name="recognizing-space-label" flashing="false" class="body-copy recognizing-space-label">
                     <Bindings>
                         <UnityEngine.Localization.LocalizedString property="text" table="Map" entry="maps.recognizing"/>
                     </Bindings>

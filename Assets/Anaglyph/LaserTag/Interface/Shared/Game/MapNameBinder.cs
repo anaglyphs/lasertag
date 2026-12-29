@@ -18,19 +18,25 @@ namespace Anaglyph.LaserTag.Interface
 			note = Require<Label>(root, "map-name-note");
 			field.RegisterCallback<FocusOutEvent>(OnCommitted);
 			MenuCopy.Changed += Refresh;
+			SpaceManager.SpaceChanged += Refresh;
+			SpaceManager.MapChanged += Refresh;
 		}
 
 		public void Dispose()
 		{
 			field.UnregisterCallback<FocusOutEvent>(OnCommitted);
 			MenuCopy.Changed -= Refresh;
+			SpaceManager.SpaceChanged -= Refresh;
+			SpaceManager.MapChanged -= Refresh;
 		}
 
 		private void OnCommitted(FocusOutEvent _)
 		{
 			SpaceManager manager = SpaceManager.Instance;
-			if (manager == null || manager.Map?.id != boundMapId || !manager.RenameMap(field.value))
-				Refresh();
+			Map map = manager?.Map;
+			if (map != null && map.id == boundMapId && map.name != field.value)
+				manager.RenameMap(field.value);
+			ShowName(manager?.Map);
 		}
 
 		public void Refresh()
@@ -40,14 +46,17 @@ namespace Anaglyph.LaserTag.Interface
 			field.SetEnabled(blocker == null);
 			note.text = blocker ?? "";
 			note.style.display = blocker == null ? DisplayStyle.None : DisplayStyle.Flex;
-			if (manager == null) return;
-
 			// A refresh must not replace a name the user is still typing.
 			if (field.panel?.focusController?.focusedElement is VisualElement focused &&
 			    (focused == field || field.Contains(focused))) return;
-			Map map = manager.Map;
+			ShowName(manager?.Map);
+		}
+
+		private void ShowName(Map map)
+		{
 			boundMapId = map?.id;
-			field.SetValueWithoutNotify(map != null ? map.name : "");
+			string name = map?.name ?? "";
+			if (field.value != name) field.SetValueWithoutNotify(name);
 		}
 	}
 }
