@@ -168,16 +168,20 @@ Shader "Anaglyph/Lasertag/Scan Overlay"
 			#pragma vertex MaskVert
 			#pragma fragment MaskFrag
 
-			float4 MaskVert(uint id : SV_VertexID, out float screenX : TEXCOORD0) : SV_POSITION
+			TEXTURE2D_ARRAY_FLOAT(_BlitTexture);
+			float4 _BlitScaleBias;
+			float _BlitTexArraySlice;
+
+			float4 MaskVert(uint id : SV_VertexID, out float2 uv : TEXCOORD0) : SV_POSITION
 			{
-				screenX = GetFullScreenTriangleTexCoord(id).x;
+				uv = GetFullScreenTriangleTexCoord(id) * _BlitScaleBias.xy + _BlitScaleBias.zw;
 				return GetFullScreenTriangleVertexPosition(id);
 			}
 
-			half4 MaskFrag(float screenX : TEXCOORD0) : SV_Target
+			half4 MaskFrag(float2 uv : TEXCOORD0) : SV_Target
 			{
-				// Zero keeps the menu LUT. One reveals unstyled passthrough.
-				return half4(0, 0, 0, step(0.5, screenX));
+				float depth = SAMPLE_TEXTURE2D_ARRAY_LOD(_BlitTexture, sampler_PointClamp, uv, _BlitTexArraySlice, 0).r;
+				return half4(0, 0, 0, depth == UNITY_RAW_FAR_CLIP_VALUE ? 0 : _Opacity);
 			}
 			ENDHLSL
 		}
