@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
@@ -29,6 +30,7 @@ namespace Anaglyph.LaserTag.Operator
 		}
 
 		private const string toolsVersion = "37.0.3";
+		private const int MaxWirelessQueries = 4;
 		private static string Binary => Application.platform is RuntimePlatform.WindowsPlayer or RuntimePlatform.WindowsEditor
 			? "adb.exe" : "adb";
 		private static string ToolsFolder => Path.Combine(Application.persistentDataPath, "Quest", $"platform-tools-{toolsVersion}");
@@ -37,18 +39,35 @@ namespace Anaglyph.LaserTag.Operator
 
 		private QuestAdb(string executable) => this.executable = executable;
 
-		public static QuestAdb Find()
+		public static async Awaitable<QuestAdb> FindAsync(CancellationToken token)
 		{
+			HashSet<string> checkedPaths = new(Path.DirectorySeparatorChar == '\\'
+				? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
 			foreach (string directory in SearchDirectories())
 			{
+				token.ThrowIfCancellationRequested();
 				if (string.IsNullOrWhiteSpace(directory) || !Path.IsPathRooted(directory))
 					continue;
 
 				string path = Path.Combine(directory, Binary);
-				if (File.Exists(path))
-					return new QuestAdb(path);
+				if (!checkedPaths.Add(path) || !File.Exists(path)) continue;
+				QuestAdb candidate = new(path);
+				if (await candidate.ReportsVersionAsync(token)) return candidate;
 			}
 			return null;
+		}
+
+		private async Awaitable<bool> ReportsVersionAsync(CancellationToken token)
+		{
+			try
+			{
+				string version = await RunAsync("version", 10, token);
+				return version.StartsWith("Android Debug Bridge version", StringComparison.Ordinal);
+			}
+			catch (Exception error) when (error is IOException or UnauthorizedAccessException or Win32Exception or TimeoutException)
+			{
+				return false;
+			}
 		}
 
 		private static IEnumerable<string> SearchDirectories()
@@ -104,16 +123,37 @@ namespace Anaglyph.LaserTag.Operator
 				}
 
 				QuestAdb candidate = new(Path.Combine(staging, binary));
-				string version = await candidate.RunAsync("version", 10, token);
-				if (!version.StartsWith("Android Debug Bridge version", StringComparison.Ordinal))
+				if (!await candidate.ReportsVersionAsync(token))
 					throw new InvalidDataException("ADB did not report its version.");
 
-				Directory.Move(staging, ToolsFolder);
+				token.ThrowIfCancellationRequested();
+				ReplaceManagedTools(staging, ToolsFolder);
 			}
 			finally
 			{
 				if (Directory.Exists(staging))
 					Directory.Delete(staging, true);
+			}
+		}
+
+		private static void ReplaceManagedTools(string staging, string destination)
+		{
+			string backup = staging + ".old";
+			if (Directory.Exists(destination)) Directory.Move(destination, backup);
+			try
+			{
+				Directory.Move(staging, destination);
+			}
+			catch
+			{
+				if (Directory.Exists(backup) && !Directory.Exists(destination)) Directory.Move(backup, destination);
+				throw;
+			}
+			if (!Directory.Exists(backup)) return;
+			try { Directory.Delete(backup, true); }
+			catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+			{
+				UnityEngine.Debug.LogWarning($"Could not remove previous ADB installation at {backup}: {error.Message}");
 			}
 		}
 
@@ -153,6 +193,7 @@ namespace Anaglyph.LaserTag.Operator
 			string devices = await RunAsync("devices -l", 15, token);
 			HasUnavailableDevices = Regex.IsMatch(devices, @"(?m)^\S+\s+(unauthorized|offline|no permissions)\b");
 			Dictionary<string, Headset> headsets = new();
+			Queue<(string address, string model)> wireless = new();
 			foreach (string line in devices.Split('\n'))
 			{
 				Match device = Regex.Match(line, @"^([\w.:\[\]%-]+)\s+device\s+.*\bmodel:((?:(?:Meta|Oculus)_)?Quest(?:_[\w-]+)*)(?=\s|$)");
@@ -161,30 +202,35 @@ namespace Anaglyph.LaserTag.Operator
 
 				string address = device.Groups[1].Value;
 				string model = device.Groups[2].Value.Replace('_', ' ');
-				string serial = address;
-				// USB uses the hardware serial. Wireless ADB can list the same headset a second time.
 				if (address.Contains(':') || address.Contains("_adb-tls-connect"))
-				{
-					try
-					{
-						serial = await RunAsync($"-s {address} shell getprop ro.serialno", 10, token);
-					}
-					catch (Exception error) when (error is IOException or TimeoutException)
-					{
-						HasUnavailableDevices = true;
-						continue;
-					}
-					if (string.IsNullOrEmpty(serial))
-					{
-						HasUnavailableDevices = true;
-						continue;
-					}
-					if (headsets.ContainsKey(serial))
-						continue;
-				}
-				headsets[serial] = new Headset(address, serial, model);
+					wireless.Enqueue((address, model));
+				else headsets[address] = new Headset(address, address, model);
 			}
+
+			// ADB calls run off-thread. Workers take the next address and merge results back on the main thread.
+			Awaitable[] queries = new Awaitable[Math.Min(wireless.Count, MaxWirelessQueries)];
+			for (int i = 0; i < queries.Length; i++) queries[i] = ResolveWirelessAsync(wireless, headsets, token);
+			foreach (Awaitable query in queries) await query;
 			return new List<Headset>(headsets.Values);
+		}
+
+		private async Awaitable ResolveWirelessAsync(Queue<(string address, string model)> wireless,
+			Dictionary<string, Headset> headsets, CancellationToken token)
+		{
+			while (wireless.TryDequeue(out (string address, string model) device))
+			{
+				try
+				{
+					string serial = await RunAsync($"-s {device.address} shell getprop ro.serialno", 10, token);
+					if (string.IsNullOrEmpty(serial)) HasUnavailableDevices = true;
+					else if (!headsets.ContainsKey(serial))
+						headsets.Add(serial, new Headset(device.address, serial, device.model));
+				}
+				catch (Exception error) when (error is IOException or TimeoutException or Win32Exception)
+				{
+					HasUnavailableDevices = true;
+				}
+			}
 		}
 
 		public async Awaitable InstallAsync(Headset headset, string apk, CancellationToken token)
@@ -240,6 +286,7 @@ namespace Anaglyph.LaserTag.Operator
 		{
 			try { process.Kill(); }
 			catch (InvalidOperationException) { }
+			catch (Win32Exception) { }
 		}
 	}
 }

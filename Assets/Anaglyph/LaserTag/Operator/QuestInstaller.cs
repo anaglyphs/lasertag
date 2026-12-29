@@ -143,7 +143,7 @@ namespace Anaglyph.LaserTag.Operator
 
 		private async Awaitable InstallAdbAsync(CancellationToken token)
 		{
-			if (QuestAdb.Find() == null)
+			if (await QuestAdb.FindAsync(token) == null)
 			{
 				ShowStatus("quest.downloading-adb", 0);
 				await QuestAdb.InstallToolsAsync(
@@ -161,7 +161,8 @@ namespace Anaglyph.LaserTag.Operator
 
 			rows.Clear();
 			devices.Clear();
-			adb = QuestAdb.Find();
+			ShowStatus("quest.scanning");
+			adb = await QuestAdb.FindAsync(token);
 			setup.style.display = adb == null ? DisplayStyle.Flex : DisplayStyle.None;
 			install.style.display = adb == null ? DisplayStyle.None : DisplayStyle.Flex;
 			if (adb == null)
@@ -170,7 +171,6 @@ namespace Anaglyph.LaserTag.Operator
 				return;
 			}
 
-			ShowStatus("quest.scanning");
 			List<QuestAdb.Headset> headsets = await adb.DiscoverAsync(token);
 			foreach (QuestAdb.Headset headset in headsets)
 			{
