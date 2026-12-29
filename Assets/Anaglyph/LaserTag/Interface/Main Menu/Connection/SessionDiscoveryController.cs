@@ -1,4 +1,5 @@
 using System;
+using Anaglyph.LaserTag.Operator;
 using Anaglyph.Netcode;
 using Unity.Netcode;
 using UnityEngine;
@@ -24,12 +25,14 @@ namespace Anaglyph.LaserTag
 		public bool IsListening => isActiveAndEnabled && SessionDiscovery.IsListening;
 
 		private bool PinnedConnectionAllowed => isActiveAndEnabled &&
-			requiredPermissionsGranted && !recoveryMenuOpen && HeadsetConfiguration.PinnedHostEnabled;
+			requiredPermissionsGranted && !recoveryMenuOpen && !OperatorQRScanner.IsScanning &&
+			HeadsetConfiguration.PinnedHostEnabled;
 
 		private void OnEnable()
 		{
 			NetcodeManagement.StateChanged += OnNetworkStateChanged;
 			HeadsetConfiguration.Changed += ApplyConnectionPolicy;
+			OperatorQRScanner.ScanningChanged += HandleScanningChanged;
 			DelayNextAttempt();
 			ApplyConnectionPolicy();
 		}
@@ -40,6 +43,7 @@ namespace Anaglyph.LaserTag
 		{
 			NetcodeManagement.StateChanged -= OnNetworkStateChanged;
 			HeadsetConfiguration.Changed -= ApplyConnectionPolicy;
+			OperatorQRScanner.ScanningChanged -= HandleScanningChanged;
 			CancelPinnedAttempt();
 			SetNetworkManager(null);
 			SessionDiscovery.SetActivity(SessionDiscoveryActivity.Disabled);
@@ -67,6 +71,12 @@ namespace Anaglyph.LaserTag
 			if (recoveryMenuOpen == open) return;
 			recoveryMenuOpen = open;
 			DelayNextAttempt();
+			ApplyConnectionPolicy();
+		}
+
+		private void HandleScanningChanged(bool scanning)
+		{
+			if (!scanning) DelayNextAttempt();
 			ApplyConnectionPolicy();
 		}
 
@@ -99,7 +109,7 @@ namespace Anaglyph.LaserTag
 			{
 				activity = NetcodeManagement.State switch
 				{
-					NetcodeState.Disconnected when menuAllowsListening &&
+					NetcodeState.Disconnected when menuAllowsListening && !OperatorQRScanner.IsScanning &&
 					                               !HeadsetConfiguration.PinnedHostEnabled =>
 						SessionDiscoveryActivity.Listening,
 					// The LAN host advertises its IP; the relay session owner advertises its name.

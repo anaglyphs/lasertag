@@ -26,11 +26,13 @@ namespace Anaglyph.LaserTag.Operator
 	public sealed class OperatorQRScanner : MonoBehaviour
 	{
 		private const float ScanIntervalSeconds = 0.2f;
+		private const float ScannerStartupTimeoutSeconds = 5;
 
 		private static OperatorQRScanner instance;
 
 		public static bool IsScanning => instance != null && instance.scanning;
 		public static event Action<bool> ScanningChanged = delegate { };
+		public static event Action ScannerUnavailable = delegate { };
 
 		private bool scanning;
 		private CancellationTokenSource scanCts;
@@ -57,6 +59,7 @@ namespace Anaglyph.LaserTag.Operator
 		{
 			instance = null;
 			ScanningChanged = delegate { };
+			ScannerUnavailable = delegate { };
 		}
 
 		public static void StartScanning(OperatorQRScanner prefab)
@@ -142,8 +145,16 @@ namespace Anaglyph.LaserTag.Operator
 				// 1. Prefer AR Foundation ARMarkerManager when the active XR provider implements XRMarkerSubsystem for QR codes.
 				if (TryStartARMarkerBackend())
 				{
-					Debug.Log($"[{nameof(OperatorQRScanner)}] Using AR Foundation ARMarkerManager.");
-					return;
+					// AR Foundation can finish starting the marker provider asynchronously.
+					float deadline = Time.unscaledTime + ScannerStartupTimeoutSeconds;
+					while (!token.IsCancellationRequested && markerManager != null && markerManager.isActiveAndEnabled)
+					{
+						if (markerManager.subsystem.running) return;
+						if (Time.unscaledTime >= deadline) break;
+						await Awaitable.WaitForSecondsAsync(ScanIntervalSeconds, token);
+					}
+					if (token.IsCancellationRequested) return;
+					StopARMarkerBackend();
 				}
 
 				// 2. iOS Vision framework or 3. Burst-accelerated camera-frame QR decoder.
@@ -153,8 +164,14 @@ namespace Anaglyph.LaserTag.Operator
 			catch (Exception exception) when (exception is not OperationCanceledException)
 			{
 				Debug.LogException(exception);
-				EndScan();
+				if (!token.IsCancellationRequested) ReportScannerUnavailable();
 			}
+		}
+
+		private void ReportScannerUnavailable()
+		{
+			EndScan();
+			ScannerUnavailable.Invoke();
 		}
 
 		#region AR Foundation ARMarkerManager Backend
@@ -166,7 +183,9 @@ namespace Anaglyph.LaserTag.Operator
 			if (descriptors.Count == 0)
 				return false;
 
+			if (MainXRRig.Instance == null) return false;
 			markerManager = MainXRRig.Instance.GetComponent<ARMarkerManager>();
+			if (markerManager == null) return false;
 			markerManagerWasEnabled = markerManager.enabled;
 			markerManager.enabled = true;
 
@@ -247,6 +266,7 @@ namespace Anaglyph.LaserTag.Operator
 
 		private async Awaitable RunCameraFrameLoopAsync(CancellationToken token)
 		{
+			float lastFrameTime = Time.unscaledTime;
 			while (!token.IsCancellationRequested)
 			{
 				if (cameraManager == null)
@@ -254,11 +274,17 @@ namespace Anaglyph.LaserTag.Operator
 
 				if (cameraManager != null && TryAcquireGrayscaleFrame(cameraManager, out int width, out int height))
 				{
+					lastFrameTime = Time.unscaledTime;
 					if (TryDecodeGrayscaleFrame(width, height, out string payload) &&
 					    TryConnectFromPayload(payload))
 					{
 						return;
 					}
+				}
+				else if (Time.unscaledTime - lastFrameTime >= ScannerStartupTimeoutSeconds)
+				{
+					ReportScannerUnavailable();
+					return;
 				}
 
 				await Awaitable.WaitForSecondsAsync(ScanIntervalSeconds, token);
@@ -385,17 +411,16 @@ namespace Anaglyph.LaserTag.Operator
 
 		private bool TryConnectFromPayload(string payload)
 		{
-			if (!OperatorQRCode.TryParse(payload, out OperatorQRCode.Target target))
+			if (!NetcodeManagement.CanStart || !OperatorQRCode.TryParse(payload, out OperatorQRCode.Target target))
 				return false;
 
 			Debug.Log($"[{nameof(OperatorQRScanner)}] Scanned operator QR code ({target.kind}): {target.address}");
-			EndScan();
-
 			if (target.kind == OperatorQRCode.ConnectionKind.Relay)
 				NetcodeManagement.ConnectUnityServices(target.address);
 			else
 				NetcodeManagement.ConnectLAN(target.address);
 
+			EndScan();
 			return true;
 		}
 	}

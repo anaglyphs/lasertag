@@ -19,6 +19,14 @@ MonoBehaviour:
     m_Items:
     - rid: 533178702104363356
   m_TableData:
+  - m_Id: 30587429126660206
+    m_Localized: Scanner unavailable
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30587429126660207
+    m_Localized: Enter the host address or room code instead.
+    m_Metadata:
+      m_Items: []
   - m_Id: 30587429126660200
     m_Localized: Couldn't host
     m_Metadata:

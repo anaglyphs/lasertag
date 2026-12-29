@@ -15,6 +15,14 @@ MonoBehaviour:
   m_TableCollectionName: ConnectionMenu
   m_TableCollectionNameGuidString: 10f44029c9f6549a0b185a98637a95f2
   m_Entries:
+  - m_Id: 30587429126660206
+    m_Key: error.scan-title
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30587429126660207
+    m_Key: error.scan-details
+    m_Metadata:
+      m_Items: []
   - m_Id: 30587429126660200
     m_Key: error.host-title
     m_Metadata:

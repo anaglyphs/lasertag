@@ -135,6 +135,7 @@ namespace Anaglyph.LaserTag.Interface
 
 			NetcodeManagement.StateChanged += OnNetcodeStateChanged;
 			OperatorQRScanner.ScanningChanged += OnOperatorQRScanningChanged;
+			OperatorQRScanner.ScannerUnavailable += HandleScannerUnavailable;
 			RefreshSessionConnectionState();
 
 			RefreshHostModes();
@@ -171,6 +172,7 @@ namespace Anaglyph.LaserTag.Interface
 
 			NetcodeManagement.StateChanged -= OnNetcodeStateChanged;
 			OperatorQRScanner.ScanningChanged -= OnOperatorQRScanningChanged;
+			OperatorQRScanner.ScannerUnavailable -= HandleScannerUnavailable;
 			if (mainMenu != null) mainMenu.SessionVisibilityChanged -= OnSessionVisibilityChanged;
 			sessionDiscoveryController?.SetMenuAllowsListening(true);
 
@@ -236,13 +238,21 @@ namespace Anaglyph.LaserTag.Interface
 				mainMenu = FindAnyObjectByType<MainMenuController>();
 
 			OperatorQRScanner.StartScanning(scannerPrefab);
-			mainMenu?.SetVisible(false);
+			if (OperatorQRScanner.IsScanning) mainMenu?.SetVisible(false);
+		}
+
+		private void HandleScannerUnavailable()
+		{
+			alerts.Show(MenuAlerts.LocalizedError("ConnectionMenu", "error.scan-title", "error.scan-details"));
+			mainMenu.SetVisible(true);
 		}
 
 		private void OnOperatorQRScanningChanged(bool _) => RefreshSessionConnectionState();
 
 		private void OnNavPageChange(NavPage page)
 		{
+			if (mainMenu.OnCompanionScreen && page?.name != "manual-connect-page")
+				OperatorQRScanner.StopScanning();
 			if (page == joinPage && discoveryPaused)
 				ResumeDiscovery();
 			else
@@ -264,7 +274,7 @@ namespace Anaglyph.LaserTag.Interface
 
 		private bool AutomaticDiscoveryAllowed()
 		{
-			if (discoveryPaused || OperatorQRScanner.IsScanning)
+			if (discoveryPaused)
 				return false;
 
 			return !mainMenu.SessionVisible || mainMenu.SettingsSelected ||
