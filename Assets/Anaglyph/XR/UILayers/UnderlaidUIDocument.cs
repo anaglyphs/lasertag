@@ -17,6 +17,7 @@ namespace Anaglyph.XR.UILayers
 	public class UnderlaidUIDocument : MonoBehaviour
 	{
 		private const float MirrorCameraDistance = 0.05f;
+		private const float MirrorMotionMargin = 0.1f;
 
 		[SerializeField, Tooltip("Render directly to the quad texture for documents without world-space input.")]
 		private bool renderDirectly;
@@ -51,6 +52,8 @@ namespace Anaglyph.XR.UILayers
 		private GameObject layerRoot;
 		private CompositionLayer compositionLayer;
 		private Camera mirrorCamera;
+		private readonly Plane[] mirrorFrustum = new Plane[6];
+		private bool mirrorWasVisible = true;
 		private DirectLayerPanel panel;
 		private RenderTexture layerTexture;
 
@@ -81,14 +84,24 @@ namespace Anaglyph.XR.UILayers
 			}
 		}
 
-		private bool IsViewedFromFront
+		private bool MirrorIntersectsView(Camera viewer)
 		{
-			get
-			{
-				Camera viewer = Camera.main;
-				return viewer == null ||
-					Vector3.Dot(viewer.transform.position - transform.position, transform.forward) < 0;
-			}
+			if (!viewer || !viewer.stereoEnabled) return true;
+			Transform quad = layerRoot.transform;
+			Vector2 size = ((QuadLayerData)compositionLayer.LayerData).GetScaledSize(quad.lossyScale);
+			float radius = 0.5f * size.magnitude + MirrorMotionMargin;
+			return IntersectsEye(viewer, Camera.StereoscopicEye.Left, quad.position, radius) ||
+			       IntersectsEye(viewer, Camera.StereoscopicEye.Right, quad.position, radius);
+		}
+
+		private bool IntersectsEye(Camera viewer, Camera.StereoscopicEye eye, Vector3 center, float radius)
+		{
+			Matrix4x4 projection = viewer.GetStereoProjectionMatrix(eye) * viewer.GetStereoViewMatrix(eye);
+			GeometryUtility.CalculateFrustumPlanes(projection, mirrorFrustum);
+			// Compositor quads can be visible outside the scene's near and far clip planes.
+			for (int i = 0; i < 4; i++)
+				if (mirrorFrustum[i].GetDistanceToPoint(center) < -radius) return false;
+			return true;
 		}
 
 		private void Awake()
@@ -106,6 +119,7 @@ namespace Anaglyph.XR.UILayers
 
 		private void OnDisable()
 		{
+			mirrorWasVisible = true;
 			panel?.SetAttached(false);
 			gameObject.layer = displayedUnityLayer;
 			if (layerRoot != null) layerRoot.SetActive(false);
@@ -133,7 +147,9 @@ namespace Anaglyph.XR.UILayers
 			}
 
 			bool displayed = composited && document.isActiveAndEnabled && IsDocumentDisplayed;
-			bool showLayer = displayed && IsViewedFromFront;
+			Camera viewer = displayed ? Camera.main : null;
+			bool showLayer = displayed && (!viewer ||
+				Vector3.Dot(viewer.transform.position - transform.position, transform.forward) < 0);
 
 			if (showLayer && layerRoot == null)
 			{
@@ -148,6 +164,7 @@ namespace Anaglyph.XR.UILayers
 
 			if (layerRoot.activeSelf != showLayer)
 			{
+				mirrorWasVisible = true;
 				layerRoot.SetActive(showLayer);
 				documentsShowingLayers.Remove(this);
 				if (showLayer) documentsShowingLayers.Add(this);
@@ -157,7 +174,15 @@ namespace Anaglyph.XR.UILayers
 			if (!showLayer)
 				return;
 
-			if (!renderDirectly) PlaceMirrorCamera();
+			if (!renderDirectly)
+			{
+				// Keep the document and layer attached for input. Skip only sustained offscreen repaints.
+				bool visible = MirrorIntersectsView(viewer);
+				bool draw = visible || mirrorWasVisible;
+				mirrorWasVisible = visible;
+				if (mirrorCamera.enabled != draw) mirrorCamera.enabled = draw;
+				if (draw) PlaceMirrorCamera();
+			}
 			if (!drawOverScene) KeepPassthroughBehindUnderlays();
 		}
 
