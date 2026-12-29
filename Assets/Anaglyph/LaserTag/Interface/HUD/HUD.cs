@@ -274,10 +274,10 @@ namespace Anaglyph.LaserTag.Interface.HUD
 			if (!controllerWarning.IsNone)
 				return new Message(Style.Status, controllerWarning, headlineFlashing: true);
 
+			if (!player.IsAlive) return GetDeathMessage();
+
 			if (MatchReferee.State == MatchState.Playing && MatchReferee.BotSpawnBlocked)
 				return new Message(Style.Status, Text.Key("bots.blocked"), Text.Key("bots.clear-base"));
-
-			if (!player.IsAlive) return GetDeathMessage();
 
 			if (Time.time < readyHideTime) return new Message(Style.Status, Text.Key("ReadyText"));
 
