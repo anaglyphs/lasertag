@@ -13,6 +13,7 @@ platform_preflight() {
 platform_highest_store_build_number() { echo 0; }
 
 platform_built_number() { android_version_code "$1"; }
+platform_upload_complete() { github_asset_present "Lasertag-Spaces-$build_number.apk"; }
 
 platform_upload() {
 	local github_apk

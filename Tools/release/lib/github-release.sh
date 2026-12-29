@@ -30,7 +30,22 @@ push_commit_if_missing_on_github() {
 	fi
 }
 
-# attach_to_github_release <file> <notes>: replaces an asset of the same name, so reruns are safe
+# A failed lookup is not evidence that an upload is missing.
+github_asset_present() {
+	local tag="release/$build_number" tags target state
+	tags="$(github_release_tags)" || fail "couldn't read GitHub release tags"
+	target="$(github_tag_commit "$tags")" || fail "couldn't verify $tag"
+	[ -n "$target" ] || return 1
+	state="$(gh api "repos/$GITHUB_REPO/releases?per_page=100" --paginate \
+		-q ".[] | select(.tag_name == \"$tag\") | if .draft then \"draft\" else .assets[] | select(.name == \"$1\") | if .size > 0 and .state == \"uploaded\" then \"ready\" else \"incomplete\" end end")" \
+		|| fail "couldn't verify GitHub assets for $tag"
+	case "$state" in
+		ready) return 0 ;;
+		""|incomplete) return 1 ;;
+		*) fail "cannot resume $tag on GitHub ($state)" ;;
+	esac
+}
+
 attach_to_github_release() {
 	local tag="release/$build_number" tags target draft
 	tags="$(github_release_tags)" || fail "couldn't check $tag on GitHub"
@@ -42,6 +57,7 @@ attach_to_github_release() {
 	fi
 	if draft="$(gh release view "$tag" --repo "$GITHUB_REPO" --json isDraft -q .isDraft 2>/dev/null)"; then
 		[ "$draft" = false ] || fail "$tag is a draft on GitHub; resolve the draft before uploading"
+		if github_asset_present "$(basename "$1")"; then return 0; fi
 		gh release upload "$tag" "$1" --repo "$GITHUB_REPO" --clobber
 	else
 		gh release create "$tag" "$1" --repo "$GITHUB_REPO" --verify-tag \

@@ -38,6 +38,7 @@ rm -f "$devices_json"
 [ -n "${udid:-}" ] || fail "no ${1:+matching }iPhone connected (see 'xcrun devicectl list devices')"
 echo "ios-device: building for $device_name ($udid)"
 
+claim_build_worktree
 snapshot="$(working_tree_snapshot)"
 tree="$(git -C "$project_dir" rev-parse "$snapshot^{tree}")"
 dir="$(prepare_build_worktree "$snapshot")"

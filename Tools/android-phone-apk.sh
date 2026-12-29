@@ -18,6 +18,7 @@ apk_output="Builds/Phone/Lasertag.apk"
 log_dir="$build_logs_dir/android-phone-$(date +%Y%m%d-%H%M%S)"
 shared_apk_dir="$project_dir/Builds/Phone"
 
+claim_build_worktree
 snapshot="$(working_tree_snapshot)"
 tree="$(git -C "$project_dir" rev-parse "$snapshot^{tree}")"
 dir="$(prepare_build_worktree "$snapshot")"

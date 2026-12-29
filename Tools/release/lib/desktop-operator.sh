@@ -19,15 +19,44 @@ platform_highest_store_build_number() { echo 0; }
 
 # the next release resets the worktree, so packaging keeps the number BuildProcess stamped into the game
 stamped_number_file() { echo "$(dirname "$(dirname "$1")")/$OPERATOR_OS.build-number"; }
-platform_built_number() { cat "$(stamped_number_file "$1")"; }
+platform_built_number() {
+	operator_player_ready "$1" || return 1
+	cat "$(stamped_number_file "$1")"
+}
 
 platform_save_build_number() {
 	sed -n 's/^  defaultVal: //p' "$build_dir/Assets/Anaglyph/Resources/BuildNumber.asset" > "$(stamped_number_file "$1")"
 }
 
-platform_package_ready() {
-	unzip -Z1 "$(operator_zip "$1")" "$(basename "$1")" >/dev/null 2>&1
+# Both the raw player and the ZIP need the executable, player library, data, game assembly and Mono.
+operator_player_ready() {
+	python3 -I - "$@" <<'PY'
+import sys, zipfile
+from pathlib import Path
+player = Path(sys.argv[1])
+windows = player.suffix == ".exe"
+data = player.stem + "_Data/"
+required = [
+	player.name, "UnityPlayer.dll" if windows else "UnityPlayer.so",
+	data + "globalgamemanagers", data + "Managed/Anaglyph.Lasertag.dll",
+	data + "Managed/UnityEngine.CoreModule.dll",
+	"MonoBleedingEdge/EmbedRuntime/mono-2.0-bdwgc.dll" if windows else data + "MonoBleedingEdge/x86_64/libmonobdwgc-2.0.so",
+]
+if len(sys.argv) == 2:
+	for name in required:
+		path = player.parent / name
+		if not path.is_file() or not path.stat().st_size: sys.exit(1)
+else:
+	try:
+		with zipfile.ZipFile(sys.argv[2]) as archive:
+			if any(not archive.getinfo(name).file_size for name in required) or archive.testzip(): sys.exit(1)
+	except (OSError, KeyError, zipfile.BadZipFile):
+		sys.exit(1)
+PY
 }
+
+platform_package_ready() { operator_player_ready "$1" "$(operator_zip "$1")"; }
+platform_upload_complete() { github_asset_present "Lasertag-Operator-$OPERATOR_OS-$build_number.zip"; }
 
 platform_package() {
 	local player_dir zip

@@ -47,19 +47,6 @@ android_version_code() {
 	"$aapt" dump badging "$1" | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p"
 }
 
-highest_version_code_in_json() {
-	python3 -I -c '
-import json, sys
-def codes(node):
-	if isinstance(node, dict):
-		for key, value in node.items():
-			if key.replace("_", "").lower() == "versioncode" and str(value).isdigit(): yield int(value)
-			else: yield from codes(value)
-	elif isinstance(node, list):
-		for item in node: yield from codes(item)
-print(max(codes(json.load(sys.stdin)), default=0))'
-}
-
 # --- driver ---
 
 dry_run=false
@@ -111,6 +98,10 @@ build_number="$(git -C "$project_dir" tag -l 'release/*' --points-at "$commit" |
 if [ -z "$build_number" ]; then
 	highest="$({ git -C "$project_dir" tag -l 'release/*'; cut -f1 <<< "$github_tags"; } | release_numbers | tail -1)"
 	highest="${highest:-0}"
+	# A subset release can be resumed on Quest later under this same tag.
+	profile_floor="$(git -C "$project_dir" show "$commit:Assets/Settings/Build Profiles/Meta Quest.asset" |
+		sed -n 's/.*AndroidBundleVersionCode: \([0-9]*\).*/\1/p' | sort -n | tail -1)" || fail "couldn't read the committed Quest profile"
+	if [ "${profile_floor:-0}" -gt "$highest" ]; then highest="$profile_floor"; fi
 	for platform in "${platforms[@]}"; do
 		store_highest="$(in_platform "$platform" platform_highest_store_build_number)" || fail "couldn't read $platform's store build numbers"
 		if [ "${store_highest:-0}" -gt "$highest" ]; then highest="$store_highest"; fi
@@ -127,6 +118,7 @@ if $dry_run; then
 	printf 'release: notes:\n%s\nrelease: dry run, nothing built\n' "$notes"
 	exit 0
 fi
+claim_build_worktree
 mkdir -p "$build_logs_dir"
 log_dir="$(mktemp -d "$build_logs_dir/release-$(date +%Y%m%d-%H%M%S)-XXXXXX")"
 # tagged before building, so a rerun after any failure keeps this number
@@ -139,17 +131,19 @@ artifact_path() { echo "$build_dir/$PLATFORM_OUTPUT"; }
 uploaded_stamp() { echo "$build_dir/Builds/Release/$1.uploaded-from"; }
 upload_stamp_matches() { [ "$(cat "$(uploaded_stamp "$1")" 2>/dev/null || true)" = "$commit $build_number" ]; }
 already_uploaded() {
-	upload_stamp_matches "$1" || return 1
-	if declare -F platform_upload_complete >/dev/null; then platform_upload_complete; fi
+	if declare -F platform_upload_complete >/dev/null; then platform_upload_complete
+	else upload_stamp_matches "$1"
+	fi
 }
 
 build_platform() {
 	local platform="$1" dir artifact log built build_stamp rebuilt=false
 	if already_uploaded "$platform"; then
 		echo "release: $platform $build_number is already uploaded"
+		echo uploaded > "$(upload_result "$platform")"
 		return
 	fi
-	dir="$(prepare_build_worktree "$commit")"
+	dir="$(prepare_build_worktree "$commit")" || fail "couldn't prepare the build worktree for $commit"
 	artifact="$(artifact_path)"
 	log="$log_dir/$platform-unity.log"
 	build_stamp="$dir/Builds/Release/$platform.built-from"
@@ -180,7 +174,6 @@ build_platform() {
 
 upload_platform() {
 	local platform="$1" log="$log_dir/$platform-upload.log"
-	if already_uploaded "$platform"; then return; fi
 	echo "release: uploading $platform $build_number (log: $log)"
 	platform_upload "$(artifact_path)" "$notes" > "$log" 2>&1 || fail "$platform upload failed; see $log"
 	echo "$commit $build_number" > "$(uploaded_stamp "$platform")"
@@ -202,6 +195,7 @@ upload_as_builds_finish() {
 			sleep 2
 		done
 		[ "$(cat "$(build_result "$platform")")" = built ] || continue
+		[ ! -s "$(upload_result "$platform")" ] || continue
 		in_platform_without_stopping "$platform" upload_platform "$platform"
 		if [ "$platform_step_status" -eq 0 ]; then echo uploaded > "$(upload_result "$platform")"; fi
 	done
