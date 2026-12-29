@@ -191,6 +191,10 @@ MonoBehaviour:
     m_Key: dominance.right
     m_Metadata:
       m_Items: []
+  - m_Id: 39797041176502272
+    m_Key: SettingsDebuggingPage.controller-projection-toggle.text
+    m_Metadata:
+      m_Items: []
   m_Metadata:
     m_Items: []
   m_KeyGenerator:

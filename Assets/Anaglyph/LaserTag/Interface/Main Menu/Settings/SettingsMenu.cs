@@ -1,10 +1,12 @@
 using System;
 using Anaglyph.Debugging;
 using Anaglyph.InGameConsole;
+using Anaglyph.LaserTag.MapEditor;
 using Anaglyph.LaserTag.Player;
 using Anaglyph.Menu;
 using Anaglyph.Netcode;
 using Anaglyph.VariableObjects;
+using Anaglyph.XR;
 using Anaglyph.XR.PassthroughCamera;
 using Anaglyph.XR.DepthKit.EnvScanning;
 using Anaglyph.XR.Input;
@@ -93,6 +95,11 @@ namespace Anaglyph.LaserTag.Interface
 				change => PlayerMasks.ShowSegmentation = change.newValue);
 			BindDebugToggle("scan-masks-toggle", EnvScanMask.ShowPreview,
 				change => EnvScanMask.ShowPreview = change.newValue);
+			if (PassthroughStylingFeature.SupportsProjection)
+				BindDebugToggle("controller-projection-toggle", MapEditorControlsHUD.ProjectController,
+					change => MapEditorControlsHUD.ProjectController = change.newValue);
+			else
+				Require<Toggle>(root, "controller-projection-toggle").style.display = DisplayStyle.None;
 			debugModeToggle = Require<Toggle>(root, "debug-mode-toggle");
 			showDebugMeshToggle = Require<Toggle>(root, "show-debug-mesh-toggle");
 

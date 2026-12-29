@@ -29,11 +29,11 @@ namespace Anaglyph.XR
 		       "composition layer owned by the Meta OpenXR AR Foundation provider.",
 		Category = FeatureCategory.Feature,
 		FeatureId = featureId,
-		OpenxrExtensionStrings = passthroughExtension + " " + colorLutExtension,
+		OpenxrExtensionStrings = passthroughExtension + " " + colorLutExtension + " " + TriangleMeshExtension,
 		Priority = 100,
 		Version = "1.2.0")]
 #endif
-	public sealed class PassthroughStylingFeature : OpenXRFeature
+	public sealed partial class PassthroughStylingFeature : OpenXRFeature
 	{
 		public const string featureId = "com.anaglyph.xrtemplate.passthrough-styling";
 		public const string passthroughExtension = "XR_FB_passthrough";
@@ -107,6 +107,7 @@ namespace Anaglyph.XR
 		{
 			lock (sync)
 			{
+				ClearProjectedSurface();
 				opacity = 1f;
 				tintOverride = Color.clear;
 				passthroughTint = Color.white;
@@ -245,6 +246,7 @@ namespace Anaglyph.XR
 				return false;
 			}
 
+			InitializeProjection(xrInstance);
 			if (OpenXRRuntime.IsExtensionEnabled(colorLutExtension))
 			{
 				bool resolved =
@@ -276,6 +278,9 @@ namespace Anaglyph.XR
 		{
 			lock (sync)
 			{
+				ClearProjectedSurface();
+				projectionApi = null;
+				originalEndFrame = null;
 				foreach (LayerState layerState in layers.Values)
 					FreeColorLutMap(layerState);
 				layers.Clear();
@@ -334,23 +339,25 @@ namespace Anaglyph.XR
 					Marshal.GetDelegateForFunctionPointer<XrDestroyPassthroughLayerDelegate>(function);
 				function = destroyLayerHookPointer;
 			}
+			else if (functionName == "xrEndFrame" && function != endFrameHookPointer)
+			{
+				originalEndFrame = Marshal.GetDelegateForFunctionPointer<XrEndFrame>(function);
+				function = endFrameHookPointer;
+			}
 
 			return result;
 		}
 
 		[AOT.MonoPInvokeCallback(typeof(XrCreatePassthroughLayerDelegate))]
-		private static XrResult CreatePassthroughLayerHook(ulong session, IntPtr createInfo,
+		private static XrResult CreatePassthroughLayerHook(ulong session, ref XrPassthroughLayerCreateInfo createInfo,
 			out ulong layer)
 		{
-			XrResult result = originalCreateLayer(session, createInfo, out layer);
-			if (result == XrResult.Success && layer != 0 && createInfo != IntPtr.Zero)
+			XrResult result = originalCreateLayer(session, ref createInfo, out layer);
+			if (result == XrResult.Success && layer != 0)
 			{
-				XrPassthroughLayerCreateInfo layerCreateInfo =
-					Marshal.PtrToStructure<XrPassthroughLayerCreateInfo>(createInfo);
-
 				lock (sync)
 				{
-					layers[layer] = new LayerState(layerCreateInfo.passthrough);
+					layers[layer] = new LayerState(session, createInfo);
 					styleIsOnAllLayers &= ApplyStyle(layer, ActiveTintAmount);
 				}
 			}
@@ -364,6 +371,7 @@ namespace Anaglyph.XR
 			LayerState layerState;
 			lock (sync)
 			{
+				if (surface?.background == layer) ClearProjectedSurface();
 				layers.TryGetValue(layer, out layerState);
 				layers.Remove(layer);
 			}
@@ -595,7 +603,7 @@ namespace Anaglyph.XR
 
 		[UnmanagedFunctionPointer(CallingConvention.Cdecl)]
 		private delegate XrResult XrCreatePassthroughLayerDelegate(ulong session,
-			IntPtr createInfo, out ulong layer);
+			ref XrPassthroughLayerCreateInfo createInfo, out ulong layer);
 
 		[UnmanagedFunctionPointer(CallingConvention.Cdecl)]
 		private delegate XrResult XrDestroyPassthroughLayerDelegate(ulong layer);
@@ -670,15 +678,19 @@ namespace Anaglyph.XR
 
 		private sealed class LayerState
 		{
+			public readonly ulong session;
+			public readonly bool reconstruction;
 			public readonly ulong passthrough;
 			public ulong colorLut;
 			public IntPtr colorLutMapPointer;
 			public Color uploadedTint;
 			public bool hasUploadedTint;
 
-			public LayerState(ulong passthrough)
+			public LayerState(ulong session, XrPassthroughLayerCreateInfo info)
 			{
-				this.passthrough = passthrough;
+				this.session = session;
+				reconstruction = info.purpose == 0;
+				passthrough = info.passthrough;
 			}
 		}
 
