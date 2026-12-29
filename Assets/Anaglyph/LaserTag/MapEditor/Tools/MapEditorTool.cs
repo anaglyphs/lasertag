@@ -148,6 +148,7 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 		public HandInput Hand => handSubject != null ? handSubject.Current : null;
 
 		[SerializeField] private LineRenderer lineRenderer;
+		[SerializeField, Min(0)] private float lineStartOffset = 0.15f;
 
 		private void Awake()
 		{
@@ -523,8 +524,11 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 			float lineDist = UpdateObjectTools(didHit, hit, didHit ? hit.distance : 1f);
 
 			// a ray from the screen's own camera is seen end-on: the screen's dot shows where it points
-			lineRenderer.enabled = HandInput.FollowedCamera == null && !handSubject.Current.InputBlocked;
-			lineRenderer.SetPosition(0, Vector3.zero);
+			lineRenderer.enabled = HandInput.FollowedCamera == null && !handSubject.Current.InputBlocked
+				&& lineDist > lineStartOffset;
+			if (!lineRenderer.enabled) return;
+
+			lineRenderer.SetPosition(0, Vector3.forward * lineStartOffset);
 			lineRenderer.SetPosition(1, Vector3.forward * lineDist);
 		}
 
