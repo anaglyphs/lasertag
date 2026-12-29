@@ -48,7 +48,6 @@ namespace Anaglyph.XR.PassthroughCamera
 		private static void ResetStatics()
 		{
 			Stop();
-			noUsableCamera = false;
 			appPaused = false;
 			nextStartTime = 0;
 			pauseMonitor = null;
@@ -99,6 +98,8 @@ namespace Anaglyph.XR.PassthroughCamera
 		public static void Stop()
 		{
 			if (source != null) AndroidJNI.CallVoidMethod(source.GetRawObject(), stopMethod, emptyArgs);
+			noUsableCamera = false;
+			cameraId = null;
 			nextStartTime = 0;
 		}
 
@@ -120,7 +121,6 @@ namespace Anaglyph.XR.PassthroughCamera
 				    LensPosition.Unknown, out lensInHead, out cameraId))
 			{
 				noUsableCamera = true;
-				Debug.LogError($"[{nameof(Camera2PassthroughCamera)}] no camera publishes a lens pose: no Camera2 frames");
 				return false;
 			}
 

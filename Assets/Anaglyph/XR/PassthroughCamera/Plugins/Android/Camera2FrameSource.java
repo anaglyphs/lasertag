@@ -31,12 +31,15 @@ import java.util.Collections;
 public final class Camera2FrameSource {
     private static final String TAG = "Camera2FrameSource";
     private static final int BUFFER_COUNT = 4;
+    // Long enough for spaced requests, including the one-second availability probe.
+    private static final long IDLE_NS = 1_500_000_000L;
 
     private final Object lock = new Object();
     private final ByteBuffer[] buffers = new ByteBuffer[BUFFER_COUNT];
     private final long[] timestampsNs = new long[BUFFER_COUNT];
     private final int[] holds = new int[BUFFER_COUNT];
     private int latest = -1;
+    private long lastRequest;
 
     private int width;
     private int height;
@@ -81,6 +84,7 @@ public final class Camera2FrameSource {
                     }
                 }
                 latest = -1;
+                lastRequest = System.nanoTime();
             }
             intrinsics = computeIntrinsics(characteristics, width, height);
             description = "camera " + cameraId + " " + width + "x" + height +
@@ -165,6 +169,9 @@ public final class Camera2FrameSource {
     /** Holds the newest frame's buffer and returns its index, or -1 when there is none yet. */
     public int acquireLatest() {
         synchronized (lock) {
+            long now = System.nanoTime();
+            if (now - lastRequest > IDLE_NS) latest = -1;
+            lastRequest = now;
             if (latest < 0) return -1;
             holds[latest]++;
             return latest;
@@ -196,9 +203,11 @@ public final class Camera2FrameSource {
         }
         if (image == null) return;
         try {
-            if (!running) return;
             int target;
-            synchronized (lock) { target = freeBuffer(); }
+            synchronized (lock) {
+                if (!running || source != reader || System.nanoTime() - lastRequest > IDLE_NS) return;
+                target = freeBuffer();
+            }
             if (target < 0) return;
 
             Image.Plane luma = image.getPlanes()[0];
@@ -206,11 +215,19 @@ public final class Camera2FrameSource {
             int rowStride = luma.getRowStride();
             ByteBuffer to = buffers[target];
             to.clear();
-            for (int row = 0; row < height; row++) {
-                from.limit(from.capacity());
-                from.position(row * rowStride);
-                from.limit(row * rowStride + width);
+            int start = from.position();
+            if (luma.getPixelStride() != 1 || rowStride < width ||
+                    from.remaining() < (height - 1) * rowStride + width) return;
+            if (rowStride == width) {
+                from.limit(start + width * height);
                 to.put(from);
+            } else {
+                for (int row = 0; row < height; row++) {
+                    from.limit(from.capacity());
+                    from.position(start + row * rowStride);
+                    from.limit(start + row * rowStride + width);
+                    to.put(from);
+                }
             }
 
             long timestampNs = image.getTimestamp();
@@ -218,6 +235,7 @@ public final class Camera2FrameSource {
                 timestampNs -= SystemClock.elapsedRealtimeNanos() - System.nanoTime();
 
             synchronized (lock) {
+                if (!running || source != reader) return;
                 timestampsNs[target] = timestampNs;
                 latest = target;
             }

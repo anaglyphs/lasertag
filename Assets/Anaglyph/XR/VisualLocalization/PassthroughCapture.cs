@@ -104,8 +104,7 @@ namespace Anaglyph.XR.VisualLocalization
 		private NativeArray<Sample> samples;
 		private int2 sampledDimensions;
 		private JobHandle resample;
-		private Pose lensPose = Pose.identity;
-		private bool lookedForLens;
+		private LensCalibration calibration;
 		private bool loggedSize;
 
 		/// <summary>XR Simulation's readback has its first row at the bottom.</summary>
@@ -122,12 +121,54 @@ namespace Anaglyph.XR.VisualLocalization
 		/// <summary>Whether the camera hands out an image right now. Never on a headset whose camera apps can't read.</summary>
 		public bool CanAcquireImage()
 		{
-			if (cameraManager == null) return false;
-			XRCpuImage image;
-			if (PassthroughFrames.TryAcquire(cameraManager, out PassthroughFrame frame)) image = frame.image;
-			else if (!PassthroughFrames.GenericImageAllowed || !cameraManager.TryAcquireLatestCpuImage(out image)) return false;
-			image.Dispose();
+			if (!TryAcquireCalibratedImage(out PassthroughFrame frame, out _, out _)) return false;
+			frame.image.Dispose();
 			return true;
+		}
+
+		private bool TryAcquireCalibratedImage(out PassthroughFrame frame, out Pose lensPose, out bool generic)
+		{
+			frame = default;
+			lensPose = Pose.identity;
+			generic = false;
+			if (cameraManager == null) return false;
+
+			if (!PassthroughFrames.TryAcquire(cameraManager, out frame))
+			{
+				// A missed exposure on a known camera has no generic substitute with the same lens and timestamp.
+				if (!PassthroughFrames.GenericImageAllowed || MetaPassthroughCamera.IsActive(cameraManager) ||
+				    SpacesPassthroughCamera.IsActive(cameraManager) || PassthroughFrames.UsesCamera2(cameraManager)) return false;
+				if (!cameraManager.TryGetIntrinsics(out frame.intrinsics) ||
+				    !cameraManager.TryAcquireLatestCpuImage(out frame.image)) return false;
+				generic = true;
+			}
+
+			bool accepted = false;
+			try
+			{
+				XRCameraIntrinsics k = frame.intrinsics;
+				bool calibrated = k.focalLength.x > 0 && k.focalLength.y > 0 &&
+				                  float.IsFinite(k.focalLength.sqrMagnitude + k.principalPoint.sqrMagnitude);
+				if (!calibrated && !(Application.isEditor && frame.image.format is (XRCpuImage.Format.BGRA32 or XRCpuImage.Format.RGBA32)))
+					return false;
+
+				if (frame.lensInHead.HasValue)
+				{
+					lensPose = frame.lensInHead.Value;
+					float length = Quaternion.Dot(lensPose.rotation, lensPose.rotation);
+					if (!float.IsFinite(length + lensPose.position.sqrMagnitude) || length < 0.5f) return false;
+				}
+				else if (Application.platform == RuntimePlatform.Android && !HandheldAR.IsActive &&
+				         !calibration.TryGet(cameraManager, frame.image.dimensions, frame.lensPosition, out lensPose))
+					return false;
+
+				accepted = true;
+				return true;
+			}
+			finally
+			{
+				if (!accepted) frame.image.Dispose();
+			}
 		}
 
 		/// <summary>A borrowed camera image. Pose and blur are available before the first pixel is read.</summary>
@@ -169,36 +210,18 @@ namespace Anaglyph.XR.VisualLocalization
 			using AndroidTrace trace = new("PassthroughCapture.TryCapture");
 			exposure = default;
 			into.angularSpeed = 0;
-			if (cameraManager == null) return FrameAcquisition.NoFrame;
 			if (HeadPoseHistory.Instance == null || MainXRRig.Instance == null) return FrameAcquisition.NoPose;
 
-			XRCpuImage image = default;
-			bool ownsImage = false;
+			if (!TryAcquireCalibratedImage(out PassthroughFrame frame, out Pose lensPose, out bool generic)) return FrameAcquisition.NoFrame;
+			XRCpuImage image = frame.image;
+			bool ownsImage = true;
 			try
 			{
-				XRCameraIntrinsics intrinsics;
-				long timestampNs;
-				LensPosition lens;
-
-				if (PassthroughFrames.TryAcquire(cameraManager, out PassthroughFrame frame))
+				long timestampNs = frame.timestampNs;
+				if (generic)
 				{
-					image = frame.image;
-					ownsImage = true;
-					intrinsics = frame.intrinsics;
-					timestampNs = frame.timestampNs;
-					lens = frame.lensPosition;
-					if (frame.lensInHead.HasValue)
-					{
-						lookedForLens = true;
-						lensPose = frame.lensInHead.Value;
-					}
-				}
-				else
-				{
-					if (!PassthroughFrames.GenericImageAllowed || !cameraManager.TryGetIntrinsics(out intrinsics)) return FrameAcquisition.NoFrame;
-					if (!cameraManager.TryAcquireLatestCpuImage(out image)) return FrameAcquisition.NoFrame;
-					ownsImage = true;
-					lens = LensPosition.Unknown;
+					if (HandheldAR.Runtime != HandheldAR.Provider.None && !HeadPoseHistory.Instance.SamplesAreCameraFrames)
+						return FrameAcquisition.NoPose;
 
 					// a phone's latest image can be a frame newer than the last frame event: its own stamp finds its pose
 					if (HeadPoseHistory.Instance.SamplesAreCameraFrames && image.timestamp > 0)
@@ -226,15 +249,6 @@ namespace Anaglyph.XR.VisualLocalization
 					: float.PositiveInfinity;
 				if (into.angularSpeed > maxAngularSpeed) return hasPreviousPose ? FrameAcquisition.Blurred : FrameAcquisition.NoPose;
 
-				// a phone's camera poses are already the lens's
-				if (Application.platform == RuntimePlatform.Android && !lookedForLens && !HeadPoseHistory.Instance.SamplesAreCameraFrames)
-				{
-					lookedForLens = true;
-					if (!AndroidCamExtrinsicsHelper.TryFindCameraExtrinsics(cameraManager.currentFacingDirection,
-						    image.dimensions, lens, out lensPose, out _))
-						Debug.LogError($"[{nameof(PassthroughCapture)}] no camera extrinsics found: poses will be off by the lens to head offset");
-				}
-
 				// XFeat's descriptors aren't rotation-invariant: a phone held upright sees its scene
 				// a quarter turn off, so every frame is turned to keep gravity pointing down the image
 				Quaternion sensorRotation = head.rotation * lensPose.rotation;
@@ -248,7 +262,7 @@ namespace Anaglyph.XR.VisualLocalization
 				into.trackingSpace = new Pose(space.position, space.rotation);
 				into.cameraInWorld = new Pose(space.TransformPoint(into.cameraInTrackingSpace.position),
 					space.rotation * into.cameraInTrackingSpace.rotation);
-				exposure = new Exposure(image, intrinsics, quarterTurns);
+				exposure = new Exposure(image, frame.intrinsics, quarterTurns);
 				ownsImage = false;
 				return FrameAcquisition.Captured;
 			}
@@ -293,19 +307,20 @@ namespace Anaglyph.XR.VisualLocalization
 			// intrinsics of the full image; XR Simulation reports none, so take its render camera's
 			float fx = intrinsics.focalLength.x, fy = intrinsics.focalLength.y;
 			float cx = intrinsics.principalPoint.x, cy = intrinsics.principalPoint.y;
-			if (fy <= 0)
+			if (into.rendered && (fx <= 0 || fy <= 0 || !float.IsFinite(fx + fy + cx + cy)))
 			{
 				fy = fx = uncroppedHeight * 0.5f * MainXRRig.Camera.projectionMatrix.m11;
 				cx = uncroppedWidth * 0.5f;
 				cy = uncroppedHeight * 0.5f;
 			}
-			else if (intrinsics.resolution.x > 0 && intrinsics.resolution.x != uncroppedWidth)
+			else
 			{
-				float s = (float)uncroppedWidth / intrinsics.resolution.x;
-				fx *= s;
-				fy *= s;
-				cx *= s;
-				cy *= s;
+				float sx = intrinsics.resolution.x > 0 ? (float)uncroppedWidth / intrinsics.resolution.x : 1;
+				float sy = intrinsics.resolution.y > 0 ? (float)uncroppedHeight / intrinsics.resolution.y : 1;
+				fx *= sx;
+				fy *= sy;
+				cx *= sx;
+				cy *= sy;
 			}
 
 			cx -= sourceOffsetX;

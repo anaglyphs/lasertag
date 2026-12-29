@@ -66,6 +66,7 @@ namespace Anaglyph.LaserTag.Player
 		private LensPosition? lens;
 		private LensPosition preferredLens;
 		private Pose lensInHead;
+		private LensCalibration calibration;
 		private PinholeCamera intrinsics;
 		private bool suppliedPose;
 		private Vector2Int imageSize;
@@ -103,7 +104,9 @@ namespace Anaglyph.LaserTag.Player
 			AnaglyphDebugging.DebugModeChanged += HandleDebugMode;
 			try
 			{
-				model = new PersonSegmenter(ModelName);
+				string modelName = ModelName;
+				using AndroidTrace trace = new($"PlayerMasks.Load {modelName}");
+				model = new PersonSegmenter(modelName);
 			}
 			catch
 			{
@@ -419,8 +422,7 @@ namespace Anaglyph.LaserTag.Player
 			}
 			if (frame.lensInHead.HasValue)
 				lensInHead = frame.lensInHead.Value;
-			else if (!lens.HasValue && !AndroidCamExtrinsicsHelper.TryFindCameraExtrinsics(
-				         cameraManager.currentFacingDirection, image.dimensions, frame.lensPosition, out lensInHead, out _))
+			else if (!lens.HasValue && !calibration.TryGet(cameraManager, image.dimensions, frame.lensPosition, out lensInHead))
 			{
 				Recording?.SetState(RecordingState.InvalidFrame);
 				return;

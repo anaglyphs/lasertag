@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Text;
 using UnityEngine;
 using UnityEngine.XR.ARFoundation;
+using UnityEngine.XR.ARSubsystems;
 
 namespace Anaglyph.XR.PassthroughCamera
 {
@@ -14,6 +15,41 @@ namespace Anaglyph.XR.PassthroughCamera
 		Right,
 	}
 
+	/// <summary>The last physical lens calibration for a camera stream.</summary>
+	public struct LensCalibration
+	{
+		private XRCameraSubsystem provider;
+		private Vector2Int size;
+		private LensPosition lens;
+		private CameraFacingDirection facing;
+		private Pose pose;
+		private float retryAt;
+		private bool calibrated;
+
+		public bool TryGet(ARCameraManager manager, Vector2Int dimensions, LensPosition eye, out Pose result)
+		{
+			CameraFacingDirection direction = manager.currentFacingDirection;
+			if (provider != manager.subsystem || size != dimensions || lens != eye || facing != direction)
+			{
+				provider = manager.subsystem;
+				size = dimensions;
+				lens = eye;
+				facing = direction;
+				retryAt = 0;
+				calibrated = false;
+			}
+
+			if (!calibrated && Time.unscaledTime >= retryAt)
+			{
+				retryAt = Time.unscaledTime + 1;
+				calibrated = AndroidCamExtrinsicsHelper.TryFindCameraExtrinsics(facing, size, lens, out pose, out _);
+			}
+			result = pose;
+			return calibrated;
+		}
+	}
+
+	/// <summary>Finds physical camera poses using Android's camera metadata.</summary>
 	public static class AndroidCamExtrinsicsHelper
 	{
 		// android.hardware.camera2.CameraMetadata constants
@@ -83,7 +119,16 @@ namespace Anaglyph.XR.PassthroughCamera
 				_ => LensFacingBack, // world-facing, i.e. the front of a headset
 			};
 
-			List<Candidate> candidates = EnumerateCameras(imageResolution);
+			List<Candidate> candidates;
+			try
+			{
+				candidates = EnumerateCameras(imageResolution);
+			}
+			catch (AndroidJavaException error)
+			{
+				Debug.LogWarning($"Camera metadata unavailable: {error.Message}");
+				return false;
+			}
 
 			if (candidates.Count == 0)
 			{
@@ -213,8 +258,10 @@ namespace Anaglyph.XR.PassthroughCamera
 				return false;
 
 			Vector3 position = new(pos[0], pos[1], -pos[2]);
-			Quaternion rotation = Quaternion.Inverse(new Quaternion(-rot[0], -rot[1], rot[2], rot[3])) *
-			                      Quaternion.Euler(180, 0, 0);
+			Quaternion lens = new(-rot[0], -rot[1], rot[2], rot[3]);
+			float length = Quaternion.Dot(lens, lens);
+			if (!float.IsFinite(position.sqrMagnitude + length) || length < 0.5f) return false;
+			Quaternion rotation = Quaternion.Inverse(lens.normalized) * Quaternion.Euler(180, 0, 0);
 
 			pose = new Pose(position, rotation);
 			return true;
