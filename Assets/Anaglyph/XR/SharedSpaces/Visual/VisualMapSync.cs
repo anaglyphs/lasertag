@@ -122,6 +122,12 @@ namespace Anaglyph.XR.SharedSpaces
 			using AndroidTrace trace = new("VisualMapSync.Update");
 			if (IsHost) UpdateHost();
 			else if (IsJoiner && wanted) UpdateJoiner();
+			else return;
+
+			// A depth update must enter the reliable queue after the view that introduces its landmark.
+			if (buildingViews) return;
+			SendRefinedDepths();
+			SendSettledViews();
 		}
 
 		private void Reset()
@@ -177,6 +183,7 @@ namespace Anaglyph.XR.SharedSpaces
 		private readonly List<(VisualKeyframe keyframe, float addedAt)> settling = new();
 		private const float SettledCheckInterval = 0.5f;
 		private float nextSettledCheck;
+		private bool buildingViews;
 
 		private void OnKeyframeAdded(VisualKeyframe keyframe)
 		{
@@ -235,8 +242,16 @@ namespace Anaglyph.XR.SharedSpaces
 		{
 			int sentSession = session;
 			ushort sentEpoch = CurrentEpoch;
-			byte[] message = await BuildAsync(KindViews, 0, 1, graph.Owner, settled);
-			if (sentSession == session && sentEpoch == CurrentEpoch && SyncBus.Active) mapEvent.Raise(message);
+			buildingViews = true;
+			try
+			{
+				byte[] message = await BuildAsync(KindViews, 0, 1, graph.Owner, settled);
+				if (sentSession == session && sentEpoch == CurrentEpoch && SyncBus.Active) mapEvent.Raise(message);
+			}
+			finally
+			{
+				buildingViews = false;
+			}
 		}
 
 		// the views' poses as their node has them, not as the graph does: the knots' place goes with them
@@ -361,7 +376,7 @@ namespace Anaglyph.XR.SharedSpaces
 			// they may name landmarks of the map still on its way: applied after it
 			if (IsJoiner && !HasHostMap && !snapshotComplete)
 			{
-				if (earlyDepths.Count < MaxEarlyMessages) earlyDepths.Add(message);
+				if (earlyDepths.Count < MaxEarlyMessages) earlyDepths.Add((early.Count, message));
 				return;
 			}
 
@@ -468,9 +483,6 @@ namespace Anaglyph.XR.SharedSpaces
 			resync = false;
 			if (gone != null) foreach (ulong client in gone) subscribers.Remove(client);
 			if (waiting != null) SendSnapshot(waiting, epoch, session).RunUntilCancelled();
-
-			SendSettledViews();
-			SendRefinedDepths();
 		}
 
 		// Each part belongs to one owner. Landmark ids remain valid across parts from that owner.
@@ -596,9 +608,6 @@ namespace Anaglyph.XR.SharedSpaces
 				nextKeepAlive = Time.unscaledTime + KeepAliveSeconds;
 				requestEvent.Raise(new[] { RequestKeepAlive });
 			}
-
-			SendSettledViews();
-			SendRefinedDepths();
 		}
 
 		// ---- what everyone receives --------------------------------------------------
@@ -624,7 +633,7 @@ namespace Anaglyph.XR.SharedSpaces
 		private bool decoding;
 		// other headsets' views that came before the authority's map: merged after it
 		private readonly List<(ushort epoch, uint owner, VisualMapData data)> early = new();
-		private readonly List<byte[]> earlyDepths = new();
+		private readonly List<(int precedingViews, byte[] message)> earlyDepths = new();
 
 		private async Awaitable DecodeArrived()
 		{
@@ -795,21 +804,23 @@ namespace Anaglyph.XR.SharedSpaces
 		private async Awaitable FinishSnapshot(int receivedSession)
 		{
 			CancellationToken cancellation = localizer.destroyCancellationToken;
-			for (int i = 0; i < early.Count; i++)
+			// A later view may carry a newer depth for an existing landmark. Replay both kinds in arrival order.
+			int view = 0, depth = 0;
+			while (view < early.Count || depth < earlyDepths.Count)
 			{
-				await Awaitable.NextFrameAsync(cancellation);
+				bool applyDepth = depth < earlyDepths.Count && earlyDepths[depth].precedingViews == view;
+				if (!applyDepth || depth % ViewsPerMessage == 0) await Awaitable.NextFrameAsync(cancellation);
 				if (receivedSession != session || nextSnapshotPart == 0 || !IsJoiner) return;
-				(ushort epochThen, uint ownerThen, VisualMapData dataThen) = early[i];
+				if (applyDepth)
+				{
+					ApplyDepths(earlyDepths[depth++].message, true);
+					continue;
+				}
+
+				(ushort epochThen, uint ownerThen, VisualMapData dataThen) = early[view++];
 				if (epochThen == hostEpoch) Merge(ownerThen, dataThen, true);
 			}
 			early.Clear();
-
-			for (int i = 0; i < earlyDepths.Count; i++)
-			{
-				if (i % ViewsPerMessage == 0) await Awaitable.NextFrameAsync(cancellation);
-				if (receivedSession != session || nextSnapshotPart == 0 || !IsJoiner) return;
-				ApplyDepths(earlyDepths[i], true);
-			}
 			earlyDepths.Clear();
 			nextSnapshotPart = 0;
 			HasHostMap = true;
