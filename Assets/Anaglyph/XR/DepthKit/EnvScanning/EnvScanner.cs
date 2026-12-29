@@ -648,7 +648,8 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 				tangents = DepthFrameHeader.TangentsFromProjection(dkd.Proj[0]),
 				// the range filter is on eye distance; perpendicular depth at the frame's
 				// edge is shorter than that, so the code spans below the minimum
-				zRange = new float2(minDist * 0.5f, maxDist),
+				// Carve-only pixels need one extra band to clear the last in-range voxel.
+				zRange = new float2(minDist * 0.5f, frameCodeBits > 8 ? maxDist + distanceTruncationBand : maxDist),
 				eyeDistanceRange = new float2(minDist, maxDist),
 				minSurfaceDot = minDot
 			};

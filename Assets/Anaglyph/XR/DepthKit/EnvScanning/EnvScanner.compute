@@ -302,8 +302,8 @@ bool sampleFrame(const float2 uv, out float z, out float3 normal, out bool isMas
 		if (any(p < 0) || any(p >= (int2)frameSize)) continue;
 
 		const float zp = frameDepth[(uint2)p];
-		// A masked jump stores its near depth negated. Invalid pixels carry no depth.
-		if (zp - zNearest > jump || (zp < 0 && abs(-zp - zNearest) <= jump))
+		// A carve limit can be shorter than the near depth when viewed at a grazing angle.
+		if (zp - zNearest > jump || (zp < 0 && -zp <= zNearest + jump))
 			nearDepthJump = true;
 		if (zp <= 0 || abs(zp - zNearest) > zNearest * 0.05) continue;
 
@@ -477,7 +477,7 @@ void CaptureFrame(uint3 id : SV_DispatchThreadID)
 			if (!(facing > 0)) continue;
 			const float alongRay = behindJump ? jumpNearZ * dist / z : dist;
 			const float freeLimit = alongRay - distanceTruncationBand * (1.0 / facing - 1.0);
-			const float limit = min(min(maskDist, maxDist), freeLimit);
+			const float limit = min(min(maskDist, maxDist + distanceTruncationBand), freeLimit);
 			const uint carveCode = encodeFrameDepth(limit * (z / dist));
 			codes[i] = carveCode == 0 ? 0 : (carveCode | FRAME_CODE_MASK_BIT);
 			continue;

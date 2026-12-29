@@ -617,28 +617,31 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 					positive[word] = front;
 				}
 
-				// NetMesher ignores crossings against +127, including wholly unknown space.
+				// The two faces of thin cover can share a negative voxel. Track the
+				// nonnegative endpoints separately, excluding +127 as NetMesher does.
 				for (int word = 0; word < surface.Length; word++)
-					surface[word] = negative[word] == 0 ? 0 : negative[word] & Neighbors(positive, word);
+					surface[word] = positive[word] == 0 ? 0 : positive[word] & Neighbors(negative, word);
 
-				int count = 0;
+				int signChanges = 0, surfaceChanges = 0;
 				for (int word = 0; word < surface.Length; word++)
 				{
 					uint before = previousSurface[word];
 					uint after = surface[word];
-					uint changed = signBits[word] ^ previous[word];
+					signChanges += math.countbits(signBits[word] ^ previous[word]);
 					if (after != before)
 					{
 						// A thin panel can stay inside the deadband forever. Ignore adjacent
 						// crossings so sensor noise moving a wall by one voxel stays filtered.
 						uint added = after & ~before & ~Neighbors(previousSurface, word);
 						uint lost = before & ~after & ~Neighbors(surface, word);
-						signBits[word] = (signBits[word] | added) & ~(lost & ~negative[word]);
-						changed |= added | lost;
+						surfaceChanges += math.countbits(added | lost);
 					}
-					count += math.countbits(changed);
+					if ((negative[word] | previous[word]) == 0) continue;
+					uint behind = negative[word] & Neighbors(surface, word);
+					uint exposed = ~negative[word] & Neighbors(previousSurface, word);
+					signBits[word] = (signBits[word] | behind) & ~exposed;
 				}
-				changes.Value = count;
+				changes.Value = math.max(signChanges, surfaceChanges);
 			}
 
 			private uint Neighbors(NativeArray<uint> bits, int word)
