@@ -696,7 +696,7 @@ namespace Anaglyph.XR.SharedSpaces
 					try
 					{
 						using AndroidTrace trace = new("VisualMapSync.Decode");
-						data = VisualMapCodec.Decode(message, headerEnd);
+						data = VisualMapCodec.Decode(message, headerEnd, ViewsPerMessage);
 					}
 					finally
 					{

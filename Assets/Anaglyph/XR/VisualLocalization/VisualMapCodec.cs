@@ -188,26 +188,29 @@ namespace Anaglyph.XR.VisualLocalization
 		// ---- decoding ------------------------------------------------------------
 
 		/// <summary>The map, or null when the bytes aren't one this build reads.</summary>
-		public static VisualMapData Decode(byte[] bytes, int offset = 0)
+		public static VisualMapData Decode(byte[] bytes, int offset = 0, int maxViews = int.MaxValue)
 		{
 			try
 			{
-				return Read(bytes, offset);
+				return Read(bytes, offset, maxViews);
 			}
-			catch (Exception e) when (e is EndOfStreamException or InvalidDataException or ArgumentException or IndexOutOfRangeException)
+			catch (Exception e) when (e is IOException or InvalidDataException or ArgumentException or IndexOutOfRangeException)
 			{
 				return null;
 			}
 		}
 
-		private static VisualMapData Read(byte[] bytes, int offset)
+		private static VisualMapData Read(byte[] bytes, int offset, int maxViews)
 		{
 			Basis b = LoadBasis();
 			using MemoryStream packed = new(bytes, offset, bytes.Length - offset, false);
 			using BinaryReader header = new(packed);
 			if (header.ReadUInt32() != Magic || header.ReadByte() != Version) return null;
 			int length = header.ReadInt32();
-			if (length < 0 || length > 256 << 20) return null;
+			// Allow 32 bytes for the header and one block per view and feature.
+			// A block covers the node, landmark and up to one coefficient per basis component.
+			long maxLength = 32L + (long)maxViews * (MaxFeatures + 1) * (64 + b.count);
+			if (length < 0 || length > maxLength || length > 256 << 20) return null;
 			byte[] raw = new byte[length];
 			using (DeflateStream inflate = new(packed, CompressionMode.Decompress))
 			{
@@ -223,8 +226,15 @@ namespace Anaglyph.XR.VisualLocalization
 			using BinaryReader r = new(new MemoryStream(raw));
 			int sightingDims = r.ReadByte(), retrievalDims = r.ReadByte();
 			if (sightingDims > b.count || retrievalDims > b.count) return null;
-			int keyframes = ReadVarint(r), landmarks = ReadVarint(r);
-			ulong[] nodes = new ulong[ReadVarint(r)];
+			int keyframes = ReadVarint(r), landmarks = ReadVarint(r), nodeCount = ReadVarint(r);
+			if (keyframes < 0 || keyframes > maxViews || landmarks < 0 || landmarks > (long)maxViews * MaxFeatures ||
+			    nodeCount < 0 || nodeCount > (long)keyframes + landmarks) return null;
+			// Even an empty view has a pose, calibration, time, flag, node and feature count.
+			const int MinViewBytes = 11 * sizeof(float) + sizeof(long) + 2 + sizeof(ushort);
+			const int MinLandmarkBytes = 3 + 4 * sizeof(ushort);
+			long minimum = (long)nodeCount * sizeof(ulong) + (long)keyframes * MinViewBytes + (long)landmarks * MinLandmarkBytes;
+			if (minimum > length - r.BaseStream.Position) return null;
+			ulong[] nodes = new ulong[nodeCount];
 			for (int n = 0; n < nodes.Length; n++) nodes[n] = r.ReadUInt64();
 
 			VisualMapData data = new();
@@ -256,8 +266,9 @@ namespace Anaglyph.XR.VisualLocalization
 					entry.keypoints[i] = new float2(r.ReadUInt16(), r.ReadUInt16()) / PixelScale;
 					// stored strongest first: the order is what retrieval and capping read
 					entry.scores[i] = 1;
-					sighted[i] = ReadVarint(r) - 1;
-					if (sighted[i] >= landmarks) return null;
+					int sighting = ReadVarint(r);
+					if ((uint)sighting > (uint)landmarks) return null;
+					sighted[i] = sighting - 1;
 				}
 
 				int coefficient = (int)r.BaseStream.Position;
@@ -292,10 +303,10 @@ namespace Anaglyph.XR.VisualLocalization
 				ids[l] = id;
 				ulong landmarkNode = nodes[ReadVarint(r)];
 				int view = ReadVarint(r);
+				if ((uint)view > (uint)keyframes) return null;
 				float3 origin;
 				if (view > 0)
 				{
-					if (view > keyframes) return null;
 					origin = data.keyframes[view - 1].camera.position;
 				}
 				else origin = new float3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
@@ -342,6 +353,7 @@ namespace Anaglyph.XR.VisualLocalization
 			for (int shift = 0; shift < 35; shift += 7)
 			{
 				byte b = r.ReadByte();
+				if (shift == 28 && b > 15) throw new InvalidDataException("varint out of range");
 				v |= (uint)(b & 0x7f) << shift;
 				if (b < 0x80) return (int)v;
 			}

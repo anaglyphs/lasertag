@@ -400,6 +400,8 @@ namespace Anaglyph.XR.VisualLocalization
 				landmarks = r.ReadInt32(),
 			};
 			if (h.keyframes < 0 || h.landmarks < 0 || r.ReadInt32() != VisualVocabulary.BitsetLength) return null;
+			long probeBytes = (long)h.keyframes * VisualVocabulary.BitsetLength * sizeof(ulong);
+			if (r.BaseStream.CanSeek && probeBytes > r.BaseStream.Length - r.BaseStream.Position) return null;
 			h.probes = new ulong[h.keyframes][];
 			for (int k = 0; k < h.keyframes; k++)
 			{
@@ -475,9 +477,9 @@ namespace Anaglyph.XR.VisualLocalization
 				});
 
 			int graphLength = r.ReadInt32();
-			if (graphLength < 0) return null;
+			if (graphLength < 0 || stream.CanSeek && graphLength > stream.Length - stream.Position) return null;
 			data.graph = r.ReadBytes(graphLength);
-			return data;
+			return data.graph.Length == graphLength ? data : null;
 		}
 
 		private static void WritePose(BinaryWriter w, Pose pose)
