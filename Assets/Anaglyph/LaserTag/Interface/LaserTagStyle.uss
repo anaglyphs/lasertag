@@ -21,7 +21,7 @@
 
 /* Keep marks and badges together so each group shares a filter texture. */
 .player-ui .detent-field__marks,
-.player-ui .match-object-rows,
+.touch-screen .match-object-rows,
 .player-ui .dominance-icons,
 .player-ui .score-display__mode,
 .player-ui .palette-tab-icon,
