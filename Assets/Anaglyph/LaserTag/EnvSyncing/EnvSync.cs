@@ -131,6 +131,17 @@ namespace Anaglyph.LaserTag.EnvSyncing
 		// scans are integrated and shared in the shown space's frame only
 		private static bool CanIntegrate => SpaceManager.Instance != null && SpaceManager.Instance.Space != null && ColocationManager.HoldsSharedFrame;
 		bool IEnvIntegrationGate.CanIntegrate => CanIntegrate;
+
+		FrameCaptureMode IEnvIntegrationGate.GetFrameCaptureMode()
+		{
+			if (!CanSendFrame)
+			{
+				if (unsentFrames > 0) ResetPendingSend();
+				return FrameCaptureMode.None;
+			}
+			return encodingFrame || CurrentSendSlot() == lastSentSlot ? FrameCaptureMode.ChangeOnly : FrameCaptureMode.Full;
+		}
+
 		private bool CanSendScan => CanShareScan && CanIntegrate;
 		private bool CanSendFrame => SyncBus.MayHaveRemotePeers && CanSendScan &&
 			ColocationManager.IsLocalized && !ColocationManager.AlignmentUnconfirmed;
@@ -379,7 +390,7 @@ namespace Anaglyph.LaserTag.EnvSyncing
 
 			unsentChange += captured.change;
 			unsentFrames++;
-			if (encodingFrame || CurrentSendSlot() == lastSentSlot) return;
+			if (!captured.codes.IsCreated || encodingFrame || CurrentSendSlot() == lastSentSlot) return;
 
 			bool refreshDue = Time.unscaledTimeAsDouble - lastSentTime >= maxSecondsBetweenSends;
 			if (captured.change < frameChangeThreshold && unsentChange < unsentChangeThreshold && !refreshDue) { statHeld++; return; }

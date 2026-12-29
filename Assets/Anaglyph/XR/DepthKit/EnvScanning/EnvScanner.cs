@@ -110,7 +110,6 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		// largest frame seen so far
 		private ComputeBuffer localPacked;
 		private ComputeBuffer remotePacked;
-		private ComputeBuffer frameChange;
 		private RenderTexture frameDepth;
 		private RenderTexture frameNormal;
 		private int2 remoteFrameCapacity;
@@ -152,7 +151,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 
 		/// <summary>
 		/// The local sensor frame was integrated and its effect on the volume read back.
-		/// The codes are only valid during the callback.
+		/// Codes are absent for a change-only report and otherwise valid during the callback.
 		/// </summary>
 		public event Action<CapturedFrame> FrameCaptured = NoFrameListeners;
 
@@ -281,7 +280,6 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		private static readonly int framePackedID = Shader.PropertyToID("framePacked");
 		private static readonly int frameDepthID = Shader.PropertyToID("frameDepth");
 		private static readonly int frameNormalID = Shader.PropertyToID("frameNormal");
-		private static readonly int frameChangeID = Shader.PropertyToID("frameChange");
 		private static readonly int collectFrameChangeID = Shader.PropertyToID("collectFrameChange");
 		private static readonly int envMaskTexID = Shader.PropertyToID("envMaskTex");
 		private static readonly int depthJumpRadiusID = Shader.PropertyToID("depthJumpRadius");
@@ -304,7 +302,6 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			maskCmd = new CommandBuffer { name = "EnvScanner Mask" };
 
 			int3 ctd = chunkTableDims;
-			frameChange = new ComputeBuffer(1, sizeof(uint));
 			uploadBuffer = new ComputeBuffer(voxPerChunkDim / 2 * voxPerChunkDim * voxPerChunkDim, sizeof(uint));
 
 			// uniform values
@@ -333,8 +330,6 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			integrateKernel = new ComputeKernel(compute, "Integrate");
 			cullBlocksSensorKernel = new ComputeKernel(compute, "CullBlocksSensor");
 			cullBlocksKernel = new ComputeKernel(compute, "CullBlocks");
-			foreach (ComputeKernel kernel in new[] { integrateSensorKernel, integrateKernel })
-				kernel.Bind(frameChangeID, frameChange);
 
 			int groupsPerChunkDim = voxPerChunkDim / integrateKernel.groupSize.x;
 			int groupsPerChunkDimLog2 = math.tzcnt(groupsPerChunkDim);
@@ -359,8 +354,11 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			uploadKernel = new ComputeKernel(compute, "ChunkDataUpload");
 			uploadKernel.Bind(uploadBufferID, uploadBuffer);
 
-			// sized for 16-bit containers; 8-bit frames use the first half
-			localPacked = new ComputeBuffer(frameSize.x * frameSize.y / 2, sizeof(uint));
+			// One change counter followed by 8-bit or 16-bit depth codes.
+			localPacked = new ComputeBuffer(1 + frameSize.x * frameSize.y / 2, sizeof(uint));
+			integrateSensorKernel.Bind(framePackedID, localPacked);
+			integrateKernel.Bind(framePackedID, localPacked);
+			captureKernel.Bind(framePackedID, localPacked);
 			EnsureRemoteFrameCapacity(frameSize);
 
 			// freshly allocated GPU memory holds whatever was there before. listeners are not
@@ -501,7 +499,6 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			bound = null;
 			integrateBlocks?.Release();
 			integrateBlockDispatchDims?.Release();
-			frameChange?.Release();
 			uploadBuffer?.Release();
 			localPacked?.Release();
 			remotePacked?.Release();
@@ -550,9 +547,11 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			FindDepthJumps(dkd);
 
 			Action<CapturedFrame> listeners = FrameCaptured;
-			bool capture = listeners != NoFrameListeners;
+			FrameCaptureMode capture = listeners == NoFrameListeners ? FrameCaptureMode.None :
+				IntegrationGate?.GetFrameCaptureMode() ?? FrameCaptureMode.Full;
+			int generation = live.Generation;
 			DepthFrameHeader header = default;
-			if (capture)
+			if (capture == FrameCaptureMode.Full)
 			{
 				header = BuildLocalHeader(dkd);
 				SetFrameUniforms(header);
@@ -560,19 +559,20 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 				captureKernel.Bind(DepthKitDriver.normTexID, dkd.NormTex);
 				captureKernel.Bind(envMaskTexID, maskTex);
 				captureKernel.Bind(depthJumpNearID, depthJumpNear);
-				captureKernel.Bind(framePackedID, localPacked);
 				captureKernel.DispatchFit(frameSize.x / 4, frameSize.y);
-				frameChange.SetData(EmptyChangeArray);
 			}
+			else if (capture == FrameCaptureMode.ChangeOnly)
+				localPacked.SetData(EmptyChangeArray, 0, 0, 1);
 
 			// the local volume takes the sensor itself
-			compute.SetInt(collectFrameChangeID, capture ? 1 : 0);
+			compute.SetInt(collectFrameChangeID, capture != FrameCaptureMode.None ? 1 : 0);
 			IntegrateSensor(dkd, live);
 			integratedSource = dkd;
 			integratedRevision = dkd.FrameRevision;
 			Updated.Invoke();
 
-			if (capture) ReportCapturedFrame(header, listeners).RunUntilCancelled();
+			if (capture != FrameCaptureMode.None && generation == live.Generation)
+				ReportCapturedFrame(header, generation, listeners).RunUntilCancelled();
 		}
 
 		private void SetSensorUniforms(DepthKitDriver dkd)
@@ -688,36 +688,26 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			Updated.Invoke();
 		}
 
-		private async Awaitable ReportCapturedFrame(DepthFrameHeader header, Action<CapturedFrame> listeners)
+		private async Awaitable ReportCapturedFrame(DepthFrameHeader header, int generation, Action<CapturedFrame> listeners)
 		{
 			CancellationToken cancellation = destroyCancellationToken;
-			AsyncGPUReadbackRequest packedReq, changeReq;
+			int size = sizeof(uint) + header.PackedBytes;
+			AsyncGPUReadbackRequest request;
 			using (new AndroidTrace.Latency("EnvScanner.FrameReadback latency"))
-			{
-				Awaitable<AsyncGPUReadbackRequest> packedWait = AsyncGPUReadback.RequestAsync(localPacked);
-				Awaitable<AsyncGPUReadbackRequest> changeWait = AsyncGPUReadback.RequestAsync(frameChange);
-
-				packedReq = await packedWait;
-				changeReq = await changeWait;
-			}
+				request = await AsyncGPUReadback.RequestAsync(localPacked, size, 0);
 
 			cancellation.ThrowIfCancellationRequested();
-			if (packedReq.hasError || changeReq.hasError)
+			if (request.hasError)
 			{
 				LogDebug("Frame readback failed!", LogType.Warning);
 				return;
 			}
 
-			// A new subscription starts with the next sensor frame, including after a reconnect.
-			if (!ReferenceEquals(listeners, FrameCaptured)) return;
-			NativeArray<byte> packedData = packedReq.GetData<byte>();
-			if (packedData.Length < header.PackedBytes) return;
-			// the buffer is sized for 16-bit containers; 8-bit frames fill only its first half
-			packedData = packedData.GetSubArray(0, header.PackedBytes);
-
-			uint change = changeReq.GetData<uint>()[0];
-
-			listeners.Invoke(new CapturedFrame(header, packedData, change));
+			if (live.Generation != generation || !ReferenceEquals(listeners, FrameCaptured)) return;
+			NativeArray<byte> data = request.GetData<byte>();
+			if (data.Length < size) return;
+			NativeArray<byte> codes = header.PackedBytes > 0 ? data.GetSubArray(sizeof(uint), header.PackedBytes) : default;
+			listeners.Invoke(new CapturedFrame(header, codes, request.GetData<uint>()[0]));
 		}
 
 		/// <summary>
@@ -1028,9 +1018,17 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		}
 	}
 
-	/// <summary>Answers whether the local sensor's pose is in the live map's frame right now.</summary>
+	public enum FrameCaptureMode
+	{
+		None,
+		ChangeOnly,
+		Full
+	}
+
+	/// <summary>Controls local sensor integration and how much of the result to share.</summary>
 	public interface IEnvIntegrationGate
 	{
 		bool CanIntegrate { get; }
+		FrameCaptureMode GetFrameCaptureMode();
 	}
 }

@@ -180,7 +180,6 @@ uint frameCodeBits; // 8 or 12; codes over 8 bits sit in 16-bit halves
 RWStructuredBuffer<uint> framePacked; // depth codes, row-major, 0 = invalid: 4 per uint at 8 bits, 2 per uint otherwise
 RWTexture2D<float> frameDepth; // decoded linear depth, 0 = invalid
 RWTexture2D<float4> frameNormal; // world-space surface normal, w = 1 if valid
-RWStructuredBuffer<uint> frameChange; // [0]: summed quantized change the last integrated frame caused
 uint collectFrameChange;
 
 // code 1..255 spans frameZRange logarithmically: constant relative precision,
@@ -487,15 +486,17 @@ void CaptureFrame(uint3 id : SV_DispatchThreadID)
 		codes[i] = encodeFrameDepth(z);
 	}
 
+	// Only local captures carry a change counter. Remote decode starts at code zero.
 	const uint i0 = px0.y * frameSize.x + px0.x;
+	if (i0 == 0) framePacked[0] = 0;
 	if (frameCodeBits <= 8)
 	{
-		framePacked[i0 >> 2] = codes[0] | codes[1] << 8 | codes[2] << 16 | codes[3] << 24;
+		framePacked[1 + (i0 >> 2)] = codes[0] | codes[1] << 8 | codes[2] << 16 | codes[3] << 24;
 	}
 	else
 	{
-		framePacked[i0 >> 1] = codes[0] | codes[1] << 16;
-		framePacked[(i0 >> 1) + 1] = codes[2] | codes[3] << 16;
+		framePacked[1 + (i0 >> 1)] = codes[0] | codes[1] << 16;
+		framePacked[2 + (i0 >> 1)] = codes[2] | codes[3] << 16;
 	}
 }
 
@@ -813,7 +814,7 @@ void integrateVoxel(const uint dataIdx, const uint3 voxDataCoord, const float3 v
 	InterlockedAdd(chunkStates[1 + maxNumChunks + dataIdx], quantizedChange);
 	// per-frame change: what THIS frame did to the volume, which is what decides
 	// whether peers need it. the odometer above only knows change since the last mesh
-	if (collectFrameChange != 0) InterlockedAdd(frameChange[0], quantizedChange);
+	if (collectFrameChange != 0) InterlockedAdd(framePacked[0], quantizedChange);
 }
 
 #pragma kernel IntegrateSensor
