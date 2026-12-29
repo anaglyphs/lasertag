@@ -107,6 +107,7 @@ namespace Anaglyph.LaserTag.MapEditor
 		{
 			private static readonly int ViewProjectionId = Shader.PropertyToID("_ScanCoverageVP");
 			private readonly Dictionary<RenderTexture, RTHandle> maskTargets = new();
+			private int maskLayerId;
 			private readonly ShaderTagId shaderTag = new("UniversalForward");
 			public int LayerMask { get; } = UnityEngine.LayerMask.GetMask(EnvMesher.EnvironmentMeshLayerName);
 
@@ -146,7 +147,13 @@ namespace Anaglyph.LaserTag.MapEditor
 				int width = Mathf.Max(1, target.width / 2);
 				int height = Mathf.Max(1, target.height / 2);
 				bool available = PassthroughStylingFeature.TryGetPassthroughMask(width, height, out RenderTexture left,
-					out RenderTexture right);
+					out RenderTexture right, out int layerId);
+				// An XR session can replace the swapchains while the editor remains open.
+				if (layerId != maskLayerId)
+				{
+					ReleaseTargets();
+					maskLayerId = layerId;
+				}
 				bool submitted = available && PassthroughStylingFeature.MaskSubmitted;
 				SetMaskedOpacity(submitted ? MapEditor.ScanOpacity : 0);
 				if (submitted) maskMissingSince = null;
@@ -215,7 +222,7 @@ namespace Anaglyph.LaserTag.MapEditor
 			{
 				if (!maskTargets.TryGetValue(target, out RTHandle handle))
 				{
-					handle = RTHandles.Alloc(target);
+					handle = RTHandles.Alloc(target, transferOwnership: false);
 					maskTargets.Add(target, handle);
 				}
 
@@ -231,13 +238,19 @@ namespace Anaglyph.LaserTag.MapEditor
 				graph.AddBlitPass(blit, passName: "Scan mask");
 			}
 
+			private void ReleaseTargets()
+			{
+				foreach (RTHandle handle in maskTargets.Values) handle.Release();
+				maskTargets.Clear();
+			}
+
 			public void ClearMask()
 			{
 				maskMissingSince = null;
 				reportedMissingMask = false;
 				SetMaskedOpacity(0);
-				foreach (RTHandle handle in maskTargets.Values) handle.Release();
-				maskTargets.Clear();
+				ReleaseTargets();
+				maskLayerId = 0;
 				PassthroughStylingFeature.ClearPassthroughMask();
 			}
 		}

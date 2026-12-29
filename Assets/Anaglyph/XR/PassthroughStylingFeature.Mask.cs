@@ -43,9 +43,11 @@ namespace Anaglyph.XR
 			}
 		}
 
-		public static bool TryGetPassthroughMask(int width, int height, out RenderTexture left, out RenderTexture right)
+		public static bool TryGetPassthroughMask(int width, int height, out RenderTexture left, out RenderTexture right,
+			out int layerId)
 		{
 			left = right = null;
+			layerId = 0;
 			if (!OpenXRLayerProvider.isStarted)
 			{
 				ClearPassthroughMask();
@@ -68,6 +70,7 @@ namespace Anaglyph.XR
 					}
 				}
 				if (mask == null || mask.failed || !mask.created) return false;
+				layerId = mask.id;
 				long images = Interlocked.Read(ref mask.images);
 				left = OpenXRLayerUtility.FindRenderTexture(texId: (uint)images);
 				right = OpenXRLayerUtility.FindRenderTexture(texId: (uint)(images >> 32));
