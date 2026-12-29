@@ -463,26 +463,23 @@ void CaptureFrame(uint3 id : SV_DispatchThreadID)
 		const float3 eyeToPos = pos - eye;
 		const float dist = length(eyeToPos);
 
-		if (!(dist >= minDist && dist <= maxDist)) continue;
+		if (!(dist >= minDist)) continue;
 
 		const float z = agDepthNDCToLinear(depthNDC);
-
-		if (isMasked(uv, dist))
-		{
-			// the mask surface, converted from eye distance to perpendicular depth along
-			// this pixel's ray, flagged so receivers only carve in front of it
-			if (frameCodeBits <= 8) continue;
-			const float maskDist = envMaskTex.SampleLevel(agPointClampSampler, uv, 0);
-			const uint maskCode = encodeFrameDepth(maskDist * z / dist);
-			codes[i] = maskCode == 0 ? 0 : (maskCode | FRAME_CODE_MASK_BIT);
-			continue;
-		}
-
+		const float maskDist = envMaskTex.SampleLevel(agPointClampSampler, uv, 0);
 		float jumpNearZ;
-		if (isBehindDepthJump(uv, z, jumpNearZ))
+		const bool behindJump = isBehindDepthJump(uv, z, jumpNearZ);
+		if (dist > maxDist || dist > maskDist || behindJump)
 		{
 			if (frameCodeBits <= 8) continue;
-			const uint carveCode = encodeFrameDepth(jumpNearZ);
+			// The receiver uses a camera-facing normal for free space. Keep the full
+			// local truncation band even when the original ray grazed a surface.
+			const float facing = saturate(-dot(eyeToPos, agDepthNormalSample(uv).xyz) / dist);
+			if (!(facing > 0)) continue;
+			const float alongRay = behindJump ? jumpNearZ * dist / z : dist;
+			const float freeLimit = alongRay - distanceTruncationBand * (1.0 / facing - 1.0);
+			const float limit = min(min(maskDist, maxDist), freeLimit);
+			const uint carveCode = encodeFrameDepth(limit * (z / dist));
 			codes[i] = carveCode == 0 ? 0 : (carveCode | FRAME_CODE_MASK_BIT);
 			continue;
 		}
@@ -605,6 +602,8 @@ void MarkSensor(uint3 id : SV_DispatchThreadID)
 	const float3 depthPos = agDepthNDCtoWorld(float3(uv, depth));
 	const float dist = distance(depthPos, agDepthEyePos());
 	if (!(dist >= minDist && dist <= maxDist) || isMasked(uv, dist)) return;
+	float jumpNearZ;
+	if (isBehindDepthJump(uv, agDepthNDCToLinear(depth), jumpNearZ)) return;
 	reserveChunk(worldPosToChunkIndex(depthPos));
 }
 

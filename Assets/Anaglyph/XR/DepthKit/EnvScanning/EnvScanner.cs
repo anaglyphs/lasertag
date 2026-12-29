@@ -593,6 +593,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 
 			markSensorKernel.Bind(DepthKitDriver.depthTexID, dkd.DepthTex);
 			markSensorKernel.Bind(envMaskTexID, maskTex);
+			markSensorKernel.Bind(depthJumpNearID, depthJumpNear);
 			markSensorKernel.DispatchFit(dkd.DepthTex, 1);
 
 			integrateSensorKernel.Bind(DepthKitDriver.depthTexID, dkd.DepthTex);
