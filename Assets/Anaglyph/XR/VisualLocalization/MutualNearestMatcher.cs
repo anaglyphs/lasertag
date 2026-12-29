@@ -47,7 +47,7 @@ namespace Anaglyph.XR.VisualLocalization
 				{
 					slice = new NearestSliceJob
 					{
-						descA = descA, rowsB = rowsB, countB = b.Count, first = row, end = math.min(row + rowsPerFrame, a.Count),
+						descA = descA, rowsB = rowsB, first = row, end = math.min(row + rowsPerFrame, a.Count),
 						bestForA = bestForA, bestSimForA = bestSimForA, bestForB = bestForB, bestSimForB = bestSimForB,
 					}.Schedule(slice);
 					JobHandle.ScheduleBatchedJobs();
@@ -108,13 +108,54 @@ namespace Anaglyph.XR.VisualLocalization
 			}
 		}
 
+		// Two independent dot products share each load of B. Equal scores keep the earlier row.
+		internal static void MatchPair(ReadOnlySpan<float4> firstRow, ReadOnlySpan<float4> secondRow,
+			NativeArray<float4> rowsB, NativeArray<int> bestForB, NativeArray<float> bestSimForB, int i, int next,
+			out int firstIndex, out float firstBest, out int secondIndex, out float secondBest)
+		{
+			firstBest = secondBest = -2;
+			firstIndex = secondIndex = -1;
+			for (int j = 0; j < bestForB.Length; j++)
+			{
+				int start = j * Widths;
+				float4 firstSum = 0, secondSum = 0;
+				for (int c = 0; c < Widths; c++)
+				{
+					float4 b = rowsB[start + c];
+					firstSum += firstRow[c] * b;
+					secondSum += secondRow[c] * b;
+				}
+
+				float firstScore = math.csum(firstSum);
+				float secondScore = math.csum(secondSum);
+				if (firstScore > firstBest)
+				{
+					firstBest = firstScore;
+					firstIndex = j;
+				}
+				if (secondScore > secondBest)
+				{
+					secondBest = secondScore;
+					secondIndex = j;
+				}
+
+				bool secondWins = secondScore > firstScore;
+				float score = secondWins ? secondScore : firstScore;
+				if (score > bestSimForB[j])
+				{
+					bestSimForB[j] = score;
+					bestForB[j] = secondWins ? next : i;
+				}
+			}
+		}
+
 		// each row of a against all of b once, both directions' best kept in the one pass
 		[BurstCompile(FloatMode = FloatMode.Fast)]
 		private struct NearestSliceJob : IJob
 		{
 			[ReadOnly] public NativeArray<half> descA;
 			[ReadOnly] public NativeArray<float4> rowsB;
-			public int countB, first, end;
+			public int first, end;
 			[WriteOnly] public NativeArray<int> bestForA;
 			[WriteOnly] public NativeArray<float> bestSimForA;
 			[WriteOnly] public NativeArray<int> bestForB;
@@ -126,7 +167,6 @@ namespace Anaglyph.XR.VisualLocalization
 				FixedString64Bytes traceName = "MutualNearestMatcher.Slice";
 				using AndroidTrace trace = new(ref traceName.ElementAt(0));
 #endif
-				// Two independent dot products share each load of B. Equal scores keep the earlier row.
 				Span<float4> firstRow = stackalloc float4[Widths];
 				Span<float4> secondRow = stackalloc float4[Widths];
 				for (int i = first; i < end; i += 2)
@@ -134,40 +174,8 @@ namespace Anaglyph.XR.VisualLocalization
 					int next = math.min(i + 1, end - 1);
 					Expand(i, firstRow);
 					Expand(next, secondRow);
-					float firstBest = -2, secondBest = -2;
-					int firstIndex = -1, secondIndex = -1;
-					for (int j = 0; j < countB; j++)
-					{
-						int start = j * Widths;
-						float4 firstSum = 0, secondSum = 0;
-						for (int c = 0; c < Widths; c++)
-						{
-							float4 b = rowsB[start + c];
-							firstSum += firstRow[c] * b;
-							secondSum += secondRow[c] * b;
-						}
-
-						float firstScore = math.csum(firstSum);
-						float secondScore = math.csum(secondSum);
-						if (firstScore > firstBest)
-						{
-							firstBest = firstScore;
-							firstIndex = j;
-						}
-						if (secondScore > secondBest)
-						{
-							secondBest = secondScore;
-							secondIndex = j;
-						}
-
-						bool secondWins = secondScore > firstScore;
-						float score = secondWins ? secondScore : firstScore;
-						if (score > bestSimForB[j])
-						{
-							bestSimForB[j] = score;
-							bestForB[j] = secondWins ? next : i;
-						}
-					}
+					MatchPair(firstRow, secondRow, rowsB, bestForB, bestSimForB, i, next,
+						out int firstIndex, out float firstBest, out int secondIndex, out float secondBest);
 
 					bestForA[i] = firstIndex;
 					bestSimForA[i] = firstBest;

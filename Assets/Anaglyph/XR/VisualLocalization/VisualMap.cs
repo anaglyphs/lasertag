@@ -685,7 +685,16 @@ namespace Anaglyph.XR.VisualLocalization
 			using AndroidTrace.Latency latency = new("VisualMap.Retrieve latency");
 			List<(VisualKeyframe, int)> result = new();
 			int generation = Generation;
-			if (keyframes.Count == 0 || query == null || query.Count == 0) return result;
+			if (!retrieval.IsCreated || keyframes.Count == 0 || query == null || query.Count == 0) return result;
+
+			// A new view can reuse a slot still holding its predecessor's descriptors.
+			FlushWrites();
+			while (pendingWrites.Count > 0)
+			{
+				await Awaitable.NextFrameAsync();
+				if (!retrieval.IsCreated || generation != Generation || current != null && !current()) return result;
+				FlushWrites();
+			}
 
 			// the cheap tests first: only keyframes that could qualify are scored
 			List<int> candidates = new(keyframes.Count);
@@ -725,6 +734,7 @@ namespace Anaglyph.XR.VisualLocalization
 			NativeArray<float4> queryDesc = new(queryCount * D / 4, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
 			NativeArray<int> slots = new(candidates.Count, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
 			NativeArray<int> scores = new(candidates.Count, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
+			JobHandle handle = default;
 			try
 			{
 				for (int c = 0; c < scored.Length; c++)
@@ -744,7 +754,6 @@ namespace Anaglyph.XR.VisualLocalization
 				{
 					if (!retrieval.IsCreated || generation != Generation || current != null && !current()) return result;
 					FlushWrites();
-					JobHandle handle;
 					using (ScheduleMarker.Auto())
 						handle = new MutualNearestJob
 						{
@@ -768,19 +777,20 @@ namespace Anaglyph.XR.VisualLocalization
 
 				List<int> order = new(candidates.Count);
 				for (int c = 0; c < candidates.Count; c++)
-					if (scores[c] >= minMutual)
+					if (scores[c] >= minMutual && Holds(scored[c]))
 						order.Add(c);
 				order.Sort((a, b) => scores[b].CompareTo(scores[a]));
 				for (int i = 0; i < order.Count && i < count; i++)
 				{
 					VisualKeyframe keyframe = scored[order[i]];
-					if (Holds(keyframe)) result.Add((keyframe, scores[order[i]]));
+					result.Add((keyframe, scores[order[i]]));
 				}
 
 				return result;
 			}
 			finally
 			{
+				handle.Complete();
 				queryDesc.Dispose();
 				slots.Dispose();
 				scores.Dispose();
@@ -852,32 +862,15 @@ namespace Anaglyph.XR.VisualLocalization
 					for (int c = 0; c < D; c += 4) rows[j * W + c / 4] = new float4(map[mj + c], map[mj + c + 1], map[mj + c + 2], map[mj + c + 3]);
 				}
 
-				for (int i = 0; i < queryCount; i++)
+				ReadOnlySpan<float4> queryRows = query.AsReadOnlySpan();
+				for (int i = 0; i < queryCount; i += 2)
 				{
-					int qi = i * W;
-
-					float best = -2;
-					int bestJ = -1;
-					for (int j = 0; j < m; j++)
-					{
-						int rj = j * W;
-						float4 acc = 0;
-						for (int c = 0; c < W; c++) acc += query[qi + c] * rows[rj + c];
-						float dot = math.csum(acc);
-						if (dot > best)
-						{
-							best = dot;
-							bestJ = j;
-						}
-
-						if (dot > bestForMapSim[j])
-						{
-							bestForMapSim[j] = dot;
-							bestForMap[j] = i;
-						}
-					}
-
-					bestForQuery[i] = best >= MinCosine ? bestJ : -1;
+					int next = math.min(i + 1, queryCount - 1);
+					MutualNearestMatcher.MatchPair(queryRows.Slice(i * W, W), queryRows.Slice(next * W, W),
+						rows, bestForMap, bestForMapSim, i, next,
+						out int firstIndex, out float firstBest, out int secondIndex, out float secondBest);
+					bestForQuery[i] = firstBest >= MinCosine ? firstIndex : -1;
+					if (next != i) bestForQuery[next] = secondBest >= MinCosine ? secondIndex : -1;
 				}
 
 				int mutual = 0;
