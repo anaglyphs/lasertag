@@ -847,7 +847,7 @@ MonoBehaviour:
     m_Metadata:
       m_Items: []
   - m_Id: 33758140016091137
-    m_Localized: "Trigger  \xB7  Add corner\nTrigger on corner  \xB7  Start or join\nTrigger same corner  \xB7  Cancel\nGrip  \xB7  Move corner\nB/Y  \xB7  Delete corner or wall"
+    m_Localized: "Trigger  \xB7  Add corner\nGrip  \xB7  Move corner\nB/Y  \xB7  Delete corner or wall"
     m_Metadata:
       m_Items: []
   - m_Id: 33758140016091138
@@ -859,7 +859,7 @@ MonoBehaviour:
     m_Metadata:
       m_Items: []
   - m_Id: 33758140016091141
-    m_Localized: Add / Join / Cancel
+    m_Localized: Place
     m_Metadata:
       m_Items: []
   - m_Id: 33758140016091142

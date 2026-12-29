@@ -335,6 +335,7 @@ MonoBehaviour:
     matcherBackend: 256
     framesPerRun: 12
     urgentFramesPerRun: 2
+    questUrgentFramesPerRun: 8
     matcherFramesPerRun: 30
     urgentMatcherFramesPerRun: 10
     retrievalCandidatesPerFrame: 2
@@ -549,7 +550,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Anaglyph.XR.SharedSpaces::Anaglyph.XR.SharedSpaces.AlignmentFeatureDots
   dotShader: {fileID: 4800000, guid: c471c1ac2d9e24570853dffae00e18ab, type: 3}
-  dotTexture: {fileID: 2800000, guid: 127279d577f25ac4ea17dae3782e5074, type: 3}
+  dotTexture: {fileID: 6192944022281365145, guid: e8a8c39538137471cab3231864842e0f, type: 3}
   depthRayCast: {fileID: 7200000, guid: 3e75a133dd1b34d65a14e6d7645f3976, type: 3}
   maxDots: 256
   seenDotSlots: 64

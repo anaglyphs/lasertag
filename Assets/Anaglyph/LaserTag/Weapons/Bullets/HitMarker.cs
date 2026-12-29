@@ -8,7 +8,7 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 	[System.Serializable]
 	public sealed class HitMarker
 	{
-		private static readonly Color KillColor = new Color32(255, 76, 68, 255);
+		[SerializeField] private Color32 killColor = new Color32(255, 76, 68, 255);
 
 		[FormerlySerializedAs("hitSpan")]
 		[SerializeField, Range(0.01f, 0.5f), Tooltip("Distance from the impact to each arm, as a fraction of eye height.")]
@@ -48,7 +48,7 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 			float reach = eyeHeight * Mathf.Max(2f, Mathf.Abs(projection.m11 / projection.m00));
 			Vector3 right = camera.transform.right;
 			Vector3 up = camera.transform.up;
-			Color color = kill ? KillColor : Color.white;
+			Color color = kill ? killColor : Color.white;
 			float pixels = Mathf.Max(1, strokeWidth * camera.pixelHeight);
 			lines ??= new IndicatorRenderer();
 			DrawAxis((right + up).normalized);

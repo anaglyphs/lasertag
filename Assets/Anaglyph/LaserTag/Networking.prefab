@@ -233,7 +233,10 @@ MonoBehaviour:
   - {fileID: 1791812680202657357, guid: 1044dfb14e2dc460fa988ddc9fafe43f, type: 3}
   prewarmPerPrefab: 20
   hitMarker:
-    gapRadius: 0.15
-    strokeWidth: 0.009
-    hitSeconds: 0.1
-    killSeconds: 0.17
+    killColor:
+      serializedVersion: 2
+      rgba: 4290625791
+    gapRadius: 0.05
+    strokeWidth: 0.005
+    hitSeconds: 0.05
+    killSeconds: 0.1
