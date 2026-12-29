@@ -65,6 +65,7 @@
 }
 
 .player-ui .body-copy,
+.player-ui .permission-toggle .unity-toggle__text,
 .player-ui .alert__body,
 .player-ui .console-entry,
 .player-ui .demo-instructions,

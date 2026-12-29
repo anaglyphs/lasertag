@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Anaglyph.Menu;
 using Anaglyph.Permissions;
 using UnityEngine;
@@ -19,8 +20,11 @@ namespace Anaglyph.LaserTag.Interface
 		private bool passwordUnlocked;
 		private bool requiredPermissionsGranted;
 		private const string OptionalPermissionsSkippedKey = "GateMenu.OptionalPermissionsSkipped";
+		private readonly HashSet<string> requestedPermissions = new();
+		private PermissionToggle pendingPermission;
 		// a permission dialog took the app's focus: a denial came from the user rather than from the system refusing to ask
 		private bool focusLostDuringRequest;
+		private bool paused;
 		private bool limitedSupportAcknowledged;
 		private string statusKey;
 		private SessionDiscoveryController sessionDiscoveryController;
@@ -77,12 +81,13 @@ namespace Anaglyph.LaserTag.Interface
 
 		private void OnApplicationFocus(bool hasFocus)
 		{
-			if (!hasFocus) focusLostDuringRequest = true;
+			if (AppFocus.IsLoss(hasFocus)) focusLostDuringRequest = true;
 			else if (isActiveAndEnabled) RefreshGate();
 		}
 
 		private void OnApplicationPause(bool isPaused)
 		{
+			paused = isPaused;
 			if (isPaused) focusLostDuringRequest = true;
 			else if (isActiveAndEnabled) RefreshGate();
 		}
@@ -107,21 +112,44 @@ namespace Anaglyph.LaserTag.Interface
 				if (permission.optional) optionalSatisfied &= IsSatisfied(permission.authorization);
 				else mandatorySatisfied &= IsSatisfied(permission.authorization);
 			}
-			bool permissionsSatisfied = mandatorySatisfied &&
-				(optionalSatisfied || PlayerPrefs.GetInt(OptionalPermissionsSkippedKey, 0) == 1);
+			bool skipOptional = PlayerPrefs.GetInt(OptionalPermissionsSkippedKey, 0) == 1;
+			bool permissionsSatisfied = mandatorySatisfied && (optionalSatisfied || skipOptional);
 			bool warnLimitedSupport = permissionsSatisfied && NeedsLimitedSupportWarning();
 			bool firstCheck = !HasCheckedPermissions;
 			requiredPermissionsGranted = permissionsSatisfied && !warnLimitedSupport;
 			continueButton.style.display = mandatorySatisfied && !permissionsSatisfied ? DisplayStyle.Flex : DisplayStyle.None;
+			continueButton.SetEnabled(pendingPermission == null);
 			if (!requiredPermissionsGranted) passwordUnlocked = false;
 			HasCheckedPermissions = true;
 
+			statusKey = pendingPermission?.requestingStatusKey;
 			foreach (PermissionToggle permission in permissions)
-				permission.Refresh();
+			{
+				permission.Refresh(pendingPermission == null);
+				statusKey ??= permission.messageKey;
+			}
 			UpdateStatus();
 			alerts.SetShown(limitedSupportAlert, warnLimitedSupport);
 			sessionDiscoveryController.SetRequiredPermissionsGranted(requiredPermissionsGranted);
 			RefreshAccess(firstCheck);
+			if (!permissionsSatisfied && pendingPermission == null && navView != null)
+				navView.schedule.Execute(RequestNextPermission);
+		}
+
+		private void RequestNextPermission()
+		{
+			if (!isActiveAndEnabled || paused || !AppFocus.IsFocused || !menuPanel.IsVisible ||
+			    Access != AccessState.Permissions || pendingPermission != null) return;
+
+			foreach (PermissionToggle permission in permissions)
+			{
+				if (permission.authorization != PermissionAuthorization.Denied || permission.openSettings != null ||
+				    requestedPermissions.Contains(permission.toggle.name)) continue;
+				if (permission.optional && PlayerPrefs.GetInt(OptionalPermissionsSkippedKey, 0) == 1) continue;
+
+				RequestPermission(permission, automatic: true);
+				return;
+			}
 		}
 
 		// with the system's location switch off the permission alone reads no access point
@@ -131,8 +159,8 @@ namespace Anaglyph.LaserTag.Interface
 			bool serviceOff = authorization == PermissionAuthorization.Granted && !NetworkPermissionChecks.IsLocationServiceOn();
 			locationPermission.authorization = serviceOff ? PermissionAuthorization.Denied : authorization;
 			locationPermission.openSettings = serviceOff ? NetworkPermissionChecks.OpenLocationSettings : null;
-			if (serviceOff && statusKey == null) statusKey = LocationOffStatusKey;
-			else if (!serviceOff && statusKey == LocationOffStatusKey) statusKey = null;
+			if (serviceOff) locationPermission.messageKey = LocationOffStatusKey;
+			else if (locationPermission.messageKey == LocationOffStatusKey) locationPermission.messageKey = null;
 		}
 
 		private const string LocationOffStatusKey = "permission.location-off";
@@ -172,6 +200,7 @@ namespace Anaglyph.LaserTag.Interface
 		private void OnPanelVisibilityChanged(bool visible)
 		{
 			if (!visible) ClearPassword();
+			else if (Access == AccessState.Permissions) navView?.schedule.Execute(RequestNextPermission);
 			UpdatePasswordFocus();
 		}
 
@@ -294,6 +323,7 @@ namespace Anaglyph.LaserTag.Interface
 
 		private void OnPermissionToggleChanged(PermissionToggle permission)
 		{
+			if (pendingPermission != null) return;
 			if (permission.openSettings != null)
 			{
 				permission.openSettings();
@@ -305,24 +335,29 @@ namespace Anaglyph.LaserTag.Interface
 				return;
 			}
 
-			permission.requestInFlight = true;
-			focusLostDuringRequest = false;
-			statusKey = permission.requestingStatusKey;
-			RefreshGate();
-			permission.request(result => OnPermissionRequestCompleted(permission, result));
+			RequestPermission(permission, automatic: false);
 		}
 
-		private void OnPermissionRequestCompleted(PermissionToggle permission, PermissionRequestResult result)
+		private void RequestPermission(PermissionToggle permission, bool automatic)
 		{
-			permission.requestInFlight = false;
+			pendingPermission = permission;
+			requestedPermissions.Add(permission.toggle.name);
+			focusLostDuringRequest = false;
+			RefreshGate();
+			permission.request(result => OnPermissionRequestCompleted(permission, result, automatic));
+		}
+
+		private void OnPermissionRequestCompleted(PermissionToggle permission, PermissionRequestResult result, bool automatic)
+		{
+			pendingPermission = null;
+			if (this == null || !isActiveAndEnabled || permissions == null) return;
 			permission.onlyInSettings = result.outcome == PermissionRequestOutcome.SystemNoLongerAsks;
-			statusKey = MessageFor(result);
+			permission.messageKey = MessageFor(result);
 			// refused without showing a dialog: only its settings page can grant it now
-			if (permission.onlyInSettings && !focusLostDuringRequest)
+			if (!automatic && permission.onlyInSettings && !focusLostDuringRequest)
 				AndroidPermissionChecks.OpenAppSettings();
 
-			if (isActiveAndEnabled && permissions != null)
-				RefreshGate();
+			RefreshGate();
 		}
 
 		private void UpdateStatus()
@@ -354,7 +389,7 @@ namespace Anaglyph.LaserTag.Interface
 			public Action openSettings;
 			private readonly Action<PermissionToggle> changed;
 			public PermissionAuthorization authorization;
-			public bool requestInFlight;
+			public string messageKey;
 			// the system stopped asking about it: its toggle opens the app's system settings instead
 			public bool onlyInSettings;
 
@@ -373,16 +408,21 @@ namespace Anaglyph.LaserTag.Interface
 
 			private void OnValueChanged(ChangeEvent<bool> change)
 			{
-				if (!change.newValue || requestInFlight) return;
+				if (!change.newValue) return;
 				toggle.SetValueWithoutNotify(false);
 				changed(this);
 			}
 
-			public void Refresh()
+			public void Refresh(bool canRequest)
 			{
 				bool satisfied = IsSatisfied(authorization);
+				if (satisfied)
+				{
+					messageKey = null;
+					onlyInSettings = false;
+				}
 				toggle.SetValueWithoutNotify(satisfied);
-				toggle.SetEnabled(!satisfied && !requestInFlight);
+				toggle.SetEnabled(!satisfied && canRequest);
 				toggle.EnableInClassList("permission-granted", satisfied);
 				toggle.style.display = authorization == PermissionAuthorization.NotRequired ? DisplayStyle.None : DisplayStyle.Flex;
 			}
