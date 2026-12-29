@@ -723,10 +723,11 @@ namespace Anaglyph.XR.SharedSpaces
 		public bool Decode(byte[] bytes, int offset = 0)
 		{
 			int knotSize = SyncBytes.Size<KnotMessage>(), edgeSize = SyncBytes.Size<EdgeMessage>();
-			if (bytes == null || bytes.Length - offset < sizeof(uint) + 2 * sizeof(int) || SyncBytes.Read<uint>(bytes, offset) != WholeMagic) return false;
+			if (bytes == null || offset < 0 || bytes.Length - offset < sizeof(uint) + 2 * sizeof(int) ||
+			    SyncBytes.Read<uint>(bytes, offset) != WholeMagic) return false;
 			int knotCount = SyncBytes.Read<int>(bytes, offset + sizeof(uint)), edgeCount = SyncBytes.Read<int>(bytes, offset + sizeof(uint) + sizeof(int));
 			offset += sizeof(uint) + 2 * sizeof(int);
-			if (knotCount < 0 || edgeCount < 0 || bytes.Length - offset != knotCount * knotSize + edgeCount * edgeSize) return false;
+			if (knotCount < 0 || edgeCount < 0 || bytes.Length - offset != (long)knotCount * knotSize + (long)edgeCount * edgeSize) return false;
 			for (int k = 0; k < knotCount; k++, offset += knotSize)
 			{
 				KnotMessage knot = SyncBytes.Read<KnotMessage>(bytes, offset);
