@@ -132,6 +132,8 @@ namespace Anaglyph.XR.SharedSpaces
 
 		private void Reset()
 		{
+			// Alignment can outlive the connection. A partial snapshot cannot become the offline map.
+			if (HasPartialHostMap && localizer) localizer.Map.Clear();
 			session++;
 			resync = false;
 			subscribers.Clear();
@@ -438,6 +440,7 @@ namespace Anaglyph.XR.SharedSpaces
 
 		private void OnMapCleared()
 		{
+			HasPartialHostMap = applying;
 			settling.Clear();
 			refined.Clear();
 			if (IsHost)
@@ -577,6 +580,9 @@ namespace Anaglyph.XR.SharedSpaces
 
 		/// <summary>Whether this joiner holds the authority's map, to align against.</summary>
 		public bool HasHostMap { get; private set; }
+
+		/// <summary>Snapshot views have replaced the local map but their graph is incomplete, including during a retry.</summary>
+		public bool HasPartialHostMap { get; private set; }
 
 		/// <summary>Raised when the authority's whole map has replaced this joiner's.</summary>
 		public event Action HostMapReceived = delegate { };
@@ -823,6 +829,7 @@ namespace Anaglyph.XR.SharedSpaces
 			early.Clear();
 			earlyDepths.Clear();
 			nextSnapshotPart = 0;
+			HasPartialHostMap = false;
 			HasHostMap = true;
 			HostMapReceived.Invoke();
 		}

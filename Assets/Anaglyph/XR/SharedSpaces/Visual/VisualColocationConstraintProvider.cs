@@ -178,7 +178,7 @@ namespace Anaglyph.XR.SharedSpaces
 		private bool HoldContributions() => AlignmentUnconfirmed ||
 			!SyncBus.IsAuthority && (!HasUsableAlignment || !mapSync.HasHostMap);
 
-		private bool CanRelocalize() => SeesByCamera && localizer.Map.Count > 0 &&
+		private bool CanRelocalize() => SeesByCamera && localizer.Map.Count > 0 && !HasPartialHostMap &&
 			(SyncBus.IsAuthority || !AlignmentUnconfirmed && mapSync is { HasHostMap: true });
 
 		// the alignment in force passed only the rough gate: a tighter result takes its place when one comes
@@ -787,6 +787,9 @@ namespace Anaglyph.XR.SharedSpaces
 
 		/// <summary>The owner's initial tracking frame is provisional until the saved map is restored.</summary>
 		public bool SavedMapIsLoading { get; set; }
+
+		/// <summary>The session anchor may already align the rig while its visual map is incomplete.</summary>
+		public bool HasPartialHostMap => mapSync is { HasPartialHostMap: true };
 
 		private bool HasUsableAlignment => TrackingReady && !SavedMapIsLoading && alignment.CurrentPhase == Phase.Aligned;
 

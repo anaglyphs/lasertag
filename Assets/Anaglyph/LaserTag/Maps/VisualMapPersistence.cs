@@ -183,7 +183,8 @@ namespace Anaglyph.LaserTag.Maps
 		{
 			VisualLocalizer localizer = VisualLocalizer.Instance;
 			VisualColocationConstraintProvider provider = VisualColocationConstraintProvider.Instance;
-			if (space == null || localizer == null || provider == null || provider.SavedMapIsLoading) return false;
+			if (space == null || localizer == null || provider == null) return false;
+			if (provider.SavedMapIsLoading || provider.HasPartialHostMap) return false;
 			if (provider.Alignment.CurrentPhase != CanonAlignment.Phase.Aligned || provider.AlignmentUnconfirmed) return false;
 			VisualMap map = localizer.Map;
 			if (map.LandmarkCount < MinLandmarks || space.id == unverifiedSpace) return false;
