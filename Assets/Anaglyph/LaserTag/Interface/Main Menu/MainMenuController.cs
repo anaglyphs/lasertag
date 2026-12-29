@@ -286,7 +286,9 @@ namespace Anaglyph.LaserTag.Interface
 			ApplyPanelLayout();
 		}
 
-		private void OnShowMenuPerformed(InputAction.CallbackContext _)
+		private void OnShowMenuPerformed(InputAction.CallbackContext _) => RequestMenuToggle();
+
+		internal void RequestMenuToggle()
 		{
 			if (GamePanelOnHand)
 			{
@@ -335,10 +337,18 @@ namespace Anaglyph.LaserTag.Interface
 
 		private void OnMenuAccessChanged()
 		{
-			if (HeadsetConfiguration.MenuPasswordRequired &&
-				gateMenu.Access != GateMenu.AccessState.Permissions)
-				SetVisibility(false, false);
-			else gateMenu.ResetPasswordAccess();
+			ResetProtectedMenuClicks();
+			if (HeadsetConfiguration.MenuPasswordRequired)
+			{
+				MapEditor.MapEditor.SetActive(false);
+				if (!OnCompanionScreen && gateMenu.Access != GateMenu.AccessState.Permissions)
+				{
+					SetVisibility(false, false);
+					return;
+				}
+			}
+			sessionDiscoveryController.SetRecoveryMenuOpen(false);
+			gateMenu.ResetPasswordAccess();
 		}
 
 		private void SyncSessionPage(NetcodeState state)
@@ -448,6 +458,7 @@ namespace Anaglyph.LaserTag.Interface
 			MainXRRig.Recentered += SetPose;
 			gateMenu.AccessChanged += OnAccessChanged;
 			HeadsetConfiguration.MenuAccessChanged += OnMenuAccessChanged;
+			LeaveSessionWhenAsleep.LongSleepEnded += OnMenuAccessChanged;
 			NetcodeManagement.StateChanged += OnNetworkStateChanged;
 			BindNavigation();
 			staticCopy.Bind(gamePanel.GetComponent<UIDocument>().rootVisualElement);
@@ -485,6 +496,7 @@ namespace Anaglyph.LaserTag.Interface
 			UnbindNavigation();
 			MainXRRig.Recentered -= SetPose;
 			HeadsetConfiguration.MenuAccessChanged -= OnMenuAccessChanged;
+			LeaveSessionWhenAsleep.LongSleepEnded -= OnMenuAccessChanged;
 			NetcodeManagement.StateChanged -= OnNetworkStateChanged;
 			ResetMenuPresentation();
 			if (gateMenu == null) return;

@@ -12,11 +12,15 @@ namespace Anaglyph.Netcode
 	public sealed class LeaveSessionWhenAsleep : MonoBehaviour
 	{
 		[SerializeField, Min(0)] private float secondsAsleepBeforeLeaving = 60;
+		public static event Action LongSleepEnded = delegate { };
+
+		[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+		private static void ResetStatics() => LongSleepEnded = delegate { };
 
 		private readonly object sleepLock = new();
 		private ManualResetEventSlim woke;
 		// wall clock, because monotonic clocks stop while the device is suspended
-		private DateTime fellAsleepAt;
+		private DateTime? fellAsleepAt;
 
 		private void OnApplicationPause(bool paused)
 		{
@@ -28,9 +32,9 @@ namespace Anaglyph.Netcode
 
 		private void FallAsleep()
 		{
-			if (woke != null || NetcodeManagement.State == NetcodeState.Disconnected) return;
-
+			if (fellAsleepAt.HasValue) return;
 			fellAsleepAt = DateTime.UtcNow;
+			if (NetcodeManagement.State == NetcodeState.Disconnected) return;
 			ManualResetEventSlim wokeSignal = woke = new ManualResetEventSlim();
 			TimeSpan timeout = TimeSpan.FromSeconds(secondsAsleepBeforeLeaving);
 			new Thread(() => LeaveDirectGroupUnlessWoken(wokeSignal, timeout))
@@ -39,15 +43,18 @@ namespace Anaglyph.Netcode
 
 		private void Wake()
 		{
-			if (woke == null) return;
+			if (!fellAsleepAt.HasValue) return;
 			SignalWoke();
+			double slept = (DateTime.UtcNow - fellAsleepAt.Value).TotalSeconds;
+			fellAsleepAt = null;
+			if (slept < secondsAsleepBeforeLeaving) return;
 
-			bool sleptTooLong = (DateTime.UtcNow - fellAsleepAt).TotalSeconds >= secondsAsleepBeforeLeaving;
-			if (sleptTooLong && NetcodeManagement.State != NetcodeState.Disconnected)
+			if (NetcodeManagement.State != NetcodeState.Disconnected)
 			{
 				Debug.Log($"[{nameof(LeaveSessionWhenAsleep)}] asleep over {secondsAsleepBeforeLeaving} s, leaving the session");
 				NetcodeManagement.Disconnect();
 			}
+			LongSleepEnded.Invoke();
 		}
 
 		private void SignalWoke()

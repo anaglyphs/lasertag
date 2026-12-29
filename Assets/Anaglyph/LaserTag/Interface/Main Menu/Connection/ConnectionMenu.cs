@@ -136,6 +136,7 @@ namespace Anaglyph.LaserTag.Interface
 			NetcodeManagement.StateChanged += OnNetcodeStateChanged;
 			OperatorQRScanner.ScanningChanged += OnOperatorQRScanningChanged;
 			OperatorQRScanner.ScannerUnavailable += HandleScannerUnavailable;
+			LeaveSessionWhenAsleep.LongSleepEnded += HandleLongSleep;
 			RefreshSessionConnectionState();
 
 			RefreshHostModes();
@@ -173,6 +174,7 @@ namespace Anaglyph.LaserTag.Interface
 			NetcodeManagement.StateChanged -= OnNetcodeStateChanged;
 			OperatorQRScanner.ScanningChanged -= OnOperatorQRScanningChanged;
 			OperatorQRScanner.ScannerUnavailable -= HandleScannerUnavailable;
+			LeaveSessionWhenAsleep.LongSleepEnded -= HandleLongSleep;
 			if (mainMenu != null) mainMenu.SessionVisibilityChanged -= OnSessionVisibilityChanged;
 			sessionDiscoveryController?.SetMenuAllowsListening(true);
 
@@ -239,6 +241,12 @@ namespace Anaglyph.LaserTag.Interface
 
 			OperatorQRScanner.StartScanning(scannerPrefab);
 			if (OperatorQRScanner.IsScanning) mainMenu?.SetVisible(false);
+		}
+
+		private void HandleLongSleep()
+		{
+			OperatorQRScanner.StopScanning();
+			if (discoveryPaused) ResumeDiscovery();
 		}
 
 		private void HandleScannerUnavailable()

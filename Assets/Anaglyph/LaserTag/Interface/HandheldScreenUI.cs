@@ -350,7 +350,7 @@ namespace Anaglyph.LaserTag.Interface
 
 			if (BesideHeadset) return;
 			VisualElement toggle = new() { name = "handheld-menu-toggle" };
-			toggle.RegisterCallback<ClickEvent>(_ => menu.SetVisible(!menu.IsVisible));
+			toggle.RegisterCallback<ClickEvent>(_ => menu.RequestMenuToggle());
 			for (int i = 0; i < 3; i++)
 			{
 				VisualElement line = new() { pickingMode = PickingMode.Ignore };
@@ -402,8 +402,9 @@ namespace Anaglyph.LaserTag.Interface
 			bool palette = GamePanelIsThePalette;
 			bool editing = IsEditorShown || palette;
 			bool showGameplay = !menuShown && !filming && !editing;
-			Display(screenActions, !BesideHeadset && granted && !filming && !editing && !menu.PaletteCoveredByAlert);
-			if (cameraButton != null) Display(cameraButton, menuShown && cameraMode.CanEnter);
+			bool canToggle = granted || menu.Gate.Access == GateMenu.AccessState.Password;
+			Display(screenActions, !BesideHeadset && canToggle && !filming && !editing && !menu.PaletteCoveredByAlert);
+			if (cameraButton != null) Display(cameraButton, granted && menuShown && cameraMode.CanEnter);
 			Display(reticle, (!menuShown || palette) && !filming && !BesideHeadset);
 			Display(deleteAimedObjectButton, palette && IsAimingAtPlacedObject);
 			if (hudDocument != null && hudDocument.rootVisualElement != null) Display(hudDocument.rootVisualElement, showGameplay);
