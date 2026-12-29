@@ -60,7 +60,10 @@
     font-size: 24px;
     white-space: normal;
     -unity-text-align: middle-right;
-    background-position-x: right 8px;
+}
+
+.settings-categories > .nav-button > .menu-icon {
+    right: 8px;
 }
 
 .touch-screen .settings-split,
@@ -104,14 +107,14 @@
     display: none;
 }
 
-.graphics-options > Toggle,
-.debugging-tools > Toggle {
+.graphics-options > .unity-toggle,
+.debugging-tools > .unity-toggle {
     margin: 0;
     min-height: 48px;
     justify-content: center;
 }
 
-.graphics-options > Toggle {
+.graphics-options > .unity-toggle {
     min-height: 112px;
     font-size: 21px;
 }
@@ -130,13 +133,13 @@
     min-height: 46px;
 }
 
-.touch-screen .graphics-options > Toggle,
-.touch-screen .debugging-tools > Toggle {
+.touch-screen .graphics-options > .unity-toggle,
+.touch-screen .debugging-tools > .unity-toggle {
     min-height: 58px;
 }
 
-.compact-screen .graphics-options > Toggle,
-.compact-screen .debugging-tools > Toggle {
+.compact-screen .graphics-options > .unity-toggle,
+.compact-screen .debugging-tools > .unity-toggle {
     min-height: 44px;
 }
 
@@ -172,22 +175,26 @@
     margin: 0;
     padding: 0;
     flex-shrink: 0;
-    background-position: center;
-    background-repeat: no-repeat;
 }
 
-.dominance-button--eye {
-    background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/eye.svg");
-    background-size: 52px 52px;
+.dominance-button > .menu-icon {
+    left: 50%;
+    top: 50%;
+    translate: -50% -50%;
 }
 
-.dominance-button--hand {
-    background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/hand.svg");
-    background-size: 45px 45px;
+.dominance-button--eye > .menu-icon {
+    width: 52px;
+    height: 52px;
 }
 
-.main-menu .dominance-button.option--selected:hover:enabled {
-    -unity-background-image-tint-color: var(--signal);
+.dominance-button--hand > .menu-icon {
+    width: 45px;
+    height: 45px;
+}
+
+.main-menu .dominance-button.option--selected:hover:enabled > .menu-icon {
+    color: var(--signal);
 }
 
 .demo-instructions {

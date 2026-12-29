@@ -1,5 +1,6 @@
 using Anaglyph.LaserTag.Matches;
 using Anaglyph.LaserTag.Player.Teams;
+using Anaglyph.Menu;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -99,6 +100,7 @@ namespace Anaglyph.LaserTag.Interface.HUD
 			scoreMode.pickingMode = PickingMode.Ignore;
 
 			mountainClimb.AddToClassList(modeGraphicUssClassName);
+			scoreMode.Add(new Icon("hud-mountain"));
 			scoreMode.Add(mountainClimb);
 
 			goalScores[Teams.Red] = AddTeamLabel(scoreMode, goalScoreUssClassName, Teams.Red);
@@ -114,6 +116,7 @@ namespace Anaglyph.LaserTag.Interface.HUD
 			timerMode.pickingMode = PickingMode.Ignore;
 
 			hourglassSand.AddToClassList(modeGraphicUssClassName);
+			timerMode.Add(new Icon("hud-hourglass"));
 			timerMode.Add(hourglassSand);
 
 			timerScores[Teams.Red] = AddTeamLabel(timerMode, timerScoreUssClassName, Teams.Red);

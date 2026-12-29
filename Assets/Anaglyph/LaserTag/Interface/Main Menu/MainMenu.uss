@@ -106,15 +106,24 @@
 	margin: 0;
 	padding: 0 0 0 var(--action-inset);
 	background-color: transparent;
-	background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/chevron.svg");
-	background-position: left center;
-	background-size: auto var(--action-inset);
-	background-repeat: no-repeat;
-	-unity-background-image-tint-color: var(--lilac);
+}
+
+.player-ui .action-list > .unity-button > .menu-icon,
+.player-ui .unity-button.match-action > .menu-icon {
+	left: 0;
+	right: auto;
+	top: 50%;
+	width: var(--action-inset);
+	height: var(--action-inset);
+	translate: 0 -50%;
+	-unity-text-align: middle-left;
+	color: var(--lilac);
 }
 
 .player-ui .action-list > .unity-button,
 .player-ui .unity-button.match-action,
+.player-ui .action-list .icon-button__caption,
+.player-ui .match-action > .icon-button__caption,
 .player-ui .action-list .action-word {
 	color: var(--ivory);
 	font-size: var(--action-size);
@@ -130,9 +139,12 @@
 
 .player-ui .action-list > .unity-button:hover:enabled,
 .player-ui .unity-button.match-action:hover:enabled,
-.player-ui .action-list > .unity-button:hover:enabled > .action-word {
+.player-ui .action-list > .unity-button:hover:enabled > .action-word,
+.player-ui .action-list > .unity-button:hover:enabled > .icon-button__caption,
+.player-ui .unity-button.match-action:hover:enabled > .icon-button__caption,
+.player-ui .action-list > .unity-button:hover:enabled > .menu-icon,
+.player-ui .unity-button.match-action:hover:enabled > .menu-icon {
 	color: var(--signal);
-	-unity-background-image-tint-color: var(--signal);
 	background-color: transparent;
 }
 
@@ -247,16 +259,25 @@
 }
 
 .main-menu .nav-button,
+.main-menu .nav-button > .icon-button__caption,
 .main-menu .nav-button.nav-header__back-button {
 	background-color: transparent;
 	color: var(--ivory);
-	-unity-background-image-tint-color: var(--lilac);
 	text-shadow: 0 1px 3px var(--ink);
+}
+
+.main-menu .nav-button > .menu-icon,
+.main-menu .nav-button.nav-header__back-button > .menu-icon {
+	color: var(--lilac);
+}
+
+.main-menu .nav-button:hover:enabled > .menu-icon,
+.main-menu .nav-button:hover:enabled > .icon-button__caption {
+	color: var(--signal);
 }
 
 .main-menu .nav-button:hover:enabled {
 	color: var(--signal);
-	-unity-background-image-tint-color: var(--signal);
 	background-color: transparent;
 }
 
@@ -267,18 +288,21 @@
 	padding-left: 0;
 }
 
-.main-menu .dominance-button {
-	background-color: transparent;
-	-unity-background-image-tint-color: var(--lilac);
-}
-
+.main-menu .dominance-button,
 .main-menu .dominance-button.option--selected {
 	background-color: transparent;
-	-unity-background-image-tint-color: var(--signal);
 }
 
-.main-menu .dominance-button:hover:enabled {
-	-unity-background-image-tint-color: var(--ivory);
+.main-menu .dominance-button > .menu-icon {
+	color: var(--lilac);
+}
+
+.main-menu .dominance-button.option--selected > .menu-icon {
+	color: var(--signal);
+}
+
+.main-menu .dominance-button:hover:enabled > .menu-icon {
+	color: var(--ivory);
 }
 
 .gate-page .nav-header__back-button {
@@ -309,17 +333,25 @@
 	margin: 0 0 0 -120px;
 	overflow: visible;
 	background-color: transparent;
-	background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/back%20chevron.svg");
-	background-size: contain;
-	background-repeat: no-repeat;
-	background-position: center;
-	-unity-background-image-tint-color: var(--lilac);
 	margin-bottom: var(--heading-overlap);
 }
 
+.main-menu .unity-button.page-back > .menu-icon {
+	left: 0;
+	right: auto;
+	top: 0;
+	width: 100%;
+	height: 100%;
+	translate: 0 0;
+	color: var(--lilac);
+}
+
 .main-menu .unity-button.page-back:hover:enabled {
-	-unity-background-image-tint-color: var(--signal);
 	background-color: transparent;
+}
+
+.main-menu .unity-button.page-back:hover:enabled > .menu-icon {
+	color: var(--signal);
 }
 
 .main-menu .menu-word,
@@ -398,8 +430,15 @@
 	min-height: 48px;
 	margin: 0;
 	padding: 0 10px 0 32px;
-	background-position-x: left 6px;
-	background-size: auto 22px;
+}
+
+.touch-screen .main-menu .unity-button.page-back > .menu-icon {
+	left: 6px;
+	top: 50%;
+	width: 22px;
+	height: 22px;
+	translate: 0 -50%;
+	-unity-text-align: middle-left;
 }
 
 .touch-screen .main-menu .match-header > .menu-word,
@@ -439,12 +478,12 @@
 	background-color: transparent;
 }
 
-#handheld-camera {
-	background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/camera.svg");
-	background-size: 24px auto;
-	background-repeat: no-repeat;
-	background-position: center;
-	-unity-background-image-tint-color: white;
+#handheld-camera > .menu-icon {
+	left: 50%;
+	top: 50%;
+	width: 24px;
+	height: 20px;
+	translate: -50% -50%;
 }
 
 #handheld-camera:active,
@@ -466,8 +505,8 @@
 	font-size: 21px;
 }
 
-.touch-screen .main-menu Toggle,
-.touch-screen .gate-panel Toggle,
+.touch-screen .main-menu .unity-toggle,
+.touch-screen .gate-panel .unity-toggle,
 .stacked-screen .main-menu .map-actions > .unity-button,
 .stacked-screen .settings-page .panel-content .unity-button,
 .stacked-screen .settings-page .unity-radio-button {
@@ -518,11 +557,21 @@
 .settings-panel .unity-toggle > .unity-toggle__input:checked > .unity-toggle__checkmark,
 .menu-root.gate-panel .unity-toggle > .unity-toggle__input:checked > .unity-toggle__checkmark {
 	border-color: var(--signal);
-	background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/check.svg");
-	background-position: center;
-	background-repeat: no-repeat;
-	background-size: 15px 15px;
-	-unity-background-image-tint-color: var(--signal);
+	background-image: none;
+}
+
+.unity-toggle__checkmark > .menu-icon {
+	display: none;
+	left: 50%;
+	top: 50%;
+	width: 15px;
+	height: 15px;
+	translate: -50% -50%;
+	color: var(--signal);
+}
+
+.unity-toggle__input:checked > .unity-toggle__checkmark > .menu-icon {
+	display: flex;
 }
 
 .secrets-panel .unity-toggle:hover > .unity-toggle__input > .unity-toggle__checkmark,
@@ -534,14 +583,14 @@
 	opacity: 1;
 }
 
-.main-menu Toggle .unity-toggle__input,
-.gate-panel Toggle .unity-toggle__input {
+.main-menu .unity-toggle .unity-toggle__input,
+.gate-panel .unity-toggle .unity-toggle__input {
 	flex-shrink: 1;
 	min-width: 0;
 }
 
-.main-menu Toggle .unity-toggle__text,
-.gate-panel Toggle .unity-toggle__text {
+.main-menu .unity-toggle .unity-toggle__text,
+.gate-panel .unity-toggle .unity-toggle__text {
 	white-space: normal;
 	flex-shrink: 1;
 }

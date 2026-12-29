@@ -67,6 +67,7 @@ namespace Anaglyph.LaserTag.Interface
 			scoreTargetField.FormatValue = choice => (choice + MinScoreTarget).ToString();
 			roundsField.SetSegments(InfiniteRoundsChoice + 1);
 			roundsField.AddMarkClass(InfiniteRoundsChoice, "match-segment--arrow");
+			roundsField[InfiniteRoundsChoice].Add(new Icon("arrow"));
 			this.infiniteRoundsLabel = infiniteRoundsLabel;
 			FormatRounds();
 			if (infiniteRoundsLabel == null) MenuCopy.Changed += FormatRounds;

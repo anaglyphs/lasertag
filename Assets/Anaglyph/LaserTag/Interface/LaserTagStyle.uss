@@ -1,3 +1,5 @@
+@import url("Graphics/MenuIcons.uss");
+
 :root {
 	--spacing-small: 4px;
 	--spacing-medium: 8px;
@@ -205,17 +207,20 @@ RadioButton #unity-checkmark {
 }
 
 .nav-button {
-	background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/chevron.svg?fileID=7388822144124034973&guid=0fd51030a512546328cc9361346e77b8&type=3#chevron");
-	background-size: auto 16px;
-	background-position-x: right 12px;
-	background-position-y: center;
-	background-repeat: no-repeat;
 	padding-right: 40px;
 }
 
+.nav-button > .menu-icon {
+	left: auto;
+	right: 12px;
+	top: 50%;
+	width: 16px;
+	height: 16px;
+	translate: 0 -50%;
+	color: var(--secondary, rgb(20, 20, 20));
+}
+
 .nav-button.nav-header__back-button {
-	background-position-x: center;
-	background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/back%20chevron.svg?fileID=7388822144124034973&guid=ce2a202a9449e49a38f514f72b39cc20&type=3#back chevron");
 	width: var(--header-button-size);
 	height: var(--header-button-size);
 	flex-shrink: 0;
@@ -226,12 +231,20 @@ RadioButton #unity-checkmark {
 
 .unity-button.nav-header__back-button {
 	background-color: var(--secondary);
-	-unity-background-image-tint-color: var(--primary);
+}
+
+.unity-button.nav-header__back-button > .menu-icon {
+	right: 50%;
+	translate: 50% -50%;
+	color: var(--primary);
 }
 
 .unity-button.nav-header__back-button:hover {
 	background-color: var(--highlight);
-	-unity-background-image-tint-color: var(--secondary);
+}
+
+.unity-button.nav-header__back-button:hover > .menu-icon {
+	color: var(--secondary);
 }
 
 /* Option control: label, chosen value beneath, marks on the right */
@@ -288,7 +301,10 @@ RadioButton #unity-checkmark {
 .detent-field__mark {
 	--mark-color: var(--disabled);
 	flex-shrink: 0;
-	-unity-background-image-tint-color: var(--mark-color);
+}
+
+.detent-field__mark > .menu-icon {
+	color: var(--mark-color);
 }
 
 .detent-field__mark--lit {
@@ -351,6 +367,10 @@ RadioButton #unity-checkmark {
 	background-color: var(--highlight);
 }
 
+.icon-button__caption {
+	-unity-font-definition: var(--font-bold);
+}
+
 .unity-button:disabled {
 	background-color: var(--disabled);
 	opacity: 1;
@@ -373,7 +393,7 @@ RadioButton #unity-checkmark {
 }
 
 .unity-button,
-Toggle,
+.unity-toggle,
 TextField,
 .unity-popup-field {
 	margin-top: var(--spacing-small, 4px);
@@ -477,7 +497,7 @@ TextField,
 	padding: 0;
 }
 
-.touch-screen Toggle {
+.touch-screen .unity-toggle {
 	min-height: var(--control-min-height, 46px);
 	align-items: center;
 }
@@ -505,9 +525,10 @@ TextField,
 .paged-view__chevron-icon {
 	width: 12px;
 	height: 20px;
-	background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/chevron.svg?fileID=7388822144124034973&guid=0fd51030a512546328cc9361346e77b8&type=3#chevron");
-	background-size: contain;
-	-unity-background-image-tint-color: var(--primary, rgb(150, 150, 150));
+}
+
+.paged-view__chevron-icon > .menu-icon {
+	color: var(--primary, rgb(150, 150, 150));
 }
 
 .paged-view__chevron--previous > .paged-view__chevron-icon {
@@ -518,8 +539,8 @@ TextField,
 	rotate: 90deg;
 }
 
-.paged-view__chevron:hover > .paged-view__chevron-icon {
-	-unity-background-image-tint-color: var(--highlight);
+.paged-view__chevron:hover > .paged-view__chevron-icon > .menu-icon {
+	color: var(--highlight);
 }
 
 .paged-view__page-bar {

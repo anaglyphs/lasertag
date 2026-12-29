@@ -7,7 +7,7 @@ namespace Anaglyph.Menu
 	/// <c>target</c> it goes to that page; without one it goes back.
 	/// </summary>
 	[UxmlElement]
-	public sealed partial class NavButton : Button
+	public sealed partial class NavButton : IconButton
 	{
 		public static readonly string ussClassName = "nav-button";
 
@@ -15,7 +15,7 @@ namespace Anaglyph.Menu
 		[UxmlAttribute("target")]
 		public string TargetPageName { get; set; }
 
-		public NavButton()
+		public NavButton() : base("chevron")
 		{
 			AddToClassList(ussClassName);
 

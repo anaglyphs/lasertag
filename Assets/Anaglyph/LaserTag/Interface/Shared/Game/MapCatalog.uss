@@ -98,17 +98,15 @@
     flex-grow: 0;
     flex-shrink: 0;
     padding: 0;
-    background-position: center;
-    background-size: 24px 24px;
-    background-repeat: no-repeat;
 }
 
-.catalog-edit {
-    background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/pencil.svg");
-}
-
-.catalog-delete {
-    background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/trash.svg");
+.catalog-row-action > .menu-icon {
+    left: 50%;
+    top: 50%;
+    width: 24px;
+    height: 24px;
+    translate: -50% -50%;
+    color: var(--secondary, rgb(20, 20, 20));
 }
 
 .catalog-row > .catalog-row-action {
@@ -138,7 +136,10 @@
     width: auto;
     padding-left: 8px;
     padding-right: 8px;
-    background-image: none;
+}
+
+.catalog-confirm-delete > .menu-icon {
+    display: none;
 }
 
 .map-actions {

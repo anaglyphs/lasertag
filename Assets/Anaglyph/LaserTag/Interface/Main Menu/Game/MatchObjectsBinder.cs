@@ -36,14 +36,14 @@ namespace Anaglyph.LaserTag.Interface
 		{
 			public readonly MapObject prefab;
 			public readonly Button button;
-			public readonly VisualElement indicator;
+			public readonly Icon indicator;
 			public readonly bool isBase;
 
 			public Entry(MapObject prefab, Button button, bool isBase)
 			{
 				this.prefab = prefab;
 				this.button = button;
-				indicator = button.Q(className: "match-object__state");
+				indicator = button.Q<Icon>(className: "match-object__state");
 				this.isBase = isBase;
 			}
 		}
@@ -95,8 +95,7 @@ namespace Anaglyph.LaserTag.Interface
 					MapObject prefab = listed.Prefab;
 					button.name = "match-object-" + prefab.PrefabId;
 					button.tooltip = listed.DisplayName;
-					VisualElement icon = button.Q(className: "match-object__icon");
-					icon.style.backgroundImage = listed.Icon != null ? new StyleBackground(listed.Icon) : StyleKeyword.Null;
+					if (listed.Icon != null) button.Q<Icon>(className: "match-object__picture").SetImage(listed.Icon);
 					bindings.Click(button, () => objectPressed(prefab));
 					entries.Add(new Entry(prefab, button, isBase));
 				}
@@ -193,6 +192,7 @@ namespace Anaglyph.LaserTag.Interface
 				if (needed && DefaultObject == null) DefaultObject = entry.prefab;
 				entry.button.EnableInClassList(PlacedUssClassName, placed);
 				entry.button.EnableInClassList(NeededUssClassName, needed);
+				entry.indicator.Symbol = needed ? "plus" : "check";
 			}
 
 			hasNeededObjects = !recognizingSpace && DefaultObject != null;

@@ -160,7 +160,8 @@ namespace Anaglyph.Menu
 			var chevron = new VisualElement();
 			chevron.AddToClassList(chevronUssClassName);
 			chevron.AddToClassList(directionClassName);
-			var icon = new VisualElement { pickingMode = PickingMode.Ignore };
+			VisualElement icon = new() { pickingMode = PickingMode.Ignore };
+			icon.Add(new Icon("chevron"));
 			icon.AddToClassList(chevronIconUssClassName);
 			chevron.Add(icon);
 			chevron.AddManipulator(new PressClickable(turnPage));

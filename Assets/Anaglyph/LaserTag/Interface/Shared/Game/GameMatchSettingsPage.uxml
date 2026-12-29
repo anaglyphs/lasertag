@@ -13,11 +13,13 @@
                     <UnityEngine.Localization.LocalizedString property="label" table="GameMenu" entry="GameMatchSettingsPage.points-field.label"/>
                 </Bindings>
                 <Anaglyph.Menu.DetentMark class="match-icon match-icon--kills">
+                    <Anaglyph.Menu.Icon glyph="skull"/>
                     <Bindings>
                         <UnityEngine.Localization.LocalizedString property="Text" table="GameMenu" entry="GameMatchSettingsPage.points-field.kills"/>
                     </Bindings>
                 </Anaglyph.Menu.DetentMark>
                 <Anaglyph.Menu.DetentMark class="match-icon match-icon--flag">
+                    <Anaglyph.Menu.Icon glyph="flag"/>
                     <Bindings>
                         <UnityEngine.Localization.LocalizedString property="Text" table="GameMenu" entry="GameMatchSettingsPage.points-field.flag-captures"/>
                     </Bindings>
@@ -28,11 +30,13 @@
                     <UnityEngine.Localization.LocalizedString property="label" table="GameMenu" entry="GameMatchSettingsPage.end-field.label"/>
                 </Bindings>
                 <Anaglyph.Menu.DetentMark class="match-icon match-icon--hourglass">
+                    <Anaglyph.Menu.Icon glyph="hourglass"/>
                     <Bindings>
                         <UnityEngine.Localization.LocalizedString property="Text" table="GameMenu" entry="GameMatchSettingsPage.end-field.timed"/>
                     </Bindings>
                 </Anaglyph.Menu.DetentMark>
                 <Anaglyph.Menu.DetentMark class="match-icon match-icon--podium">
+                    <Anaglyph.Menu.Icon glyph="podium"/>
                     <Bindings>
                         <UnityEngine.Localization.LocalizedString property="Text" table="GameMenu" entry="GameMatchSettingsPage.end-field.score"/>
                     </Bindings>
@@ -58,11 +62,13 @@
                     <UnityEngine.Localization.LocalizedString property="label" table="GameMenu" entry="GameMatchSettingsPage.respawn-field.label"/>
                 </Bindings>
                 <Anaglyph.Menu.DetentMark class="match-icon match-icon--next-round">
+                    <Anaglyph.Menu.Icon glyph="next"/>
                     <Bindings>
                         <UnityEngine.Localization.LocalizedString property="Text" table="GameMenu" entry="GameMatchSettingsPage.respawn-field.next-round"/>
                     </Bindings>
                 </Anaglyph.Menu.DetentMark>
                 <Anaglyph.Menu.DetentMark class="match-icon match-icon--base">
+                    <Anaglyph.Menu.Icon glyph="house"/>
                     <Bindings>
                         <UnityEngine.Localization.LocalizedString property="Text" table="GameMenu" entry="GameMatchSettingsPage.respawn-field.at-base"/>
                     </Bindings>
@@ -73,16 +79,19 @@
                     <UnityEngine.Localization.LocalizedString property="label" table="GameMenu" entry="GameMatchSettingsPage.damage-field.label"/>
                 </Bindings>
                 <Anaglyph.Menu.DetentMark class="match-icon match-icon--ramp-1">
+                    <Anaglyph.Menu.Icon glyph="ramp-1" stretch="true"/>
                     <Bindings>
                         <UnityEngine.Localization.LocalizedString property="Text" table="GameMenu" entry="GameMatchSettingsPage.damage-field.low"/>
                     </Bindings>
                 </Anaglyph.Menu.DetentMark>
                 <Anaglyph.Menu.DetentMark class="match-icon match-icon--ramp-2">
+                    <Anaglyph.Menu.Icon glyph="ramp-2" stretch="true"/>
                     <Bindings>
                         <UnityEngine.Localization.LocalizedString property="Text" table="GameMenu" entry="GameMatchSettingsPage.damage-field.medium"/>
                     </Bindings>
                 </Anaglyph.Menu.DetentMark>
                 <Anaglyph.Menu.DetentMark class="match-icon match-icon--ramp-3">
+                    <Anaglyph.Menu.Icon glyph="ramp-3" stretch="true"/>
                     <Bindings>
                         <UnityEngine.Localization.LocalizedString property="Text" table="GameMenu" entry="GameMatchSettingsPage.damage-field.high"/>
                     </Bindings>

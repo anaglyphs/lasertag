@@ -92,12 +92,12 @@ namespace Anaglyph.LaserTag.Interface
 			row.EnableInClassList(RenamingUssClassName, renaming);
 			row.Add(renaming ? RenameField(entry) : LoadButton(entry));
 
-			Button edit = IconButton($"edit-{entry.Kind}-button", "catalog-edit", entry.EditTooltip, entry.Edit);
+			Button edit = RowAction($"edit-{entry.Kind}-button", "catalog-edit", "pencil", entry.EditTooltip, entry.Edit);
 			SetBlocker(edit, entry.EditBlocker, entry.EditTooltip);
 			row.Add(edit);
 
 			Button delete = null;
-			delete = IconButton($"delete-{entry.Kind}-button", "catalog-delete", entry.DeleteTooltip, () => Delete(entry, delete));
+			delete = RowAction($"delete-{entry.Kind}-button", "catalog-delete", "trash", entry.DeleteTooltip, () => Delete(entry, delete));
 			delete.AddToClassList("destructive");
 			SetBlocker(delete, entry.DeleteBlocker, entry.DeleteTooltip);
 			ShowDeleteArmed(delete, armedDeleteKey == key);
@@ -265,10 +265,12 @@ namespace Anaglyph.LaserTag.Interface
 			return button;
 		}
 
-		public static Button IconButton(string name, string icon, string tooltip, Action action)
+		private static Button RowAction(string name, string className, string glyph, string tooltip, Action action)
 		{
-			Button button = new() { clickable = new PressClickable(action), name = name, tooltip = tooltip };
-			button.AddToClassList("catalog-row-action"); button.AddToClassList(icon); return button;
+			IconButton button = new(glyph) { clickable = new PressClickable(action), name = name, tooltip = tooltip };
+			button.AddToClassList("catalog-row-action");
+			button.AddToClassList(className);
+			return button;
 		}
 
 		/// <summary>Disables the button while blocked, with the blocker as its tooltip.</summary>

@@ -187,7 +187,7 @@ namespace Anaglyph.LaserTag.MapEditor
 
 			// Until an icon exists the empty frame is the placeholder; the caption names it.
 			if (icon != null)
-				thumbnail.style.backgroundImage = new StyleBackground(icon);
+				thumbnail.Add(new Icon(icon));
 
 			button.Add(thumbnail);
 
@@ -203,7 +203,8 @@ namespace Anaglyph.LaserTag.MapEditor
 		{
 			TeamOwner owner = prefab.GetComponentInChildren<TeamOwner>(true);
 			if (owner == null || owner.Team == 0) return;
-			button.Q(className: "palette-item-icon").style.unityBackgroundImageTintColor = Teams.Colors[owner.Team];
+			Icon icon = button.Q<Icon>();
+			if (icon != null) icon.style.color = Teams.Colors[owner.Team];
 		}
 
 		// ------- selection -------------------------------------------

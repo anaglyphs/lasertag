@@ -3,6 +3,7 @@ using Anaglyph.LaserTag.MapEditor;
 using Anaglyph.LaserTag.MapEditor.Tools;
 using Anaglyph.LaserTag.Player;
 using Anaglyph.LaserTag.Player.Teams;
+using Anaglyph.Menu;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.Controls;
@@ -337,6 +338,7 @@ namespace Anaglyph.LaserTag.Interface
 			if (!BesideHeadset)
 			{
 				cameraButton = new Button(EnterCameraMode) { name = "handheld-camera" };
+				cameraButton.Add(new Icon("camera"));
 				screenActions.Add(cameraButton);
 				cameraScreen = new CameraModeScreen(cameraMode, root);
 			}

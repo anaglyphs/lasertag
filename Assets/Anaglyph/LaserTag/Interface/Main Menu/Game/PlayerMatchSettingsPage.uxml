@@ -21,11 +21,13 @@
                             <UnityEngine.Localization.LocalizedString property="label" table="GameMenu" entry="player.points"/>
                         </Bindings>
                         <Anaglyph.Menu.DetentMark class="match-icon match-icon--kills">
+                            <Anaglyph.Menu.Icon glyph="skull"/>
                             <Bindings>
                                 <UnityEngine.Localization.LocalizedString property="Text" table="GameMenu" entry="GameMatchSettingsPage.points-field.kills"/>
                             </Bindings>
                         </Anaglyph.Menu.DetentMark>
                         <Anaglyph.Menu.DetentMark class="match-icon match-icon--flag">
+                            <Anaglyph.Menu.Icon glyph="flag"/>
                             <Bindings>
                                 <UnityEngine.Localization.LocalizedString property="Text" table="GameMenu" entry="player.flags"/>
                             </Bindings>
@@ -36,11 +38,13 @@
                             <UnityEngine.Localization.LocalizedString property="label" table="GameMenu" entry="player.end"/>
                         </Bindings>
                         <Anaglyph.Menu.DetentMark class="match-icon match-icon--hourglass">
+                            <Anaglyph.Menu.Icon glyph="hourglass"/>
                             <Bindings>
                                 <UnityEngine.Localization.LocalizedString property="Text" table="GameMenu" entry="GameMatchSettingsPage.end-field.timed"/>
                             </Bindings>
                         </Anaglyph.Menu.DetentMark>
                         <Anaglyph.Menu.DetentMark class="match-icon match-icon--podium">
+                            <Anaglyph.Menu.Icon glyph="podium"/>
                             <Bindings>
                                 <UnityEngine.Localization.LocalizedString property="Text" table="GameMenu" entry="GameMatchSettingsPage.end-field.score"/>
                             </Bindings>
@@ -68,11 +72,13 @@
                             <UnityEngine.Localization.LocalizedString property="label" table="GameMenu" entry="player.respawn"/>
                         </Bindings>
                         <Anaglyph.Menu.DetentMark class="match-icon match-icon--next-round">
+                            <Anaglyph.Menu.Icon glyph="next"/>
                             <Bindings>
                                 <UnityEngine.Localization.LocalizedString property="Text" table="GameMenu" entry="player.next"/>
                             </Bindings>
                         </Anaglyph.Menu.DetentMark>
                         <Anaglyph.Menu.DetentMark class="match-icon match-icon--base">
+                            <Anaglyph.Menu.Icon glyph="house"/>
                             <Bindings>
                                 <UnityEngine.Localization.LocalizedString property="Text" table="GameMenu" entry="player.base"/>
                             </Bindings>
@@ -82,9 +88,15 @@
                         <Bindings>
                             <UnityEngine.Localization.LocalizedString property="label" table="GameMenu" entry="player.damage"/>
                         </Bindings>
-                        <Anaglyph.Menu.DetentMark text="½×" class="match-icon match-icon--ramp-1"/>
-                        <Anaglyph.Menu.DetentMark text="1×" class="match-icon match-icon--ramp-2"/>
-                        <Anaglyph.Menu.DetentMark text="2×" class="match-icon match-icon--ramp-3"/>
+                        <Anaglyph.Menu.DetentMark text="½×" class="match-icon match-icon--ramp-1">
+                            <Anaglyph.Menu.Icon glyph="ramp-1" stretch="true"/>
+                        </Anaglyph.Menu.DetentMark>
+                        <Anaglyph.Menu.DetentMark text="1×" class="match-icon match-icon--ramp-2">
+                            <Anaglyph.Menu.Icon glyph="ramp-2" stretch="true"/>
+                        </Anaglyph.Menu.DetentMark>
+                        <Anaglyph.Menu.DetentMark text="2×" class="match-icon match-icon--ramp-3">
+                            <Anaglyph.Menu.Icon glyph="ramp-3" stretch="true"/>
+                        </Anaglyph.Menu.DetentMark>
                     </Anaglyph.Menu.DetentField>
                     <Anaglyph.Menu.DetentField name="bots-field" cumulative="true">
                         <Bindings>
@@ -100,16 +112,16 @@
             </ui:ScrollView>
             <ui:VisualElement name="match-actions" class="match-actions">
                 <ui:VisualElement class="action-list">
-                    <ui:Button name="start-button" class="match-action start-action">
+                    <Anaglyph.Menu.IconButton name="start-button" class="match-action start-action" glyph="chevron">
                         <Bindings>
                             <UnityEngine.Localization.LocalizedString property="text" table="GameMenu" entry="player.start"/>
                         </Bindings>
-                    </ui:Button>
-                    <ui:Button name="setup-map-button" class="match-action no-press-flash">
+                    </Anaglyph.Menu.IconButton>
+                    <Anaglyph.Menu.IconButton name="setup-map-button" class="match-action no-press-flash" glyph="chevron">
                         <Bindings>
                             <UnityEngine.Localization.LocalizedString property="text" table="GameMenu" entry="match-objects.title"/>
                         </Bindings>
-                    </ui:Button>
+                    </Anaglyph.Menu.IconButton>
                 </ui:VisualElement>
                 <ui:Instance template="SessionActions" name="session-actions" picking-mode="Ignore"/>
             </ui:VisualElement>

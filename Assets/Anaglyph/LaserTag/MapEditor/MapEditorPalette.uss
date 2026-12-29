@@ -63,12 +63,9 @@
     margin: 6px;
 }
 
-.palette-tab-icon,
-.palette-item-icon {
-    background-size: contain;
-    background-position: center;
-    background-repeat: no-repeat;
-	-unity-background-image-tint-color: var(--secondary);
+.palette-tab-icon > .menu-icon,
+.palette-item-icon > .menu-icon {
+    color: var(--secondary);
 }
 
 .palette-tab-icon {

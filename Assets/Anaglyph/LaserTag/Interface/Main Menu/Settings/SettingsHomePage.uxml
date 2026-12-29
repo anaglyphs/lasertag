@@ -28,8 +28,12 @@
                     </ui:Label>
                     <ui:Label name="dominant-eye-value" text="Right" class="dominance-value"/>
                 </ui:VisualElement>
-                <ui:Button name="dominant-eye-left-button" class="dominance-button dominance-button--eye"/>
-                <ui:Button name="dominant-eye-right-button" class="dominance-button dominance-button--eye option--selected"/>
+                <ui:Button name="dominant-eye-left-button" class="dominance-button dominance-button--eye">
+                    <Anaglyph.Menu.Icon glyph="eye"/>
+                </ui:Button>
+                <ui:Button name="dominant-eye-right-button" class="dominance-button dominance-button--eye option--selected">
+                    <Anaglyph.Menu.Icon glyph="eye"/>
+                </ui:Button>
             </ui:VisualElement>
             <ui:VisualElement name="dominant-hand-row" class="dominance-row xr-only">
                 <ui:VisualElement class="dominance-caption" picking-mode="Ignore">
@@ -40,8 +44,12 @@
                     </ui:Label>
                     <ui:Label name="dominant-hand-value" text="Right" class="dominance-value"/>
                 </ui:VisualElement>
-                <ui:Button name="dominant-hand-left-button" class="dominance-button dominance-button--hand" style="scale: -1 1;"/>
-                <ui:Button name="dominant-hand-right-button" class="dominance-button dominance-button--hand option--selected"/>
+                <ui:Button name="dominant-hand-left-button" class="dominance-button dominance-button--hand" style="scale: -1 1;">
+                    <Anaglyph.Menu.Icon glyph="hand"/>
+                </ui:Button>
+                <ui:Button name="dominant-hand-right-button" class="dominance-button dominance-button--hand option--selected">
+                    <Anaglyph.Menu.Icon glyph="hand"/>
+                </ui:Button>
             </ui:VisualElement>
         </ui:VisualElement>
     </ui:VisualElement>

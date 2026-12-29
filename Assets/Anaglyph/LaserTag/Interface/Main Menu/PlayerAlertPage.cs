@@ -7,7 +7,7 @@ namespace Anaglyph.LaserTag.Interface
 	[UxmlElement]
 	public sealed partial class PlayerAlertPage : AlertPage
 	{
-		public PlayerAlertPage()
+		public PlayerAlertPage() : base(new IconButton("chevron"), new IconButton("chevron"))
 		{
 			VisualElement content = Title.parent;
 			VisualElement actions = new();

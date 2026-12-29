@@ -4,16 +4,16 @@
     <Style src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/Settings/SettingsMenu.uss?fileID=7433441132597879392&amp;guid=53742a5757b3a41aaa72b34510a4d50e&amp;type=3#SettingsMenu"/>
     <ui:VisualElement class="main-menu player-ui settings-panel settings-page graphics-page" style="align-items: center; justify-content: center;">
         <ui:VisualElement class="graphics-options" style="width: 100%; max-width: 396px;">
-            <ui:Toggle name="health-passthrough-tint-toggle" value="true">
+            <Anaglyph.Menu.IconToggle name="health-passthrough-tint-toggle" value="true">
                 <Bindings>
                     <UnityEngine.Localization.LocalizedString property="text" table="SettingsMenu" entry="SettingsGraphicsPage.health-passthrough-tint-toggle.text" />
                 </Bindings>
-            </ui:Toggle>
-            <ui:Toggle name="light-effects-toggle" value="true">
+            </Anaglyph.Menu.IconToggle>
+            <Anaglyph.Menu.IconToggle name="light-effects-toggle" value="true">
                 <Bindings>
                     <UnityEngine.Localization.LocalizedString property="text" table="SettingsMenu" entry="SettingsGraphicsPage.light-effects-toggle.text" />
                 </Bindings>
-            </ui:Toggle>
+            </Anaglyph.Menu.IconToggle>
         </ui:VisualElement>
     </ui:VisualElement>
 </ui:UXML>

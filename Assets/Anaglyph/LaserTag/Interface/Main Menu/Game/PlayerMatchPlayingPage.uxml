@@ -14,16 +14,16 @@
         </ui:VisualElement>
         <ui:VisualElement class="playing-actions" picking-mode="Ignore">
             <ui:VisualElement class="action-list">
-                <ui:Button name="resume-button">
+                <Anaglyph.Menu.IconButton name="resume-button" glyph="chevron">
                     <Bindings>
                         <UnityEngine.Localization.LocalizedString property="text" table="GameMenu" entry="player.resume"/>
                     </Bindings>
-                </ui:Button>
-                <ui:Button name="stop-button" class="destructive" style="background-image: url(&quot;project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/back%20chevron.svg&quot;);">
+                </Anaglyph.Menu.IconButton>
+                <Anaglyph.Menu.IconButton name="stop-button" class="destructive" glyph="back-chevron">
                     <Bindings>
                         <UnityEngine.Localization.LocalizedString property="text" table="GameMenu" entry="player.end-match"/>
                     </Bindings>
-                </ui:Button>
+                </Anaglyph.Menu.IconButton>
             </ui:VisualElement>
             <ui:Instance template="SessionActions" name="session-actions" picking-mode="Ignore"/>
         </ui:VisualElement>

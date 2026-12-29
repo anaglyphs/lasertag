@@ -5,7 +5,7 @@
     <ui:VisualElement class="main-menu player-ui palette-page" style="align-items: center;">
         <ui:VisualElement name="match-palette" class="match-palette">
             <ui:VisualElement name="palette-shade" picking-mode="Ignore"/>
-            <Anaglyph.Menu.NavButton name="map-back-button" class="no-press-flash" style="align-self: flex-start; margin-top: 0; margin-right: 0; margin-bottom: 0;"/>
+            <Anaglyph.Menu.NavButton name="map-back-button" class="no-press-flash" style="align-self: flex-start; margin-top: 0; margin-right: 0; margin-bottom: 0;" glyph="back-chevron"/>
             <ui:VisualElement name="palette-tools" style="flex-grow: 1; flex-basis: 0;">
                 <Anaglyph.Menu.FlashingLabel name="recognizing-space-label" flashing="false" class="body-copy recognizing-space-label">
                     <Bindings>
@@ -16,28 +16,32 @@
                     <ui:VisualElement class="match-object-pair">
                         <ui:Button class="match-object match-object--base match-object--red match-object--placed match-object--armed">
                             <ui:VisualElement picking-mode="Ignore" class="match-object__icon">
-                                <ui:VisualElement picking-mode="Ignore" class="match-object__marker"/>
-                                <ui:VisualElement picking-mode="Ignore" class="match-object__state"/>
+                                <Anaglyph.Menu.Icon glyph="house" class="match-object__picture"/>
+                                <Anaglyph.Menu.Icon glyph="arrow" class="match-object__marker"/>
+                                <Anaglyph.Menu.Icon glyph="check" class="match-object__state"/>
                             </ui:VisualElement>
                         </ui:Button>
                         <ui:Button class="match-object match-object--base match-object--blue match-object--placed">
                             <ui:VisualElement picking-mode="Ignore" class="match-object__icon">
-                                <ui:VisualElement picking-mode="Ignore" class="match-object__marker"/>
-                                <ui:VisualElement picking-mode="Ignore" class="match-object__state"/>
+                                <Anaglyph.Menu.Icon glyph="house" class="match-object__picture"/>
+                                <Anaglyph.Menu.Icon glyph="arrow" class="match-object__marker"/>
+                                <Anaglyph.Menu.Icon glyph="check" class="match-object__state"/>
                             </ui:VisualElement>
                         </ui:Button>
                     </ui:VisualElement>
                     <ui:VisualElement class="match-object-pair">
                         <ui:Button class="match-object match-object--flag match-object--red">
                             <ui:VisualElement picking-mode="Ignore" class="match-object__icon">
-                                <ui:VisualElement picking-mode="Ignore" class="match-object__marker"/>
-                                <ui:VisualElement picking-mode="Ignore" class="match-object__state"/>
+                                <Anaglyph.Menu.Icon glyph="flag" class="match-object__picture"/>
+                                <Anaglyph.Menu.Icon glyph="arrow" class="match-object__marker"/>
+                                <Anaglyph.Menu.Icon glyph="plus" class="match-object__state"/>
                             </ui:VisualElement>
                         </ui:Button>
                         <ui:Button class="match-object match-object--flag match-object--blue">
                             <ui:VisualElement picking-mode="Ignore" class="match-object__icon">
-                                <ui:VisualElement picking-mode="Ignore" class="match-object__marker"/>
-                                <ui:VisualElement picking-mode="Ignore" class="match-object__state"/>
+                                <Anaglyph.Menu.Icon glyph="flag" class="match-object__picture"/>
+                                <Anaglyph.Menu.Icon glyph="arrow" class="match-object__marker"/>
+                                <Anaglyph.Menu.Icon glyph="plus" class="match-object__state"/>
                             </ui:VisualElement>
                         </ui:Button>
                     </ui:VisualElement>
@@ -46,27 +50,29 @@
                             <Bindings>
                                 <UnityEngine.Localization.LocalizedString property="tooltip" table="GameMenu" entry="match-objects.walls"/>
                             </Bindings>
-                            <ui:VisualElement picking-mode="Ignore" class="match-object__icon" style="background-image: url(&quot;project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/wall.svg?fileID=7388822144124034973&amp;guid=ea08f808b66e641798cacf688933d193&amp;type=3#wall&quot;);">
-                                <ui:VisualElement picking-mode="Ignore" class="match-object__marker"/>
-                                <ui:VisualElement picking-mode="Ignore" class="match-object__state"/>
+                            <ui:VisualElement picking-mode="Ignore" class="match-object__icon">
+                                <Anaglyph.Menu.Icon glyph="wall" class="match-object__picture"/>
+                                <Anaglyph.Menu.Icon glyph="arrow" class="match-object__marker"/>
+                                <Anaglyph.Menu.Icon glyph="check" class="match-object__state"/>
                             </ui:VisualElement>
                         </ui:Button>
                         <ui:Button name="match-object-short-walls" class="match-object">
                             <Bindings>
                                 <UnityEngine.Localization.LocalizedString property="tooltip" table="GameMenu" entry="match-objects.short-walls"/>
                             </Bindings>
-                            <ui:VisualElement picking-mode="Ignore" class="match-object__icon" style="background-image: url(&quot;project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/short%20wall.svg?fileID=7388822144124034973&amp;guid=6c34c6049fe1e475f83c26c2fbffe11e&amp;type=3#short wall&quot;);">
-                                <ui:VisualElement picking-mode="Ignore" class="match-object__marker"/>
-                                <ui:VisualElement picking-mode="Ignore" class="match-object__state"/>
+                            <ui:VisualElement picking-mode="Ignore" class="match-object__icon">
+                                <Anaglyph.Menu.Icon glyph="short-wall" class="match-object__picture"/>
+                                <Anaglyph.Menu.Icon glyph="arrow" class="match-object__marker"/>
+                                <Anaglyph.Menu.Icon glyph="check" class="match-object__state"/>
                             </ui:VisualElement>
                         </ui:Button>
                     </ui:VisualElement>
                 </ui:VisualElement>
-                <ui:Button name="start-match-button" class="match-action start-action" style="align-self: center; margin-top: 0; margin-right: 0; margin-bottom: 0; margin-left: 0;">
+                <Anaglyph.Menu.IconButton name="start-match-button" class="match-action start-action" style="align-self: center; margin-top: 0; margin-right: 0; margin-bottom: 0; margin-left: 0;" glyph="chevron">
                     <Bindings>
                         <UnityEngine.Localization.LocalizedString property="text" table="GameMenu" entry="player.start"/>
                     </Bindings>
-                </ui:Button>
+                </Anaglyph.Menu.IconButton>
             </ui:VisualElement>
         </ui:VisualElement>
     </ui:VisualElement>

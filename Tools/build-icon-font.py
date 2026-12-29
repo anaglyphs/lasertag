@@ -1,0 +1,153 @@
+"""Rebuild the menu font with `python3 Tools/build-icon-font.py` using fontTools.
+
+MenuIcons.iconfont lists the SVG stems in code point order. Append new icons to
+keep existing assignments stable. Unity bakes the atlas when it imports the TTF.
+"""
+
+from pathlib import Path
+import re
+import xml.etree.ElementTree as ET
+
+from fontTools.fontBuilder import FontBuilder
+from fontTools.misc.transform import Transform
+from fontTools.pens.pointInsidePen import PointInsidePen
+from fontTools.pens.recordingPen import RecordingPen
+from fontTools.pens.ttGlyphPen import TTGlyphPen
+from fontTools.svgLib.path import parse_path
+
+GRAPHICS = Path(__file__).resolve().parents[1] / "Assets/Anaglyph/LaserTag/Interface/Graphics"
+EM = 2048
+FIRST = 0xE000
+
+
+def path_contours(data):
+    pen = RecordingPen()
+    parse_path(data, pen)
+    points = []
+    for op, args in pen.value:
+        if op in ("moveTo", "lineTo"):
+            points.append(complex(*args[0]))
+        elif op in ("closePath", "endPath"):
+            yield points[:-1] if points[0] == points[-1] else points
+            points = []
+        else:
+            raise ValueError("Menu icons use straight-edged paths. Flatten curves before export.")
+
+
+def stroke(points, radius):
+    # Unity's imported chevron meshes end at each path endpoint, with a miter at the join.
+    directions = [(b - a) / abs(b - a) for a, b in zip(points, points[1:])]
+
+    def side(sign):
+        width = sign * radius * 1j
+        yield points[0] + directions[0] * width
+        for p, a, b in zip(points[1:], directions, directions[1:]):
+            yield p + 2 * width * (a + b) / abs(a + b) ** 2
+        yield points[-1] + directions[-1] * width
+
+    return list(side(1)) + list(reversed(list(side(-1))))
+
+
+def inside(p, contour):
+    pen = PointInsidePen(None, (p.real, p.imag))
+    pen.moveTo((contour[0].real, contour[0].imag))
+    for point in contour[1:]:
+        pen.lineTo((point.real, point.imag))
+    pen.closePath()
+    return pen.getResult()
+
+
+def outlines(node, transform, style):
+    tag = node.tag.split("}")[-1]
+    if tag in ("clipPath", "defs", "title"):
+        return
+    style = {**style, **node.attrib}
+    for rule in node.get("style", "").split(";"):
+        if rule.strip():
+            key, value = rule.split(":", 1)
+            style[key.strip()] = value.strip()
+    if "transform" in node.attrib:
+        matrix = re.fullmatch(r"matrix\((.+)\)", node.get("transform"))
+        if not matrix:
+            raise ValueError(node.get("transform"))
+        transform = transform.transform(Transform(*map(float, re.split(r"[, ]+", matrix[1]))))
+    if tag in ("g", "svg"):
+        for child in node:
+            yield from outlines(child, transform, style)
+        return
+    if tag == "rect":
+        x, y, w, h = (float(node.get(key, "0")) for key in ("x", "y", "width", "height"))
+        a = complex(x, y)
+        paths = [[a, a + w, a + w + h * 1j, a + h * 1j]]
+    elif tag == "path":
+        paths = list(path_contours(node.get("d")))
+    else:
+        raise ValueError("Unsupported icon shape " + tag)
+    if style.get("stroke", "none") != "none":
+        radius = float(style["stroke-width"].removesuffix("px")) / 2
+        paths = [stroke(p, radius) for p in paths]
+    elif style.get("fill") == "none":
+        return
+    for p in paths:
+        # SVG even-odd holes need opposite winding in a TrueType outline.
+        hole = sum(inside(p[0], q) for q in paths if q is not p) % 2
+        coords = [transform.transformPoint((v.real, v.imag)) for v in p]
+        area = sum(x * y2 - x2 * y for (x, y), (x2, y2) in zip(coords, coords[1:] + coords[:1]))
+        yield list(reversed(coords)) if (area > 0) != hole else coords
+
+
+def glyph(path):
+    svg = ET.parse(path).getroot()
+    size = [float(svg.get(d).rstrip("px%")) for d in ("width", "height")]
+    x, y, w, h = map(float, svg.get("viewBox").split()) if "viewBox" in svg.attrib else (0, 0, *size)
+    # Percentage dimensions use Unity's 100 by 100 viewport. Keep the centered viewBox within it.
+    ratio = size[0] / size[1]
+    scale = min(EM / h, EM * ratio / w)
+    width = round(EM * ratio)
+    viewport = Transform(scale, 0, 0, -scale, width / 2 - (x + w / 2) * scale, EM / 2 + (y + h / 2) * scale)
+    pen = TTGlyphPen(None)
+    for points in outlines(svg, viewport, {}):
+        # Wall bricks extend past the rectangular clip at either edge of the viewport.
+        points = [(min(width, max(0, round(a))), min(EM, max(0, round(b)))) for a, b in points]
+        pen.moveTo(points[0])
+        for p in points[1:]:
+            pen.lineTo(p)
+        pen.closePath()
+    shape = pen.glyph()
+    shape.recalcBounds(None)
+    return shape, (width, shape.xMin), ratio
+
+
+def build():
+    glyphs = {".notdef": TTGlyphPen(None).glyph(), "space": TTGlyphPen(None).glyph()}
+    metrics = {".notdef": (EM, 0), "space": (EM // 2, 0)}
+    cmap = {32: "space"}
+    styles = ["/* Generated by Tools/build-icon-font.py */"]
+    sources = (GRAPHICS / "MenuIcons.iconfont").read_text().splitlines()
+    for code, source in enumerate(sources, FIRST):
+        name = source.replace("../HUD/", "hud-").replace(" ", "-")
+        if name in glyphs:
+            raise ValueError("Duplicate glyph " + name)
+        glyphs[name], metrics[name], ratio = glyph(GRAPHICS / (source + ".svg"))
+        cmap[code] = name
+        aspect = f" --icon-aspect: {ratio:.7g};" if ratio != 1 else ""
+        styles.append(f".menu-icon--{name} {{ --icon-code: {code};{aspect} }}")
+
+    font = FontBuilder(EM, isTTF=True)
+    font.setupGlyphOrder(list(glyphs))
+    font.setupCharacterMap(cmap)
+    font.setupGlyf(glyphs)
+    font.setupHorizontalMetrics(metrics)
+    font.setupHorizontalHeader(ascent=EM, descent=0, lineGap=0)
+    font.setupNameTable({"familyName": "Menu Icons", "styleName": "Regular",
+                         "fullName": "Menu Icons Regular", "psName": "MenuIcons-Regular"})
+    font.setupOS2(sTypoAscender=EM, sTypoDescender=0, sTypoLineGap=0,
+                  usWinAscent=EM, usWinDescent=0, sCapHeight=EM, sxHeight=EM)
+    font.setupPost()
+    font.font["head"].created = font.font["head"].modified = 3786912000
+    font.save(GRAPHICS / "MenuIcons.ttf")
+    (GRAPHICS / "MenuGlyphs.uss").write_text("\n".join(styles) + "\n")
+
+
+if __name__ == "__main__":
+    build()

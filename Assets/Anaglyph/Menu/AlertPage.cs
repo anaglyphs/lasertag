@@ -47,14 +47,20 @@ namespace Anaglyph.Menu
 
 		public Label Title { get; } = new() { name = "alert-title" };
 		public Label Body { get; } = new() { name = "alert-body" };
-		public Button PrimaryButton { get; } = new() { name = "alert-primary-button" };
-		public Button SecondaryButton { get; } = new() { name = "alert-secondary-button" };
+		public Button PrimaryButton { get; }
+		public Button SecondaryButton { get; }
 
 		public event Action PrimaryPressed = delegate { };
 		public event Action SecondaryPressed = delegate { };
 
-		public AlertPage()
+		public AlertPage() : this(new Button(), new Button()) { }
+
+		protected AlertPage(Button primaryButton, Button secondaryButton)
 		{
+			PrimaryButton = primaryButton;
+			SecondaryButton = secondaryButton;
+			PrimaryButton.name = "alert-primary-button";
+			SecondaryButton.name = "alert-secondary-button";
 			AddToClassList(ussClassName);
 			ShowBackButton = false;
 

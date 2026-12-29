@@ -170,10 +170,10 @@
     height: var(--diagram-height);
     margin-bottom: 10px;
     flex-shrink: 0;
-    background-size: contain;
-    background-position: center;
-    background-repeat: no-repeat;
-    -unity-background-image-tint-color: var(--mode-color);
+}
+
+.topology > .menu-icon {
+    color: var(--mode-color);
 }
 
 .host-mode__text {
@@ -357,15 +357,19 @@
     flex-shrink: 0;
     width: 52px;
     margin-left: 8px;
-    background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/chevron.svg");
-    background-position: center;
-    background-size: auto 30px;
-    background-repeat: no-repeat;
-    -unity-background-image-tint-color: var(--lilac);
 }
 
-.main-menu .join-input > .join-submit:hover:enabled {
-    -unity-background-image-tint-color: var(--signal);
+.main-menu .join-input > .join-submit > .menu-icon {
+    left: 50%;
+    top: 50%;
+    width: 30px;
+    height: 30px;
+    translate: -50% -50%;
+    color: var(--lilac);
+}
+
+.main-menu .join-input > .join-submit:hover:enabled > .menu-icon {
+    color: var(--signal);
 }
 
 .main-menu .join-input > .join-submit:disabled {

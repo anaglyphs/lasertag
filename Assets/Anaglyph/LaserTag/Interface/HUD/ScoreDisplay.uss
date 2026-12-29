@@ -31,21 +31,16 @@
     position: absolute;
     top: 0;
     height: 100px;
-    background-repeat: no-repeat;
-    background-position: center;
-    background-size: contain;
 }
 
 .score-display__mode--score {
     left: 0;
     width: 200px;
-    background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/HUD/mountain.svg?fileID=7388822144124034973&guid=f4f9b78a62ecd4501bea149ca4d080ed&type=3#mountain");
 }
 
 .score-display__mode--timer {
     left: 50px;
     width: 100px;
-    background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/HUD/hourglass.svg?fileID=7388822144124034973&guid=d076fd1c710a34cfdaf4b1a4108a24ed&type=3#hourglass");
 }
 
 /* Animated graphics drawn over each mode's background, in its SVG's coordinates */

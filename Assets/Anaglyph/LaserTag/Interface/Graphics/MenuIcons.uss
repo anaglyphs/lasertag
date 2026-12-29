@@ -1,0 +1,37 @@
+@import url("MenuGlyphs.uss");
+
+.menu-icon {
+	position: absolute;
+	left: 0;
+	top: 0;
+	width: 100%;
+	height: 100%;
+	margin: 0;
+	padding: 0;
+	border-width: 0;
+	overflow: visible;
+	background-size: contain;
+	background-position: center;
+	background-repeat: no-repeat;
+	-unity-font: initial;
+	-unity-font-definition: url("MenuIcons.iconfont");
+	-unity-font-style: normal;
+	-unity-text-generator: advanced;
+	-unity-editor-text-rendering-mode: sdf;
+	-unity-text-align: middle-center;
+	-unity-text-auto-size: initial;
+	-unity-text-outline: 0px transparent;
+	-unity-paragraph-spacing: 0;
+	font-size: 1px;
+	word-spacing: 0;
+	letter-spacing: 0;
+	white-space: nowrap;
+	text-overflow: clip;
+	color: white;
+	text-shadow: 0 0 0 transparent;
+}
+
+.player-ui .menu-icon,
+#handheld-camera > .menu-icon {
+	text-shadow: 0 1px 3px rgba(5, 5, 30, 0.8);
+}

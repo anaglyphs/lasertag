@@ -3,26 +3,6 @@
 	height: 52px;
 	margin-left: var(--spacing-large, 12px);
 	align-self: center;
-	background-size: contain;
-}
-
-.match-icon--kills {
-	background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/skull.svg");
-}
-.match-icon--flag {
-	background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/flag.svg");
-}
-.match-icon--hourglass {
-	background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/hourglass.svg");
-}
-.match-icon--podium {
-	background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/podium.svg");
-}
-.match-icon--base {
-	background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/house.svg");
-}
-.match-icon--next-round {
-	background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/next.svg");
 }
 
 /* The ramp thirds read as one rising wedge */
@@ -31,28 +11,18 @@
 .match-icon--ramp-3 {
 	width: 48px;
 	margin-left: var(--spacing-small, 4px);
-	background-size: 100% 100%;
 }
 
-.match-icon--ramp-1 {
-	background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/ramp-1.svg");
-}
-.match-icon--ramp-2 {
-	background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/ramp-2.svg");
-}
-.match-icon--ramp-3 {
-	background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/ramp-3.svg");
-}
-
-/* The infinite-rounds section points onward */
+/* Keep the 15px point intact while clipping the tail to the segment. */
 .detent-field__segment.match-segment--arrow {
 	background-color: transparent;
-	background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/arrow.svg");
-	/* Slicing keeps the point's size while the body stretches to the section's width */
-	-unity-slice-right: 15;
-	-unity-slice-left: 0;
-	-unity-slice-top: 0;
-	-unity-slice-bottom: 0;
+	overflow: hidden;
+}
+
+.detent-field__segment.match-segment--arrow > .menu-icon {
+	left: auto;
+	right: 0;
+	width: 30px;
 }
 
 .match-actions {

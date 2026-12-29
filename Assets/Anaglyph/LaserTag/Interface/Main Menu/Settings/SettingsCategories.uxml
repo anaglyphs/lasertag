@@ -3,30 +3,30 @@
     <Style src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/MainMenu.uss?fileID=7433441132597879392&amp;guid=c1815c0a509a844d382b6283cc18494d&amp;type=3#MainMenu"/>
     <Style src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/Settings/SettingsMenu.uss?fileID=7433441132597879392&amp;guid=53742a5757b3a41aaa72b34510a4d50e&amp;type=3#SettingsMenu"/>
     <ui:VisualElement class="main-menu player-ui settings-categories">
-        <ui:Button name="dominance-button" class="nav-button xr-only">
+        <Anaglyph.Menu.IconButton name="dominance-button" class="nav-button xr-only" glyph="chevron">
             <Bindings>
                 <UnityEngine.Localization.LocalizedString property="text" table="SettingsMenu" entry="SettingsHomePage.dominance-button.text"/>
             </Bindings>
-        </ui:Button>
-        <ui:Button class="nav-button" name="graphics-button">
+        </Anaglyph.Menu.IconButton>
+        <Anaglyph.Menu.IconButton class="nav-button" name="graphics-button" glyph="chevron">
             <Bindings>
                 <UnityEngine.Localization.LocalizedString property="text" table="SettingsMenu" entry="SettingsHomePage.graphics-button.text"/>
             </Bindings>
-        </ui:Button>
-        <ui:Button class="nav-button" name="debugging-button">
+        </Anaglyph.Menu.IconButton>
+        <Anaglyph.Menu.IconButton class="nav-button" name="debugging-button" glyph="chevron">
             <Bindings>
                 <UnityEngine.Localization.LocalizedString property="text" table="SettingsMenu" entry="SettingsHomePage.debugging-button.text"/>
             </Bindings>
-        </ui:Button>
-        <ui:Button class="nav-button" name="about-button">
+        </Anaglyph.Menu.IconButton>
+        <Anaglyph.Menu.IconButton class="nav-button" name="about-button" glyph="chevron">
             <Bindings>
                 <UnityEngine.Localization.LocalizedString property="text" table="SettingsMenu" entry="SettingsHomePage.about-button.text"/>
             </Bindings>
-        </ui:Button>
-        <ui:Button class="nav-button" name="operator-provisioning-button" style="display: none;">
+        </Anaglyph.Menu.IconButton>
+        <Anaglyph.Menu.IconButton class="nav-button" name="operator-provisioning-button" style="display: none;" glyph="chevron">
             <Bindings>
                 <UnityEngine.Localization.LocalizedString property="text" table="SettingsMenu" entry="SettingsHomePage.operator-provisioning-button.text"/>
             </Bindings>
-        </ui:Button>
+        </Anaglyph.Menu.IconButton>
     </ui:VisualElement>
 </ui:UXML>

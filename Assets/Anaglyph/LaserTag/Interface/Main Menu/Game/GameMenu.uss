@@ -176,10 +176,13 @@
 }
 
 #rounds-field .detent-field__segment.match-segment--arrow {
-	background-size: contain;
-	-unity-slice-right: 0;
+	overflow: visible;
 	max-width: 17%;
 	border-radius: 0;
+}
+
+#rounds-field .match-segment--arrow > .menu-icon {
+	width: 100%;
 }
 
 .touch-screen #match-grid {
@@ -213,7 +216,8 @@
 	--action-size: 50px;
 }
 
-.player-ui .match-action.start-action.unity-disabled {
+.player-ui .match-action.start-action.unity-disabled,
+.player-ui .match-action.start-action.unity-disabled > .icon-button__caption {
 	color: rgb(197, 191, 218);
 }
 
@@ -232,6 +236,7 @@
 }
 
 .player-ui .action-list.session-actions > .unity-button,
+.player-ui .action-list.session-actions .icon-button__caption,
 .player-ui .action-list.session-actions .action-word {
 	color: var(--lilac);
 }
@@ -323,21 +328,26 @@
 }
 
 #map-back-button {
-	background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/back%20chevron.svg?fileID=7388822144124034973&guid=ce2a202a9449e49a38f514f72b39cc20&type=3#back chevron");
 	margin-left: -40px;
 	padding: 0;
 	width: 64px;
 	height: 80px;
 	flex-shrink: 0;
 	overflow: visible;
-	background-position: center;
-	background-size: auto 76px;
-	background-repeat: no-repeat;
-	-unity-background-image-tint-color: var(--lilac);
 }
 
-#map-back-button:hover:enabled {
-	-unity-background-image-tint-color: var(--signal);
+#map-back-button > .menu-icon {
+	left: 50%;
+	right: auto;
+	top: 50%;
+	width: 46px;
+	height: 76px;
+	translate: -50% -50%;
+	color: var(--lilac);
+}
+
+#map-back-button:hover:enabled > .menu-icon {
+	color: var(--signal);
 }
 
 .recognizing-space-label {
@@ -367,38 +377,30 @@
 .match-object__icon {
 	width: 46px;
 	height: 46px;
-	background-size: contain;
-	background-repeat: no-repeat;
-	background-position: center;
-	-unity-background-image-tint-color: var(--lilac);
 }
 
-.match-object--base .match-object__icon {
-	background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/house.svg?fileID=7388822144124034973&guid=594693e81d0df455fb4e44f9a56860b1&type=3#house");
+.match-object__picture {
+	color: var(--lilac);
 }
 
-.match-object--flag .match-object__icon {
-	background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/flag.svg?fileID=7388822144124034973&guid=2dbb39668b51a43b98f6231c63b335e7&type=3#flag");
+.match-object--red .match-object__picture {
+	color: rgb(255, 84, 86);
 }
 
-.match-object--red .match-object__icon {
-	-unity-background-image-tint-color: rgb(255, 84, 86);
+.match-object--blue .match-object__picture {
+	color: rgb(83, 176, 255);
 }
 
-.match-object--blue .match-object__icon {
-	-unity-background-image-tint-color: rgb(83, 176, 255);
+.match-object:hover .match-object__picture {
+	color: rgb(206, 206, 252);
 }
 
-.match-object:hover .match-object__icon {
-	-unity-background-image-tint-color: rgb(206, 206, 252);
+.match-object--red:hover .match-object__picture {
+	color: rgb(255, 142, 142);
 }
 
-.match-object--red:hover .match-object__icon {
-	-unity-background-image-tint-color: rgb(255, 142, 142);
-}
-
-.match-object--blue:hover .match-object__icon {
-	-unity-background-image-tint-color: rgb(143, 204, 252);
+.match-object--blue:hover .match-object__picture {
+	color: rgb(143, 204, 252);
 }
 
 .match-object__marker {
@@ -410,9 +412,7 @@
 	rotate: 90deg;
 	width: 9px;
 	height: 15px;
-	background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/arrow.svg?fileID=7388822144124034973&guid=458152bfe1c8447eb92ba8b920526d6d&type=3#arrow");
-	background-size: contain;
-	-unity-background-image-tint-color: var(--ivory);
+	color: var(--ivory);
 }
 
 .match-object--armed .match-object__marker {
@@ -426,22 +426,15 @@
 	width: 17px;
 	height: 17px;
 	display: none;
-	background-size: contain;
-	background-position: center;
-	background-repeat: no-repeat;
-	-unity-background-image-tint-color: var(--ivory);
+	top: auto;
+	color: var(--ivory);
 	transition-property: opacity;
 	transition-duration: 0.5s;
 }
 
-.match-object--placed .match-object__state {
-	display: flex;
-	background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/check.svg?fileID=7388822144124034973&guid=b2465c5e2619e4911bd50a90f69a694c&type=3#check");
-}
-
+.match-object--placed .match-object__state,
 .match-object--needed .match-object__state {
 	display: flex;
-	background-image: url("project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/plus.svg?fileID=7388822144124034973&guid=9a1fa187910de450e893b1074e91461c&type=3#plus");
 }
 
 .touch-screen .palette-page {
@@ -465,7 +458,11 @@
 	margin-left: 8px;
 	width: 48px;
 	height: 48px;
-	background-size: auto 24px;
+}
+
+.touch-screen #map-back-button > .menu-icon {
+	width: 24px;
+	height: 24px;
 }
 
 .touch-screen #start-match-button {

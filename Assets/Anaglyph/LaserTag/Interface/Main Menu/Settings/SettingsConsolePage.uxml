@@ -3,7 +3,7 @@
     <Style src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/MainMenu.uss?fileID=7433441132597879392&amp;guid=c1815c0a509a844d382b6283cc18494d&amp;type=3#MainMenu"/>
     <Style src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/Settings/SettingsMenu.uss?fileID=7433441132597879392&amp;guid=53742a5757b3a41aaa72b34510a4d50e&amp;type=3#SettingsMenu"/>
     <ui:VisualElement class="main-menu player-ui back-page settings-panel">
-        <Anaglyph.Menu.NavButton class="page-back no-press-flash">
+        <Anaglyph.Menu.NavButton class="page-back no-press-flash" glyph="back-chevron">
             <ui:Label class="menu-word" picking-mode="Ignore">
                 <Bindings>
                     <UnityEngine.Localization.LocalizedString property="text" table="SettingsMenu" entry="SettingsConsolePage.navheader-2.title"/>
@@ -13,11 +13,11 @@
         <ui:VisualElement class="console-body">
             <ui:ScrollView name="console-scroll" class="console-scroll" style="flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-height: 0; overflow: hidden; border-top-width: 1px;"/>
             <ui:VisualElement class="console-controls" style="flex-direction: row; align-items: center;">
-                <ui:Toggle name="console-stack-traces-toggle" style="flex-grow: 1;">
+                <Anaglyph.Menu.IconToggle name="console-stack-traces-toggle" style="flex-grow: 1;">
                     <Bindings>
                         <UnityEngine.Localization.LocalizedString property="text" table="SettingsMenu" entry="SettingsConsolePage.console-stack-traces-toggle.text"/>
                     </Bindings>
-                </ui:Toggle>
+                </Anaglyph.Menu.IconToggle>
                 <ui:Button name="console-clear-button" class="console-clear-button destructive" style="width: 130px; -unity-text-align: middle-center;">
                     <Bindings>
                         <UnityEngine.Localization.LocalizedString property="text" table="SettingsMenu" entry="SettingsConsolePage.console-clear-button.text"/>

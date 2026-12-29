@@ -18,7 +18,7 @@ namespace Anaglyph.Menu
 		public static readonly string withoutBackButtonUssClassName = "nav-header--without-back-button";
 
 		private readonly Label titleLabel = new();
-		private readonly NavButton backButton = new();
+		private readonly NavButton backButton = new() { Glyph = "back-chevron" };
 		private string title;
 
 		[UxmlAttribute("back-text"), CreateProperty]

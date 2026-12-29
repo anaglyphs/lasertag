@@ -3,7 +3,7 @@
     <Style src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/MainMenu.uss?fileID=7433441132597879392&amp;guid=c1815c0a509a844d382b6283cc18494d&amp;type=3#MainMenu"/>
     <Style src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/Connection/ConnectionMenu.uss?fileID=7433441132597879392&amp;guid=5f5655591ecfa4454a112726c1337aa8&amp;type=3#ConnectionMenu"/>
     <ui:VisualElement class="main-menu player-ui back-page manual-choices">
-        <Anaglyph.Menu.NavButton class="page-back no-press-flash">
+        <Anaglyph.Menu.NavButton class="page-back no-press-flash" glyph="back-chevron">
             <ui:Label class="menu-word" picking-mode="Ignore">
                 <Bindings>
                     <UnityEngine.Localization.LocalizedString property="text" table="ConnectionMenu" entry="join.manual-title"/>
@@ -20,6 +20,7 @@
                 <ui:VisualElement class="join-input">
                     <ui:TextField name="ip-field" keyboard-type="URL"/>
                     <ui:Button name="connect-button" class="join-submit">
+                        <Anaglyph.Menu.Icon glyph="chevron"/>
                         <Bindings>
                             <UnityEngine.Localization.LocalizedString property="tooltip" table="ConnectionMenu" entry="ConnectionManualConnectPage.connect-button.text"/>
                         </Bindings>
@@ -35,6 +36,7 @@
                 <ui:VisualElement class="join-input">
                     <ui:TextField name="room-field" keyboard-type="ASCIICapable"/>
                     <ui:Button name="connect-relay-button" class="join-submit">
+                        <Anaglyph.Menu.Icon glyph="chevron"/>
                         <Bindings>
                             <UnityEngine.Localization.LocalizedString property="tooltip" table="ConnectionMenu" entry="ConnectionManualConnectPage.connect-button.text"/>
                         </Bindings>
@@ -42,11 +44,11 @@
                 </ui:VisualElement>
             </ui:VisualElement>
             <ui:VisualElement class="action-list">
-                <ui:Button name="connect-operator-button">
+                <Anaglyph.Menu.IconButton name="connect-operator-button" glyph="chevron">
                     <Bindings>
                         <UnityEngine.Localization.LocalizedString property="text" table="ConnectionMenu" entry="ConnectionManualConnectPage.connect-operator-button.text"/>
                     </Bindings>
-                </ui:Button>
+                </Anaglyph.Menu.IconButton>
             </ui:VisualElement>
         </ui:VisualElement>
     </ui:VisualElement>

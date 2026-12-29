@@ -3,7 +3,7 @@
     <Style src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/MainMenu.uss?fileID=7433441132597879392&amp;guid=c1815c0a509a844d382b6283cc18494d&amp;type=3#MainMenu"/>
     <Style src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/Connection/ConnectionMenu.uss?fileID=7433441132597879392&amp;guid=5f5655591ecfa4454a112726c1337aa8&amp;type=3#ConnectionMenu"/>
     <ui:VisualElement class="main-menu player-ui back-page host-choices">
-        <Anaglyph.Menu.NavButton class="page-back no-press-flash">
+        <Anaglyph.Menu.NavButton class="page-back no-press-flash" glyph="back-chevron">
             <ui:Label class="menu-word" picking-mode="Ignore">
                 <Bindings>
                     <UnityEngine.Localization.LocalizedString property="text" table="ConnectionMenu" entry="ConnectionHomePage.host-button.text"/>
@@ -12,7 +12,9 @@
         </Anaglyph.Menu.NavButton>
         <ui:VisualElement name="host-mode-diagram">
             <ui:Button name="host-mode-direct" class="host-mode no-press-flash">
-                <ui:VisualElement picking-mode="Ignore" class="topology" style="background-image: url(&quot;project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/dual.svg?fileID=7388822144124034973&amp;guid=35cf8c69b95ea47438d6f5f3f03d3f55&amp;type=3#dual&quot;);"/>
+                <ui:VisualElement picking-mode="Ignore" class="topology">
+                    <Anaglyph.Menu.Icon glyph="dual"/>
+                </ui:VisualElement>
                 <ui:VisualElement picking-mode="Ignore" class="host-mode__text">
                     <ui:Label picking-mode="Ignore" class="host-mode__name">
                         <Bindings>
@@ -27,7 +29,9 @@
                 </ui:VisualElement>
             </ui:Button>
             <ui:Button name="host-mode-lan" class="host-mode no-press-flash">
-                <ui:VisualElement picking-mode="Ignore" class="topology" style="background-image: url(&quot;project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/router.svg?fileID=7388822144124034973&amp;guid=03dbda5ad0a334504ac8eb7ba943e458&amp;type=3#router&quot;);"/>
+                <ui:VisualElement picking-mode="Ignore" class="topology">
+                    <Anaglyph.Menu.Icon glyph="router"/>
+                </ui:VisualElement>
                 <ui:VisualElement picking-mode="Ignore" class="host-mode__text">
                     <ui:Label picking-mode="Ignore" class="host-mode__name">
                         <Bindings>
@@ -42,7 +46,9 @@
                 </ui:VisualElement>
             </ui:Button>
             <ui:Button name="host-mode-relay" class="host-mode no-press-flash" style="display: none;">
-                <ui:VisualElement picking-mode="Ignore" class="topology" style="background-image: url(&quot;project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/cloud.svg?fileID=7388822144124034973&amp;guid=4ecea12168df842558c2b9647a4bdb1f&amp;type=3#cloud&quot;);"/>
+                <ui:VisualElement picking-mode="Ignore" class="topology">
+                    <Anaglyph.Menu.Icon glyph="cloud"/>
+                </ui:VisualElement>
                 <ui:VisualElement picking-mode="Ignore" class="host-mode__text">
                     <ui:Label picking-mode="Ignore" class="host-mode__name">
                         <Bindings>
