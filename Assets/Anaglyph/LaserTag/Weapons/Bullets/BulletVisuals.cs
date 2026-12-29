@@ -83,16 +83,17 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 			prevBulletPosition = bullet.transform.position;
 			shotDirection = bullet.Shot.ray.direction.normalized;
 			if (shotDirection == Vector3.zero) shotDirection = bullet.transform.forward;
-			pointLight.transform.position = prevBulletPosition;
 			UpdateLaserBody(DistanceAlongShot(prevBulletPosition));
 
 			byte team = ShotTeam(bullet.OwnerClientId, bullet.Shot.fromBot);
 			laserBody.sharedMaterial = laserMaterials.For(team);
 			pointLight.color = Teams.Colors[team];
 			Bullet.ShotData shot = bullet.Shot;
-			pointLight.enabled = !shot.IsGrouped;
 			if (shot.IsGrouped)
+			{
+				pointLight.transform.position = prevBulletPosition;
 				groupLight = BulletGroupLight.Join(groupLightPrefab, bullet.OwnerClientId, shot.groupId, shot.groupSize, pointLight);
+			}
 		}
 
 		private static byte ShotTeam(ulong owner, bool fromBot)
@@ -109,8 +110,6 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 			Vector3 point = bullet.transform.position;
 			hitDistance = DistanceAlongShot(point);
 			LeaveGroupLight();
-			pointLight.transform.position = point;
-			pointLight.enabled = true;
 			impactFrame = Time.frameCount;
 
 			bool overlay = !surface && shooter;
@@ -135,10 +134,15 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 
 		private void LateUpdate()
 		{
-			if (impactFrame >= 0 && impactFrame != Time.frameCount)
+			if (impactFrame >= 0)
 			{
-				pointLight.enabled = false;
-				impactFrame = -1;
+				if (impactFrame == Time.frameCount)
+					BulletPool.Instance.Lights.Offer(pointLight, bullet.transform.position, impact: true);
+				else
+				{
+					pointLight.enabled = false;
+					impactFrame = -1;
+				}
 			}
 
 			if (!laserBody.enabled) return;
@@ -147,7 +151,9 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 			bool flying = float.IsPositiveInfinity(hitDistance);
 			if (flying)
 			{
-				pointLight.transform.position = Vector3.Lerp(pos, prevBulletPosition, 0.5f);
+				Vector3 midpoint = Vector3.Lerp(pos, prevBulletPosition, 0.5f);
+				if (groupLight != null) pointLight.transform.position = midpoint;
+				else BulletPool.Instance.Lights.Offer(pointLight, midpoint);
 				prevBulletPosition = pos;
 			}
 

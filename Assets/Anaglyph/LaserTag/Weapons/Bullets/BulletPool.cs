@@ -13,6 +13,7 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 	/// Fires bullets as local pooled objects. A shot reaches the other headsets as one small message and
 	/// each flies its own copy. The shooter requests damage and the target confirms the impact to everyone.
 	/// </summary>
+	[DefaultExecutionOrder(200)] // resolves lights after both individual and grouped shots have moved
 	public class BulletPool : MonoBehaviour
 	{
 		public static BulletPool Instance { get; private set; }
@@ -21,7 +22,10 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 		[Tooltip("Every bullet a weapon may fire. Shots name their bullet by its place in this list, so it must match on every headset.")]
 		[SerializeField] private Bullet[] prefabs = Array.Empty<Bullet>();
 		[SerializeField, Min(0)] private int prewarmPerPrefab = 20;
+		[SerializeField, Range(0, 16), Tooltip("Maximum simultaneous point lights for flying shots and impacts.")]
+		private int maxShotLights = 6;
 		[SerializeField] private HitMarker hitMarker = new();
+		internal ShotLights Lights { get; private set; }
 
 		private struct ShotMessage
 		{
@@ -39,6 +43,7 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 		private void Awake()
 		{
 			Instance = this;
+			Lights = new ShotLights(maxShotLights);
 
 			pools = new ObjectPool<Bullet>[prefabs.Length];
 			for (int i = 0; i < prefabs.Length; i++)
@@ -186,6 +191,7 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 		private void ClearShots()
 		{
 			hitMarker.Clear();
+			Lights.Clear();
 			// Death effects may have borrowed a bullet without a shot ID.
 			for (int i = 0; i < transform.childCount; i++)
 			{
@@ -198,6 +204,7 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 
 		private void LateUpdate()
 		{
+			Lights.Apply();
 			if (!hitMarker.Active) return;
 			Camera camera = MainXRRig.Camera;
 			if (!camera || !SyncBus.Active || !PlayerHeadsetStatus.LocalViewAligned)

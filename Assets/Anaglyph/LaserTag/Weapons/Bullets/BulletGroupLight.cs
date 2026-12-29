@@ -55,7 +55,6 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 			intensityPerMember = memberLight.intensity;
 			fullGroupRange = memberLight.range;
 			groupLight.color = memberLight.color;
-			groupLight.enabled = true;
 			gameObject.SetActive(true);
 		}
 
@@ -66,6 +65,7 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 
 			activeGroups.Remove(key);
 			idleGroups.Push(this);
+			groupLight.enabled = false;
 			gameObject.SetActive(false);
 		}
 
@@ -76,11 +76,13 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 				positionSum += member.position;
 
 			int liveCount = liveMembers.Count;
-			transform.position = positionSum / liveCount;
-			if (litMembers == liveCount) return;
-			litMembers = liveCount;
-			groupLight.intensity = intensityPerMember * liveCount;
-			groupLight.range = fullGroupRange * liveCount / groupSize;
+			if (litMembers != liveCount)
+			{
+				litMembers = liveCount;
+				groupLight.intensity = intensityPerMember * liveCount;
+				groupLight.range = fullGroupRange * liveCount / groupSize;
+			}
+			BulletPool.Instance.Lights.Offer(groupLight, positionSum / liveCount);
 		}
 	}
 }

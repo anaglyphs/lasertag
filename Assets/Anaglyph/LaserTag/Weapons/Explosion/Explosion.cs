@@ -65,7 +65,6 @@ namespace Anaglyph.LaserTag.Weapons.Explosions
 			this.color = color;
 			flickerSeed = Random.Range(0f, 100f);
 
-			flashLight.enabled = true;
 			flashLight.range = radius * lightRangeScale;
 
 			foreach (ParticleSystem system in particles)
@@ -86,8 +85,9 @@ namespace Anaglyph.LaserTag.Weapons.Explosions
 		private void Animate(float age)
 		{
 			float lightProgress = age / lightSeconds;
-			flashLight.enabled = lightProgress < 1;
-			if (flashLight.enabled)
+			bool lit = LasertagSettings.LightEffectsEnabled && lightProgress < 1;
+			if (flashLight.enabled != lit) flashLight.enabled = lit;
+			if (lit)
 			{
 				float strobe = 1 - lightFlicker * Mathf.PerlinNoise(age * lightFlickerRate, flickerSeed);
 				flashLight.intensity = lightIntensity * lightOverLife.Evaluate(lightProgress) * strobe;
