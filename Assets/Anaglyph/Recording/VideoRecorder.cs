@@ -5,6 +5,7 @@ using System.IO;
 using Unity.Collections;
 using Unity.Profiling;
 using UnityEngine;
+using UnityEngine.Experimental.Rendering;
 using UnityEngine.Rendering;
 
 namespace Anaglyph.Recording
@@ -63,6 +64,7 @@ namespace Anaglyph.Recording
 		private readonly Stopwatch clock = new();
 		private IVideoEncoder encoder;
 		private RenderTexture source;
+		private TextureFormat readbackFormat = TextureFormat.RGBA32;
 		private AudioListenerTap tap;
 		private bool ownsTap;
 		private MicrophoneTap microphone;
@@ -103,7 +105,7 @@ namespace Anaglyph.Recording
 			bool began;
 			try
 			{
-				encoder = CreateEncoder();
+				encoder = CreateEncoder(texture);
 				began = encoder.Begin(path, texture.width, texture.height, framesPerSecond, audioSampleRate, audioChannels,
 					microphone?.SampleRate ?? 0, microphone?.Channels ?? 0);
 			}
@@ -216,7 +218,7 @@ namespace Anaglyph.Recording
 				// A late frame doesn't pull the ones after it early.
 				nextFrameAt = Math.Max(nextFrameAt + frameInterval, now - frameInterval / 2);
 				using ProfilerMarker.AutoScope read = ReadbackMarker.Auto();
-				framesBeingRead.Enqueue((AsyncGPUReadback.Request(source, 0, TextureFormat.RGBA32), now));
+				framesBeingRead.Enqueue((AsyncGPUReadback.Request(source, 0, readbackFormat), now));
 			}
 		}
 
@@ -332,10 +334,15 @@ namespace Anaglyph.Recording
 			_ => 2,
 		};
 
-		private static IVideoEncoder CreateEncoder()
+		private IVideoEncoder CreateEncoder(RenderTexture texture)
 		{
 #if UNITY_IOS && !UNITY_EDITOR
-			return new AppleVideoEncoder();
+			// Metal can render directly in the pixel buffer's channel order.
+			GraphicsFormat format = texture.graphicsFormat;
+			bool bgra = (format is GraphicsFormat.B8G8R8A8_UNorm or GraphicsFormat.B8G8R8A8_SRGB) &&
+			            SystemInfo.IsFormatSupported(format, GraphicsFormatUsage.ReadPixels);
+			readbackFormat = bgra ? TextureFormat.BGRA32 : TextureFormat.RGBA32;
+			return new AppleVideoEncoder(bgra);
 #elif UNITY_ANDROID && !UNITY_EDITOR
 			return new AndroidVideoEncoder();
 #else

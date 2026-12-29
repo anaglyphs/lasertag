@@ -21,8 +21,8 @@ namespace Anaglyph.Recording
 		bool Begin(string filePath, int width, int height, int framesPerSecond, int audioSampleRate, int audioChannels,
 			int microphoneSampleRate, int microphoneChannels);
 
-		/// <summary>One frame of RGBA32 pixels, bottom row first, drawn at <paramref name="seconds"/> after Begin.</summary>
-		bool AppendVideo(NativeArray<byte> rgba, double seconds);
+		/// <summary>One frame of four-byte pixels, bottom row first, drawn at <paramref name="seconds"/> after Begin.</summary>
+		bool AppendVideo(NativeArray<byte> pixels, double seconds);
 
 		/// <summary>Interleaved float samples whose first sample plays at <paramref name="seconds"/> after Begin.</summary>
 		void AppendAudio(AudioTrack track, NativeArray<float> samples, int sampleCount, double seconds);

@@ -19,7 +19,7 @@ namespace Anaglyph.Recording
 		[DllImport("__Internal")] [return: MarshalAs(UnmanagedType.I1)]
 		private static extern bool AnaglyphVideoEncoderCanAcceptAudio(IntPtr handle, int track);
 		[DllImport("__Internal")] [return: MarshalAs(UnmanagedType.I1)]
-		private static extern bool AnaglyphVideoEncoderAppendVideo(IntPtr handle, ref byte rgbaBottomRowFirst, double seconds);
+		private static extern bool AnaglyphVideoEncoderAppendVideo(IntPtr handle, ref byte pixelsBottomRowFirst, double seconds, int bgra);
 		[DllImport("__Internal")] private static extern void AnaglyphVideoEncoderAppendAudio(IntPtr handle, int track, ref float interleaved, int frameCount, double seconds);
 		[DllImport("__Internal")] private static extern void AnaglyphVideoEncoderFinish(IntPtr handle);
 		[DllImport("__Internal")] private static extern int AnaglyphVideoEncoderState(IntPtr handle);
@@ -28,7 +28,10 @@ namespace Anaglyph.Recording
 		[DllImport("__Internal")] private static extern void AnaglyphVideoEncoderRequestSaveAccess();
 
 		private readonly int[] channelsByTrack = new int[3];
+		private readonly bool bgra;
 		private IntPtr handle = AnaglyphVideoEncoderCreate();
+
+		public AppleVideoEncoder(bool bgra) => this.bgra = bgra;
 
 		public static void RequestSaveAccess() => AnaglyphVideoEncoderRequestSaveAccess();
 		public static bool SaveAccessPending => AnaglyphVideoEncoderSaveAccess() == 0;
@@ -48,8 +51,8 @@ namespace Anaglyph.Recording
 			return AnaglyphVideoEncoderBegin(handle, filePath, width, height, framesPerSecond, audioSampleRate, audioChannels, microphoneSampleRate, microphoneChannels);
 		}
 
-		public bool AppendVideo(NativeArray<byte> rgba, double seconds) =>
-			AnaglyphVideoEncoderAppendVideo(handle, ref MemoryMarshal.GetReference(rgba.AsReadOnlySpan()), seconds);
+		public bool AppendVideo(NativeArray<byte> pixels, double seconds) =>
+			AnaglyphVideoEncoderAppendVideo(handle, ref MemoryMarshal.GetReference(pixels.AsReadOnlySpan()), seconds, bgra ? 1 : 0);
 
 		public void AppendAudio(AudioTrack track, NativeArray<float> samples, int sampleCount, double seconds) =>
 			AnaglyphVideoEncoderAppendAudio(handle, (int)track, ref MemoryMarshal.GetReference(samples.AsReadOnlySpan()), sampleCount / channelsByTrack[(int)track], seconds);

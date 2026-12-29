@@ -1,4 +1,4 @@
-// Writes RGBA frames and float audio into an HEVC .mp4 with one AAC track per audio stream, with AVAssetWriter, then adds the file to Photos.
+// Writes BGRA or RGBA frames and float audio into an HEVC .mp4 with one AAC track per audio stream, with AVAssetWriter, then adds the file to Photos.
 #import <AVFoundation/AVFoundation.h>
 #import <Accelerate/Accelerate.h>
 #import <Photos/Photos.h>
@@ -228,7 +228,7 @@ extern "C" void AnaglyphVideoEncoderRequestSaveAccess()
 	return self.state == StateRecording && [self hasAudio:track] && audioInputs[track].readyForMoreMediaData;
 }
 
-- (bool)appendVideo:(const void*)rgbaBottomRowFirst seconds:(double)seconds
+- (bool)appendVideo:(const void*)pixels seconds:(double)seconds bgra:(bool)bgra
 {
 	if (!self.canAcceptVideo) return false;
 
@@ -248,16 +248,27 @@ extern "C" void AnaglyphVideoEncoderRequestSaveAccess()
 	uint8_t* destination = (uint8_t*)CVPixelBufferGetBaseAddress(frame);
 	size_t destinationRowBytes = CVPixelBufferGetBytesPerRow(frame);
 	size_t sourceRowBytes = (size_t)frameWidth * 4;
-	const uint8_t redAndBlueSwapped[4] = { 2, 1, 0, 3 };
-	for (int row = 0; row < frameHeight; row++)
+	vImage_Error result = kvImageNoError;
+	if (bgra)
 	{
-		vImage_Buffer from = { (void*)((const uint8_t*)rgbaBottomRowFirst + (size_t)(frameHeight - 1 - row) * sourceRowBytes), 1, (vImagePixelCount)frameWidth, sourceRowBytes };
-		vImage_Buffer to = { destination + (size_t)row * destinationRowBytes, 1, (vImagePixelCount)frameWidth, destinationRowBytes };
-		vImagePermuteChannels_ARGB8888(&from, &to, redAndBlueSwapped, kvImageNoFlags);
+		vImage_Buffer from = { (void*)pixels, (vImagePixelCount)frameHeight, (vImagePixelCount)frameWidth, sourceRowBytes };
+		vImage_Buffer to = { destination, from.height, from.width, destinationRowBytes };
+		result = vImageVerticalReflect_ARGB8888(&from, &to, kvImageNoFlags);
+	}
+	else
+	{
+		const uint8_t redAndBlueSwapped[4] = { 2, 1, 0, 3 };
+		for (int row = 0; row < frameHeight && result == kvImageNoError; row++)
+		{
+			const uint8_t* source = (const uint8_t*)pixels + (size_t)(frameHeight - 1 - row) * sourceRowBytes;
+			vImage_Buffer from = { (void*)source, 1, (vImagePixelCount)frameWidth, sourceRowBytes };
+			vImage_Buffer to = { destination + (size_t)row * destinationRowBytes, 1, from.width, destinationRowBytes };
+			result = vImagePermuteChannels_ARGB8888(&from, &to, redAndBlueSwapped, kvImageDoNotTile);
+		}
 	}
 	CVPixelBufferUnlockBaseAddress(frame, 0);
 
-	bool accepted = [pixelBuffers appendPixelBuffer:frame withPresentationTime:time];
+	bool accepted = result == kvImageNoError && [pixelBuffers appendPixelBuffer:frame withPresentationTime:time];
 	CVPixelBufferRelease(frame);
 	if (accepted) lastVideoTime = time;
 	else [self fail:writer.error.localizedDescription ?: @"Could not write a video frame"];
@@ -344,9 +355,9 @@ extern "C" bool AnaglyphVideoEncoderCanAcceptVideo(CFTypeRef handle) { return [S
 extern "C" bool AnaglyphVideoEncoderHasAudio(CFTypeRef handle, int track) { return [Session(handle) hasAudio:track]; }
 extern "C" bool AnaglyphVideoEncoderCanAcceptAudio(CFTypeRef handle, int track) { return [Session(handle) canAcceptAudio:track]; }
 
-extern "C" bool AnaglyphVideoEncoderAppendVideo(CFTypeRef handle, const void* rgbaBottomRowFirst, double seconds)
+extern "C" bool AnaglyphVideoEncoderAppendVideo(CFTypeRef handle, const void* pixels, double seconds, int bgra)
 {
-	return [Session(handle) appendVideo:rgbaBottomRowFirst seconds:seconds];
+	return [Session(handle) appendVideo:pixels seconds:seconds bgra:bgra != 0];
 }
 
 extern "C" void AnaglyphVideoEncoderAppendAudio(CFTypeRef handle, int track, const void* interleaved, int frameCount, double seconds)
