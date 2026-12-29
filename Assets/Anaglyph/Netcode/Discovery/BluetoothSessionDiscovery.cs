@@ -25,6 +25,8 @@ namespace Anaglyph.Netcode
 		private const int PayloadIndex = 5;
 		private const int PayloadByteCount = UuidByteCount - PayloadIndex;
 		private const float RefreshSeconds = 0.5f;
+		private const float MaxAdvertiseRetrySeconds = 5f;
+		private const int AdvertiseWarningThreshold = 4;
 		// a headset that just opened the menu wants to find a session at once; one left there for long can wait a few seconds
 		private const float EagerScanSeconds = 30f;
 
@@ -32,6 +34,9 @@ namespace Anaglyph.Netcode
 		private float nextRefresh;
 		private string unadvertisableSession;
 		private float? listeningSince;
+		private string advertisedSession, advertisedUuid;
+		private int advertisingFailures;
+		private float nextAdvertisingAttempt;
 
 		private void Awake()
 		{
@@ -50,7 +55,7 @@ namespace Anaglyph.Netcode
 		private void StopRadio()
 		{
 			beacon?.StopScanning();
-			beacon?.StopAdvertising();
+			StopAdvertising();
 			SessionDiscovery.SetReceiving(this, false);
 			listeningSince = null;
 		}
@@ -74,15 +79,46 @@ namespace Anaglyph.Netcode
 			bool eager = Time.unscaledTime - listeningSince < EagerScanSeconds;
 			SessionDiscovery.SetReceiving(this, listening && beacon.TryStartScanning(UuidPrefix, eager));
 
-			string serviceUuid = activity == SessionDiscoveryActivity.Advertising
-				? ServiceUuidFor(SessionDiscovery.CurrentAdvertisement())
-				: null;
-			if (serviceUuid == null) beacon.StopAdvertising();
-			else beacon.TryStartAdvertising(serviceUuid);
+			if (activity == SessionDiscoveryActivity.Advertising) Advertise(SessionDiscovery.CurrentAdvertisement());
+			else StopAdvertising();
 
 			while (beacon.TryTakeSighting(out string heardUuid))
 				if (TryReadAdvertisement(heardUuid, out string advertisement, out string hostAddress))
 					SessionDiscovery.OnAdvertisementHeard(advertisement, hostAddress);
+		}
+
+		private void StopAdvertising()
+		{
+			beacon?.StopAdvertising();
+			advertisedSession = null;
+			advertisedUuid = null;
+			advertisingFailures = 0;
+			nextAdvertisingAttempt = 0;
+		}
+
+		private void Advertise(string session)
+		{
+			if (session != advertisedSession)
+			{
+				StopAdvertising();
+				advertisedSession = session;
+				advertisedUuid = ServiceUuidFor(session);
+			}
+			if (advertisedUuid == null || Time.unscaledTime < nextAdvertisingAttempt) return;
+			if (beacon.TryStartAdvertising(advertisedUuid))
+			{
+				advertisingFailures = 0;
+				nextAdvertisingAttempt = 0;
+				return;
+			}
+
+			// A first request can still be waiting for Android's success callback.
+			advertisingFailures++;
+			nextAdvertisingAttempt = Time.unscaledTime + Mathf.Min(MaxAdvertiseRetrySeconds,
+				RefreshSeconds * (1 << Mathf.Min(4, advertisingFailures - 1)));
+			if (advertisingFailures % AdvertiseWarningThreshold == 0) beacon.StopAdvertising();
+			if (advertisingFailures == AdvertiseWarningThreshold && session.StartsWith(SessionDiscovery.DirectPrefix))
+				SessionDiscovery.ReportAdvertisingFailure();
 		}
 
 		/// <summary>Null when the advertisement doesn't fit in a UUID: a relay name over 11 bytes, an address that isn't IPv4, or a direct token that isn't 11 bytes of hex.</summary>

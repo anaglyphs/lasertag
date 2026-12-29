@@ -33,6 +33,7 @@ public final class BluetoothBeacon {
     private BluetoothLeAdvertiser advertiser;
     private AdvertiseCallback advertiseCallback;
     private String advertisedServiceUuid;
+    private boolean advertising;
 
     private BluetoothLeScanner scanner;
     private ScanCallback scanCallback;
@@ -43,14 +44,14 @@ public final class BluetoothBeacon {
         this.context = context;
     }
 
-    /** True while the advertisement for this UUID is running or starting. Safe to repeat. */
+    /** True once Android confirms this UUID is on the air. Safe to repeat while starting. */
     public synchronized boolean startAdvertising(String serviceUuid) {
         BluetoothAdapter adapter = enabledAdapter();
         if (adapter == null) {
             forgetAdvertising();
             return false;
         }
-        if (advertiser != null && serviceUuid.equals(advertisedServiceUuid)) return true;
+        if (advertiser != null && serviceUuid.equals(advertisedServiceUuid)) return advertising;
 
         stopAdvertising();
         try {
@@ -70,6 +71,13 @@ public final class BluetoothBeacon {
 
             AdvertiseCallback newCallback = new AdvertiseCallback() {
                 @Override
+                public void onStartSuccess(AdvertiseSettings settingsInEffect) {
+                    synchronized (BluetoothBeacon.this) {
+                        if (advertiseCallback == this) advertising = true;
+                    }
+                }
+
+                @Override
                 public void onStartFailure(int errorCode) {
                     Log.w(TAG, "advertising failed with code " + errorCode);
                     synchronized (BluetoothBeacon.this) {
@@ -78,13 +86,14 @@ public final class BluetoothBeacon {
                 }
             };
 
-            newAdvertiser.startAdvertising(settings, data, newCallback);
             advertiser = newAdvertiser;
             advertiseCallback = newCallback;
             advertisedServiceUuid = serviceUuid;
-            return true;
+            newAdvertiser.startAdvertising(settings, data, newCallback);
+            return advertising;
         } catch (RuntimeException exception) {
             Log.w(TAG, "advertising threw " + exception);
+            forgetAdvertising();
             return false;
         }
     }
@@ -182,6 +191,7 @@ public final class BluetoothBeacon {
     }
 
     private void forgetAdvertising() {
+        advertising = false;
         advertiser = null;
         advertiseCallback = null;
         advertisedServiceUuid = null;

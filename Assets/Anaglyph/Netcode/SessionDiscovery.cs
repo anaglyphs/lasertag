@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Unity.Netcode;
 using Unity.Netcode.Transports.UTP;
@@ -49,6 +50,7 @@ namespace Anaglyph.Netcode
 		private static readonly HashSet<string> refusedAnnouncements = new();
 
 		public static SessionDiscoveryActivity Activity { get; private set; }
+		public static event Action AdvertisingFailed = delegate { };
 
 		/// <summary>Why the nearby session heard most recently could not be joined, while it is still being heard.</summary>
 		public static UnjoinableSessionReason UnjoinableSessionNearby =>
@@ -60,6 +62,22 @@ namespace Anaglyph.Netcode
 		public static bool IsListening => Activity == SessionDiscoveryActivity.Listening && receivers.Count > 0;
 
 		private static readonly HashSet<object> receivers = new();
+
+		[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+		private static void ResetStatics()
+		{
+			Activity = SessionDiscoveryActivity.Disabled;
+			AdvertisingFailed = delegate { };
+			reconnectDelay = MinReconnectDelay;
+			nextConnectAllowedTime = 0;
+			lastUnjoinableReason = UnjoinableSessionReason.None;
+			lastUnjoinableHeardTime = float.NegativeInfinity;
+			announcementJoinedLast = null;
+			refusedAnnouncements.Clear();
+			receivers.Clear();
+		}
+
+		internal static void ReportAdvertisingFailure() => AdvertisingFailed.Invoke();
 
 		/// <summary>Each way of hearing announcements reports whether it can hear them right now.</summary>
 		internal static void SetReceiving(object receiver, bool receiving)
@@ -157,7 +175,7 @@ namespace Anaglyph.Netcode
 
 			NetworkState network = NetworkConnectivityTest.GetNetworkState();
 			if (network == NetworkState.WifiOff) return UnjoinableSessionReason.WifiOff;
-			if (message.StartsWith(LanPrefix) && network < NetworkState.LocalNetworkOnly)
+			if (message.StartsWith(LanPrefix) && !NetworkConnectivityTest.HasLocalNetwork)
 				return UnjoinableSessionReason.NoLocalNetwork;
 			if (message.StartsWith(RelayPrefix) && network != NetworkState.FullInternet)
 				return UnjoinableSessionReason.NoInternet;
