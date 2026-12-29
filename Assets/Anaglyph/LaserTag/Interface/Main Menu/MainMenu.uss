@@ -77,15 +77,13 @@
 }
 
 #touch-plus-controls .unity-label {
+	position: absolute;
+	left: 50%;
+	top: 50%;
 	margin: 0;
-	padding: 6px 0;
-	min-height: 48px;
-	white-space: normal;
-	-unity-text-align: middle-right;
-}
-
-#touch-plus-controls.left-hand .unity-label {
-	-unity-text-align: middle-left;
+	padding: 0;
+	white-space: nowrap;
+	-unity-text-align: middle-center;
 }
 
 .player-ui .action-list {

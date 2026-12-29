@@ -10,7 +10,6 @@ GameObject:
   m_Component:
   - component: {fileID: 1595266721863862882}
   - component: {fileID: 5954975212584214067}
-  - component: {fileID: 4236216086306581687}
   - component: {fileID: 8673423505586232967}
   m_Layer: 5
   m_Name: MapEditorControlsHUD
@@ -57,19 +56,6 @@ MonoBehaviour:
   m_PivotReferenceSize: 1
   m_Pivot: 0
   m_WorldSpaceCollider: {fileID: 0}
---- !u!114 &4236216086306581687
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 6545356426890864342}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 39c7d15e1d5ed4e35b859aa314641a4a, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Anaglyph.Lasertag::Anaglyph.Lasertag.HandHUDPositioner
-  horizontalOffset: 0.13
 --- !u!114 &8673423505586232967
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -82,7 +68,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 5ca11b28945b946b292a6069659e0c62, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Anaglyph.Lasertag::Anaglyph.LaserTag.MapEditor.MapEditorControlsHUD
-  positioner: {fileID: 4236216086306581687}
+  fallbackOffset: 0.13
   thumbstick: {x: 0.00642, y: -0.02022, z: 0.0594}
   secondaryButton: {x: -0.01544, y: -0.01918, z: 0.05262}
   trigger: {x: -0.01188, y: -0.04652, z: 0.05637}
