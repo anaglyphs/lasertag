@@ -6,7 +6,7 @@ using UnityEngine.XR.OpenXR.NativeTypes;
 
 namespace Anaglyph.XR
 {
-	/// <summary>Projects passthrough onto one tracked mesh above the reconstructed camera layer.</summary>
+	/// <summary>Projects passthrough onto one tracked mesh over the scene.</summary>
 	public sealed partial class PassthroughStylingFeature
 	{
 		private const string TriangleMeshExtension = "XR_FB_triangle_mesh";
@@ -105,7 +105,7 @@ namespace Anaglyph.XR
 				lock (current)
 				{
 					FrameEndInfo augmented = frame;
-					if (current == surface && !projectionFailed && current.InsertAfterBackground(ref augmented, transform))
+					if (current == surface && !projectionFailed && current.AppendOverlay(ref augmented, transform))
 					{
 						XrResult result = EndFrameWithMask(session, ref augmented);
 						current.submitted = (int)result >= 0;
@@ -238,23 +238,21 @@ namespace Anaglyph.XR
 				}
 			}
 
-			public bool InsertAfterBackground(ref FrameEndInfo frame, GeometryTransform transform)
+			public bool AppendOverlay(ref FrameEndInfo frame, GeometryTransform transform)
 			{
 				// OpenXR owns the incoming array. Preserve all layers and extension chains in order.
 				if (frame.layerCount >= MaxLayers) return false;
-				int count = 0;
-				bool inserted = false;
+				bool hasBackground = false;
 				for (int i = 0; i < frame.layerCount; i++)
 				{
 					IntPtr entry = Marshal.ReadIntPtr(frame.layers, i * IntPtr.Size);
-					Marshal.WriteIntPtr(layerList, count++ * IntPtr.Size, entry);
-					if (inserted || Marshal.ReadInt32(entry) != (int)XrStructureType.CompositionLayerPassthroughFB)
-						continue;
-					if (unchecked((ulong)Marshal.ReadInt64(entry, LayerOffset)) != background) continue;
-					Marshal.WriteIntPtr(layerList, count++ * IntPtr.Size, composition);
-					inserted = true;
+					Marshal.WriteIntPtr(layerList, i * IntPtr.Size, entry);
+					if (Marshal.ReadInt32(entry) == (int)XrStructureType.CompositionLayerPassthroughFB &&
+						unchecked((ulong)Marshal.ReadInt64(entry, LayerOffset)) == background)
+						hasBackground = true;
 				}
-				if (!inserted) return false;
+				if (!hasBackground) return false;
+				Marshal.WriteIntPtr(layerList, (int)frame.layerCount * IntPtr.Size, composition);
 
 				transform.time = frame.displayTime;
 				if (!Succeeded(projectionApi.setTransform(geometry, ref transform), "xrGeometryInstanceSetTransformFB"))

@@ -54,7 +54,7 @@ namespace Anaglyph.LaserTag.MapEditor
 		private Color? projectionTint;
 		private Label projectionDepth;
 		private double? comparisonStart;
-		private Mesh[] comparisonGrids;
+		private Mesh[] comparisonMeshes;
 		private int comparisonStep = -1;
 		private string comparisonLabel;
 		private string inactiveLabel;
@@ -125,8 +125,8 @@ namespace Anaglyph.LaserTag.MapEditor
 
 		private void OnDestroy()
 		{
-			if (comparisonGrids == null) return;
-			foreach (Mesh grid in comparisonGrids) Destroy(grid);
+			if (comparisonMeshes == null) return;
+			foreach (Mesh mesh in comparisonMeshes) Destroy(mesh);
 		}
 
 		private void StopDepthComparison()
@@ -201,28 +201,33 @@ namespace Anaglyph.LaserTag.MapEditor
 		private void ShowDepthComparison()
 		{
 			// The last two grids straddle the Touch Plus model's 4,281 vertices.
-			comparisonGrids ??= new Mesh[] { CreateGrid(1), CreateGrid(4), CreateGrid(16), CreateGrid(64), CreateGrid(65) };
+			comparisonMeshes ??= new Mesh[]
+			{
+				CreateTriangle(false), CreateGrid(1), CreateTriangle(true),
+				CreateGrid(4), CreateGrid(16), CreateGrid(64), CreateGrid(65)
+			};
 			const double secondsPerDepth = 2.0;
 			comparisonStart ??= Time.unscaledTimeAsDouble;
 			double elapsed = Time.unscaledTimeAsDouble - comparisonStart.Value;
-			int step = (int)(elapsed / secondsPerDepth) % (comparisonGrids.Length * 2);
-			Mesh grid = comparisonGrids[step / 2];
+			int step = (int)(elapsed / secondsPerDepth) % (comparisonMeshes.Length * 2);
+			Mesh mesh = comparisonMeshes[step / 2];
 			bool near = step % 2 == 0;
 			if (step != comparisonStep)
 			{
-				// A rejected mesh must not disable the following density.
+				// A rejected mesh must not disable the next surface.
 				if (comparisonStep < 0 || step / 2 != comparisonStep / 2)
 					PassthroughStylingFeature.ClearProjectedSurface();
 				comparisonStep = step;
 				string depth = near ? "30 cm" : "2 m";
-				comparisonLabel = $"{depth}   {grid.GetIndexCount(0) / 3} tris";
+				uint triangles = mesh.GetIndexCount(0) / 3;
+				comparisonLabel = triangles == 1 ? $"{depth}   1 tri" : $"{depth}   {triangles} tris";
 				inactiveLabel = comparisonLabel + "\nSPP inactive";
 			}
 
 			float distance = near ? 0.3f : 2f;
 			Transform head = MainXRRig.Camera.transform;
 			Pose plane = new(head.localPosition + head.localRotation * Vector3.forward * distance, head.localRotation);
-			bool submitted = PassthroughStylingFeature.ProjectSurface(grid,
+			bool submitted = PassthroughStylingFeature.ProjectSurface(mesh,
 				Matrix4x4.Scale(new Vector3(0.8f, 0.4f, 1f)), plane, distance, projectionTint);
 
 			HUDElement.SetDisplayed(callouts, false);
@@ -230,6 +235,23 @@ namespace Anaglyph.LaserTag.MapEditor
 			transform.SetPositionAndRotation(head.TransformPoint(0, 0.21f, 0.8f), head.rotation);
 			// The first submission result arrives on the render thread after the mesh changes.
 			projectionDepth.text = submitted || elapsed % (2 * secondsPerDepth) < 0.15 ? comparisonLabel : inactiveLabel;
+		}
+
+		private static Mesh CreateTriangle(bool folded)
+		{
+			Vector3 left = new(-0.5f, -0.5f, 0);
+			Vector3 top = new(0, 0.5f, 0);
+			Vector3 right = new(0.5f, -0.5f, 0);
+			if (!folded)
+				return new Mesh { name = "SPP triangle", vertices = new[] { left, top, right }, triangles = new[] { 0, 1, 2 } };
+
+			// The rim stays at the labeled depth. The common tip sits 20% closer to the viewer.
+			return new Mesh
+			{
+				name = "SPP folded triangle",
+				vertices = new[] { left, top, right, new Vector3(0, 0, -0.2f) },
+				triangles = new[] { 0, 1, 3, 1, 2, 3, 2, 0, 3 }
+			};
 		}
 
 		private static Mesh CreateGrid(int divisions)
