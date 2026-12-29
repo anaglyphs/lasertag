@@ -257,6 +257,8 @@ namespace Anaglyph.XR.SharedSpaces
 		public uint Owner { get; private set; }
 
 		public int KnotCount => knots.Length;
+		/// <summary>Changes to the knots, edges and solved poses included in a saved graph.</summary>
+		public int Revision { get; private set; }
 		public int EdgeCount => edges.Length;
 		public int PairsTried { get; private set; }
 		public int Solves { get; private set; }
@@ -315,6 +317,7 @@ namespace Anaglyph.XR.SharedSpaces
 		/// <summary>Everything measured so far is gone with the map it was measured on; the track's nodes go back to where they were placed.</summary>
 		public void Clear()
 		{
+			Revision++;
 			edgeHandle.Complete();
 			solveHandle.Complete();
 			edgeInFlight = false;
@@ -362,6 +365,7 @@ namespace Anaglyph.XR.SharedSpaces
 		public void Forget(uint owner)
 		{
 			if (owner == Owner || !forgottenOwners.Add(owner)) return;
+			Revision++;
 			solveHandle.Complete();
 			solving = false;
 
@@ -538,6 +542,7 @@ namespace Anaglyph.XR.SharedSpaces
 
 		private int AddKnot(ulong key, float3 origin, float path, int previous, double4 transform, bool isFixed)
 		{
+			Revision++;
 			int index = knots.Length;
 			knots.Add(new KeyframeGraphKnot { origin = origin, path = path, previous = previous, next = -1, isFixed = isFixed });
 			state.Add(transform);
@@ -635,6 +640,7 @@ namespace Anaglyph.XR.SharedSpaces
 			}
 			else edges.Add(e);
 			edgesSinceSolve++;
+			Revision++;
 			return true;
 		}
 
@@ -736,7 +742,11 @@ namespace Anaglyph.XR.SharedSpaces
 			foreach (PoseMessage pose in poses)
 			{
 				bool held = knotByKey.TryGetValue(pose.key, out int index);
-				if (held) state[index] = pose.transform;
+				if (held)
+				{
+					if (math.any((float4)state[index] != pose.transform)) Revision++;
+					state[index] = pose.transform;
+				}
 				else if (!IsForgotten(KnotKeys.Owner(pose.key))) solvedAhead[pose.key] = pose.transform;
 				if (KnotKeys.Owner(pose.key) != Owner)
 				{
@@ -1603,6 +1613,7 @@ namespace Anaglyph.XR.SharedSpaces
 					after = new double4(cosine * offset.x + sine * offset.z + after.x, offset.y + after.y, -sine * offset.x + cosine * offset.z + after.z, before.w + turned);
 				}
 				float4 now = (float4)after;
+				if (math.any((float4)before != now)) Revision++;
 				float3 placedNow = Pose4.RotateY(origin, now.w) + now.xyz;
 				moved = math.max(moved, math.distance(Pose4.RotateY(origin, (float)before.w) + (float3)before.xyz, placedNow));
 				state[k] = after;

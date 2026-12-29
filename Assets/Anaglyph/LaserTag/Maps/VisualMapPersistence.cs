@@ -24,7 +24,7 @@ namespace Anaglyph.LaserTag.Maps
 		private readonly SpaceStore store;
 		private VisualVocabulary vocabulary;
 		private bool vocabularyLooked;
-		private int savedRevision = -1;
+		private (int map, int graph) savedRevision = (-1, -1);
 		private string savedSpace;
 		private float lastSave = float.NegativeInfinity;
 		private CancellationTokenSource autosave;
@@ -32,7 +32,7 @@ namespace Anaglyph.LaserTag.Maps
 		// always gets through, and the sequence numbers decide which write is the file
 		private int writesInFlight;
 		private int writeSequence;
-		private int writtenSequence;
+		private readonly Dictionary<string, int> writtenSequences = new();
 		private int recordedSequence;
 		private readonly object commitLock = new();
 		// what was loaded for the current space: a live map smaller than that is a fresh one
@@ -157,7 +157,7 @@ namespace Anaglyph.LaserTag.Maps
 			if (!CanSave(space, provider, map)) return;
 			if (force || synchronous)
 			{
-				SaveSnapshot(space, map, provider.SnapshotMap(), synchronous);
+				SaveSnapshot(space, map, provider.Graph.Revision, provider.SnapshotMap(), synchronous);
 				return;
 			}
 
@@ -166,12 +166,19 @@ namespace Anaglyph.LaserTag.Maps
 			AutosaveAsync(space, provider, map, autosave).RunUntilCancelled();
 		}
 
-		private bool CanSave(Space space, VisualColocationConstraintProvider provider, VisualMap map)
+		private bool CanSave(Space space, VisualColocationConstraintProvider provider, VisualMap map) =>
+			CanSaveScan(space) && (space.id != savedSpace || (map.Revision, provider.Graph.Revision) != savedRevision);
+
+		/// <summary>The scan belongs to a verified frame, even if its visual map has not changed.</summary>
+		public bool CanSaveScan(Space space)
 		{
+			VisualLocalizer localizer = VisualLocalizer.Instance;
+			VisualColocationConstraintProvider provider = VisualColocationConstraintProvider.Instance;
+			if (space == null || localizer == null || provider == null || provider.SavedMapIsLoading) return false;
 			if (provider.Alignment.CurrentPhase != CanonAlignment.Phase.Aligned || provider.AlignmentUnconfirmed) return false;
+			VisualMap map = localizer.Map;
 			if (map.LandmarkCount < MinLandmarks || space.id == unverifiedSpace) return false;
-			if (space.id == loadedSpace && map.Count < loadedKeyframes) return false;
-			return map.Revision != savedRevision || space.id != savedSpace;
+			return space.id != loadedSpace || map.Count >= loadedKeyframes;
 		}
 
 		public void CancelAutosave()
@@ -189,7 +196,7 @@ namespace Anaglyph.LaserTag.Maps
 				string frameId = space.frameId;
 				VisualMapData data = await provider.SnapshotMapAsync(pending.Token);
 				if (data == null || pending.IsCancellationRequested || frameId != space.frameId) return;
-				if (CanSave(space, provider, map)) SaveSnapshot(space, map, data, false);
+				if (CanSave(space, provider, map)) SaveSnapshot(space, map, provider.Graph.Revision, data, false);
 			}
 			finally
 			{
@@ -198,7 +205,7 @@ namespace Anaglyph.LaserTag.Maps
 			}
 		}
 
-		private void SaveSnapshot(Space space, VisualMap map, VisualMapData data, bool synchronous)
+		private void SaveSnapshot(Space space, VisualMap map, int graphRevision, VisualMapData data, bool synchronous)
 		{
 			data.frameId = space.frameId;
 			data.savedTicks = DateTime.UtcNow.Ticks;
@@ -206,7 +213,7 @@ namespace Anaglyph.LaserTag.Maps
 			List<VisualKeyframe> sources = new(map.Keyframes);
 			for (int i = 0; i < sources.Count && i < data.keyframes.Count; i++)
 				if (probeCache.TryGetValue(sources[i], out ulong[] probe)) data.keyframes[i].probe = probe;
-			int revision = map.Revision;
+			(int map, int graph) revision = (map.Revision, graphRevision);
 			int sequence = ++writeSequence;
 			bool mayBuildVocabulary = writesInFlight == 0;
 			lastSave = Time.realtimeSinceStartup;
@@ -229,7 +236,7 @@ namespace Anaglyph.LaserTag.Maps
 			}
 		}
 
-		private async Awaitable WriteAsync(VisualMapData data, string path, int sequence, int revision, string spaceId,
+		private async Awaitable WriteAsync(VisualMapData data, string path, int sequence, (int map, int graph) revision, string spaceId,
 			List<VisualKeyframe> sources, bool mayBuildVocabulary)
 		{
 			writesInFlight++;
@@ -250,14 +257,14 @@ namespace Anaglyph.LaserTag.Maps
 				if (v != null) vocabulary = v;
 				if (landed) Record(true, sequence, sources, data, revision, spaceId);
 				// a vocabulary was built for a file that lost the race: the newer file has no probes yet
-				else if (!hadVocabulary && v != null) savedRevision = -1;
+				else if (!hadVocabulary && v != null) savedRevision = (-1, -1);
 			}
 			catch (Exception e) { Debug.LogException(e); }
 			finally { writesInFlight--; }
 		}
 
 		// the record follows the newest write that is the file; an older one landing later leaves it
-		private void Record(bool landed, int sequence, List<VisualKeyframe> sources, VisualMapData data, int revision, string spaceId)
+		private void Record(bool landed, int sequence, List<VisualKeyframe> sources, VisualMapData data, (int map, int graph) revision, string spaceId)
 		{
 			if (!landed || sequence < recordedSequence) return;
 			recordedSequence = sequence;
@@ -317,13 +324,13 @@ namespace Anaglyph.LaserTag.Maps
 		{
 			lock (commitLock)
 			{
-				if (sequence < writtenSequence)
+				if (writtenSequences.TryGetValue(path, out int written) && sequence < written)
 				{
 					File.Delete(temp);
 					return false;
 				}
 				SpaceStore.ReplaceFile(temp, path);
-				writtenSequence = sequence;
+				writtenSequences[path] = sequence;
 				return true;
 			}
 		}
@@ -367,12 +374,26 @@ namespace Anaglyph.LaserTag.Maps
 #endif
 			VisualLocalizer localizer = VisualLocalizer.Instance;
 			VisualColocationConstraintProvider provider = VisualColocationConstraintProvider.Instance;
-			unverifiedSpace = space != null && HasMap(space) ? space.id : null;
-			if (unverifiedSpace == null || localizer == null || provider == null) return;
+			bool guessed = space != null && isGuessed != null && isGuessed(space);
+			unverifiedSpace = guessed || HasMap(space) ? space.id : null;
+			if (unverifiedSpace == null) return;
+			if (localizer == null || provider == null)
+			{
+				if (!guessed) return;
+				await Awaitable.NextFrameAsync();
+				if (!token.IsCancellationRequested) failed?.Invoke(space);
+				return;
+			}
 			string path = store.VisualMapPath(space.id);
 
+			void Unavailable()
+			{
+				if (token.IsCancellationRequested) return;
+				if (guessed) failed?.Invoke(space);
+				else Verified(space);
+			}
+
 			VisualMapData data;
-			bool guessed;
 			bool relocalizing;
 			// Keep the initial frame private until the saved map takes over.
 			mapsLoading++;
@@ -395,28 +416,33 @@ namespace Anaglyph.LaserTag.Maps
 				catch (Exception e)
 				{
 					Debug.LogException(e);
-					if (!token.IsCancellationRequested) Verified(space);
+					Unavailable();
 					return;
 				}
 
-				if (token.IsCancellationRequested || !localizer || !provider) return;
-				// an unreadable map, or one of another frame, has nothing to protect: a fresh one replaces it
+				if (token.IsCancellationRequested) return;
+				if (!localizer || !provider)
+				{
+					if (guessed) Unavailable();
+					return;
+				}
+				// Only an explicitly selected room can start a fresh map without evidence of its location.
 				if (data == null)
 				{
 					Debug.LogWarning($"[{nameof(VisualMapPersistence)}] {path} is not a map: ignored");
-					Verified(space);
+					Unavailable();
 					return;
 				}
 				if (data.frameId != space.frameId)
 				{
 					Debug.Log($"[{nameof(VisualMapPersistence)}] the saved map is in another frame than the space: ignored");
-					Verified(space);
+					Unavailable();
 					return;
 				}
 				if (data.landmarks.Count < MinLandmarks)
 				{
 					Debug.Log($"[{nameof(VisualMapPersistence)}] the saved map has {data.landmarks.Count} landmarks, too few to relocalize against: ignored");
-					Verified(space);
+					Unavailable();
 					return;
 				}
 				try
@@ -426,23 +452,37 @@ namespace Anaglyph.LaserTag.Maps
 						await Awaitable.WaitForSecondsAsync(0.25f, token);
 				}
 				catch (OperationCanceledException) { return; }
-				if (!localizer || !provider) return;
+				if (token.IsCancellationRequested) return;
+				if (!localizer || !provider)
+				{
+					if (guessed) Unavailable();
+					return;
+				}
 				if (provider.Alignment.CurrentPhase != CanonAlignment.Phase.Aligned)
 				{
 					Debug.Log($"[{nameof(VisualMapPersistence)}] the rig took no alignment in {AlignTimeout:F0} s ({provider.Alignment.CurrentPhase}): the saved map for space {space.id} is not loaded, and not replaced");
 					provider.Note($"Map: {space.name} not loaded, the rig took no alignment in {AlignTimeout:F0} s");
+					if (guessed) Unavailable();
 					return;
 				}
 
 				// whatever was mapped since the space came up is in a frame about to be replaced
-				if (!provider.RestoreMap(data))
+				bool restored;
+				try { restored = provider.RestoreMap(data); }
+				catch (Exception e)
+				{
+					Debug.LogException(e);
+					provider.ClearMap();
+					Unavailable();
+					return;
+				}
+				if (!restored)
 				{
 					Debug.LogWarning($"[{nameof(VisualMapPersistence)}] {path} has no graph: ignored");
-					Verified(space);
+					Unavailable();
 					return;
 				}
 
-				guessed = isGuessed != null && isGuessed(space);
 				relocalizing = provider.RelocalizeAgainstMap(guessed);
 			}
 			finally
@@ -451,7 +491,7 @@ namespace Anaglyph.LaserTag.Maps
 				if (provider) provider.SavedMapIsLoading = mapsLoading > 0;
 			}
 
-			savedRevision = localizer.Map.Revision;
+			savedRevision = (localizer.Map.Revision, provider.Graph.Revision);
 			savedSpace = space.id;
 			loadedSpace = space.id;
 			loadedKeyframes = localizer.Map.Count;
@@ -469,7 +509,8 @@ namespace Anaglyph.LaserTag.Maps
 			if (!relocalizing)
 			{
 				// a device with no rig is in the space's frame already, as the map is
-				if (!provider.IsAvailable) RelocalizedAgainst(space);
+				if (guessed) Unavailable();
+				else if (!provider.IsAvailable) RelocalizedAgainst(space);
 				else Debug.Log($"[{nameof(VisualMapPersistence)}] couldn't relocalize against the saved map for space {space.id}: it is not replaced");
 				return;
 			}
@@ -484,10 +525,10 @@ namespace Anaglyph.LaserTag.Maps
 			provider.PlaceUnfamiliar += OnPlaceUnfamiliar;
 			try
 			{
-				while (Time.realtimeSinceStartup < deadline)
+				while (provider.KeepFrame || Time.realtimeSinceStartup < deadline)
 				{
 					await Awaitable.WaitForSecondsAsync(0.5f, token);
-					if (!provider) return;
+					if (token.IsCancellationRequested || !provider || !localizer) return;
 					if (provider.Alignment.CurrentPhase != CanonAlignment.Phase.Relocalizing)
 					{
 						if (provider.Alignment.CurrentPhase == CanonAlignment.Phase.Aligned && !placeUnfamiliar) RelocalizedAgainst(space);
@@ -496,7 +537,7 @@ namespace Anaglyph.LaserTag.Maps
 					if (localizer.Map.Count >= loadedKeyframes / 2 || restores >= 3) continue;
 					restores++;
 					provider.RestoreMap(data);
-					savedRevision = localizer.Map.Revision;
+					savedRevision = (localizer.Map.Revision, provider.Graph.Revision);
 					Debug.Log($"[{nameof(VisualMapPersistence)}] the loaded map was cleared while relocalizing: restored ({restores})");
 				}
 			}
@@ -506,7 +547,7 @@ namespace Anaglyph.LaserTag.Maps
 				if (provider) provider.PlaceUnfamiliar -= OnPlaceUnfamiliar;
 			}
 
-			if (provider.Alignment.CurrentPhase != CanonAlignment.Phase.Relocalizing) return;
+			if (token.IsCancellationRequested || !provider || provider.KeepFrame || provider.Alignment.CurrentPhase != CanonAlignment.Phase.Relocalizing) return;
 			Debug.Log($"[{nameof(VisualMapPersistence)}] the saved map didn't relocalize in {timeout:F0} s: starting a fresh one ({provider.LastAttemptDescription})");
 			provider.Note($"Map: {space.name} didn't relocalize in {timeout:F0} s");
 			localizer.Map.Clear();
@@ -526,10 +567,18 @@ namespace Anaglyph.LaserTag.Maps
 		}
 
 		/// <summary>Forgets what was saved: the next unforced save writes.</summary>
-		public void Invalidate()
+		public void Invalidate(bool changingFrame = false)
 		{
 			CancelAutosave();
-			savedRevision = -1;
+			savedRevision = (-1, -1);
+			// Writes for the old frame may still land on disk, but cannot retain its keyframes here.
+			recordedSequence = writeSequence + 1;
+			probeCache.Clear();
+			if (!changingFrame) return;
+			loadedSpace = null;
+			unverifiedSpace = null;
+			savedSpace = null;
+			lastSave = float.NegativeInfinity;
 		}
 	}
 }

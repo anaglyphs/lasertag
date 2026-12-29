@@ -91,6 +91,9 @@ namespace Anaglyph.XR.VisualLocalization
 
 		private const int LandmarkNotLookedUp = -2, SightsNothing = -1;
 
+		// Retired ids can outnumber the live map many times over on a long walk.
+		private static bool UseDenseIndex(int idLimit, int count) => idLimit <= Math.Max(1024, 4 * count);
+
 		/// <summary>
 		/// The map as it stands, in the storage frame <paramref name="toStorage"/> maps world
 		/// poses into (<paramref name="toStorageRotation"/> its rotation alone, for directions).
@@ -114,14 +117,20 @@ namespace Anaglyph.XR.VisualLocalization
 
 			// Live updates often send just one view, even after the map has retired many landmark ids.
 			using PooledObject<Dictionary<int, int>> lease = DictionaryPool<int, int>.Get(out Dictionary<int, int> selectedIds);
-			int[] snapshotIds = only == null ? new int[map.LandmarkIdLimit] : null;
-			if (only == null && raw != null)
+			int[] snapshotIds = only == null && UseDenseIndex(map.LandmarkIdLimit, map.LandmarkCount)
+				? new int[map.LandmarkIdLimit] : null;
+			bool indexAll = only == null && raw != null;
+			if (indexAll)
 			{
 				// A full save visits every live landmark. Index their owner ids in one pass.
-				Array.Fill(snapshotIds, SightsNothing);
+				if (snapshotIds != null) Array.Fill(snapshotIds, SightsNothing);
 				foreach (Landmark landmark in map.Landmarks)
-					if (landmark.references > 0 && landmark.IsUsable)
-						snapshotIds[landmark.id] = AddLandmark(data, map, landmark, toStorage, toStorageRotation, raw, wireNode);
+				{
+					if (landmark.references <= 0 || !landmark.IsUsable) continue;
+					int sighted = AddLandmark(data, map, landmark, toStorage, toStorageRotation, raw, wireNode);
+					if (snapshotIds != null) snapshotIds[landmark.id] = sighted;
+					else selectedIds.Add(landmark.id, sighted);
+				}
 			}
 			else if (snapshotIds != null) Array.Fill(snapshotIds, LandmarkNotLookedUp);
 
@@ -130,6 +139,7 @@ namespace Anaglyph.XR.VisualLocalization
 				if (id < 0) return SightsNothing;
 				if (snapshotIds != null && snapshotIds[id] != LandmarkNotLookedUp) return snapshotIds[id];
 				if (snapshotIds == null && selectedIds.TryGetValue(id, out int found)) return found;
+				if (indexAll) return SightsNothing;
 				int sighted = map.TryGetLandmark(id, out Landmark landmark) && landmark.IsUsable
 					? AddLandmark(data, map, landmark, toStorage, toStorageRotation, raw, wireNode)
 					: SightsNothing;
@@ -138,7 +148,7 @@ namespace Anaglyph.XR.VisualLocalization
 				return sighted;
 			}
 
-			int[] indexedIds = only == null && raw != null ? snapshotIds : null;
+			int[] indexedIds = indexAll ? snapshotIds : null;
 			Func<int, int> resolve = SnapshotId;
 			foreach (VisualKeyframe k in only ?? map.Keyframes)
 			{
@@ -156,11 +166,14 @@ namespace Anaglyph.XR.VisualLocalization
 			int generation = map.Generation;
 			VisualMapData data = new();
 			int[] snapshotIds = Array.Empty<int>();
+			Dictionary<int, int> sparseIds = null;
+			int SparseId(int id) => sparseIds.TryGetValue(id, out int sighted) ? sighted : SightsNothing;
 			// Reuse the large landmark buffer on retries. A busy map can wait for the next save.
 			for (int attempt = 0; attempt < 3; attempt++)
 			{
 				int revision = map.Revision;
 				int viewCount = map.Count, landmarkCount = map.LandmarkCount, idLimit = map.LandmarkIdLimit;
+				bool dense = UseDenseIndex(idLimit, landmarkCount);
 				await Awaitable.BackgroundThreadAsync();
 				try
 				{
@@ -169,8 +182,16 @@ namespace Anaglyph.XR.VisualLocalization
 					data.landmarks.Clear();
 					if (data.keyframes.Capacity < viewCount) data.keyframes.Capacity = viewCount;
 					if (data.landmarks.Capacity < landmarkCount) data.landmarks.Capacity = landmarkCount;
-					if (snapshotIds.Length < idLimit) snapshotIds = new int[idLimit];
-					Array.Fill(snapshotIds, SightsNothing);
+					if (dense)
+					{
+						if (snapshotIds.Length < idLimit) snapshotIds = new int[idLimit];
+						Array.Fill(snapshotIds, SightsNothing);
+					}
+					else
+					{
+						sparseIds ??= new Dictionary<int, int>(landmarkCount);
+						sparseIds.Clear();
+					}
 				}
 				finally
 				{
@@ -180,6 +201,7 @@ namespace Anaglyph.XR.VisualLocalization
 				if (map.Generation != generation) return null;
 				if (map.Revision != revision) continue;
 
+				Func<int, int> resolve = dense ? null : SparseId;
 				using IEnumerator<Landmark> landmarks = map.Landmarks.GetEnumerator();
 				bool indexed = false;
 				while (true)
@@ -204,14 +226,18 @@ namespace Anaglyph.XR.VisualLocalization
 
 						Landmark landmark = landmarks.Current;
 						if (landmark.references > 0 && landmark.IsUsable)
-							snapshotIds[landmark.id] = AddLandmark(data, map, landmark, null, Quaternion.identity, raw, wireNode);
+						{
+							int sighted = AddLandmark(data, map, landmark, null, Quaternion.identity, raw, wireNode);
+							if (dense) snapshotIds[landmark.id] = sighted;
+							else sparseIds.Add(landmark.id, sighted);
+						}
 						if (++visited % 128 == 0 && Stopwatch.GetTimestamp() >= deadline) break;
 					}
 
 					while (indexed && data.keyframes.Count < map.Count && Stopwatch.GetTimestamp() < deadline)
 					{
 						VisualKeyframe k = map.Keyframes[data.keyframes.Count];
-						data.keyframes.Add(CopyKeyframe(k, raw(k.node, k.cameraInNode), wireNode(k.node), snapshotIds, null));
+						data.keyframes.Add(CopyKeyframe(k, raw(k.node, k.cameraInNode), wireNode(k.node), dense ? snapshotIds : null, resolve));
 					}
 				}
 			}

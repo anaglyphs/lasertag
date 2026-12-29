@@ -184,6 +184,9 @@ namespace Anaglyph.XR.SharedSpaces
 		/// of it afterwards is dropped, and the rig takes its role's own alignment.
 		/// </summary>
 		public event System.Action PlaceUnfamiliar = delegate { };
+
+		/// <summary>The current frame is still in use. Keep looking even in an unfamiliar place.</summary>
+		public bool KeepFrame { get; set; }
 		public VisualLocalizationResult LastResult { get; private set; }
 		public string LastOutcome => log.LastOutcome;
 
@@ -509,11 +512,11 @@ namespace Anaglyph.XR.SharedSpaces
 		private void ConsiderPlaceUnfamiliar(Pending p, in VisualLocalizationResult result)
 		{
 			if (alignment.CurrentPhase != Phase.Relocalizing || p.epoch != alignment.FrameEpoch || p.generation != alignment.Generation) return;
-			if (!unfamiliarPlace.Add(Time.unscaledTime, p.query.features.Count, result.Success, result.pose.inliers)) return;
+			if (KeepFrame || !unfamiliarPlace.Add(Time.unscaledTime, p.query.features.Count, result.Success, result.pose.inliers)) return;
 
 			log.Outcome($"Relocalize: this place is not the map's ({result})");
 			PlaceUnfamiliar.Invoke();
-			if (alignment.CurrentPhase != Phase.Relocalizing) return;
+			if (KeepFrame || alignment.CurrentPhase != Phase.Relocalizing) return;
 			ClearMap();
 			alignment.AbandonRelocalization();
 		}
