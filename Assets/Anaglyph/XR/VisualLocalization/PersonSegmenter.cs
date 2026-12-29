@@ -78,9 +78,10 @@ namespace Anaglyph.XR.VisualLocalization
 
 		private readonly Worker worker;
 		private readonly Tensor<float> imageInput, deviceInput;
+		private readonly CPUTensorData imageData, deviceData;
 		private NativeArray<Window> windows;
 		private NativeArray<Guide> guides;
-		private NativeArray<float> rgb, maps;
+		private readonly NativeArray<float> rgb, maps;
 		private NativeArray<byte> binary, support;
 		private NativeArray<Result> results;
 		private Tensor<float> logits, checks;
@@ -103,12 +104,15 @@ namespace Anaglyph.XR.VisualLocalization
 			TensorShape images = AllowPartialBatch(model, 0, 3, InputSize);
 			TensorShape devices = AllowPartialBatch(model, 1, Channels, MapSize);
 			worker = new Worker(model, BackendType.CPU);
-			imageInput = new Tensor<float>(images);
-			deviceInput = new Tensor<float>(devices);
+			imageInput = new Tensor<float>(images, clearOnInit: false);
+			deviceInput = new Tensor<float>(devices, clearOnInit: false);
+			imageData = CPUTensorData.Pin(imageInput);
+			deviceData = CPUTensorData.Pin(deviceInput);
+			// These views belong to the full-capacity tensors, including during partial batches.
+			rgb = imageData.array.GetNativeArrayHandle<float>();
+			maps = deviceData.array.GetNativeArrayHandle<float>();
 			windows = new(MaxBatch, Allocator.Persistent);
 			guides = new(MaxBatch * DevicesPerCrop, Allocator.Persistent);
-			rgb = new(images.length, Allocator.Persistent);
-			maps = new(devices.length, Allocator.Persistent);
 			binary = new(MaxBatch * MaskPixels, Allocator.Persistent);
 			support = new(MaxBatch * MaskBytes, Allocator.Persistent);
 			results = new(MaxBatch, Allocator.Persistent);
@@ -136,8 +140,6 @@ namespace Anaglyph.XR.VisualLocalization
 			deviceInput.Dispose();
 			windows.Dispose();
 			guides.Dispose();
-			rgb.Dispose();
-			maps.Dispose();
 			binary.Dispose();
 			support.Dispose();
 			results.Dispose();
@@ -198,25 +200,33 @@ namespace Anaglyph.XR.VisualLocalization
 			this.first = first;
 			this.second = second;
 			count = batch;
+			imageInput.Reshape(new TensorShape(batch, 3, InputSize, InputSize));
+			deviceInput.Reshape(new TensorShape(batch, Channels, MapSize, MapSize));
 
 			// Finish all reads from borrowed camera memory before returning it to the provider.
 			using (new AndroidTrace("PersonSegmenter.PrepareCrops"))
 			{
-				new CropJob
+				CropJob crops = new()
 				{
 					camera = image, windows = windows, guides = guides, rgb = rgb, maps = maps
-				}.Schedule(batch, 1).Complete();
+				};
+				JobHandle previous = JobHandle.CombineDependencies(imageData.reuse, deviceData.reuse);
+				if (batch == 1 && previous.IsCompleted)
+				{
+					previous.Complete();
+					crops.Run(1);
+					imageData.fence = deviceData.fence = default;
+				}
+				else
+				{
+					JobHandle prepared = crops.Schedule(batch, 1, previous);
+					imageData.fence = deviceData.fence = prepared;
+					prepared.Complete();
+				}
 			}
 
-			using (new AndroidTrace("PersonSegmenter.UploadInputs"))
-			{
-				imageInput.Reshape(new TensorShape(batch, 3, InputSize, InputSize));
-				deviceInput.Reshape(new TensorShape(batch, Channels, MapSize, MapSize));
-				imageInput.Upload(rgb.GetSubArray(0, imageInput.shape.length));
-				deviceInput.Upload(maps.GetSubArray(0, deviceInput.shape.length));
-				worker.SetInput(0, imageInput);
-				worker.SetInput(1, deviceInput);
-			}
+			worker.SetInput(0, imageInput);
+			worker.SetInput(1, deviceInput);
 			using (new AndroidTrace("PersonSegmenter.ScheduleNetwork"))
 				worker.Schedule();
 			logits = (Tensor<float>)worker.PeekOutput("logit");
