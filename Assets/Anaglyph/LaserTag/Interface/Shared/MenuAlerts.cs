@@ -10,11 +10,15 @@ namespace Anaglyph.LaserTag.Interface
 	public sealed class MenuAlerts : AlertPresenter, IDisposable
 	{
 		private readonly MenuErrorArea area;
+		private Alert advertisingWarning;
 
 		public MenuAlerts(MenuErrorArea area)
 		{
 			this.area = area;
 			NetcodeManagement.ErrorRaised += OnNetcodeError;
+			if (area != MenuErrorArea.Connection) return;
+			SessionDiscovery.AdvertisingFailed += HandleAdvertisingFailure;
+			NetcodeManagement.StateChanged += HandleConnectionState;
 		}
 
 		/// <summary>An error with a dismiss button. Errors sharing an id queue once.</summary>
@@ -30,6 +34,17 @@ namespace Anaglyph.LaserTag.Interface
 		public static Alert LocalizedError(string table, string titleKey, string bodyKey, params object[] arguments) =>
 			Error(MenuCopy.String(table, titleKey, arguments), MenuCopy.String(table, bodyKey, arguments),
 				$"{table}/{titleKey}/{bodyKey}");
+
+		private void HandleAdvertisingFailure()
+		{
+			advertisingWarning ??= LocalizedError("ConnectionMenu", "error.advertise-title", "error.advertise-details");
+			Show(advertisingWarning);
+		}
+
+		private void HandleConnectionState(NetcodeState state)
+		{
+			if (state != NetcodeState.Connected) Hide(advertisingWarning);
+		}
 
 		private void OnNetcodeError(NetcodeManagement.Error error)
 		{
@@ -49,6 +64,8 @@ namespace Anaglyph.LaserTag.Interface
 		public void Dispose()
 		{
 			NetcodeManagement.ErrorRaised -= OnNetcodeError;
+			SessionDiscovery.AdvertisingFailed -= HandleAdvertisingFailure;
+			NetcodeManagement.StateChanged -= HandleConnectionState;
 			Unbind();
 		}
 	}

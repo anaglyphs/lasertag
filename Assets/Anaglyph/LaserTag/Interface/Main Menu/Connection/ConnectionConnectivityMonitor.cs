@@ -57,8 +57,8 @@ namespace Anaglyph.LaserTag.Interface
 		private void CheckNetworkConnection()
 		{
 			NetworkState newState = NetworkConnectivityTest.GetNetworkState();
-			bool wifiIsEnabled = newState != NetworkState.WifiOff;
-			bool hasLocalNetwork = newState >= NetworkState.LocalNetworkOnly;
+			bool wifiIsEnabled = NetworkConnectivityTest.IsWifiEnabled();
+			bool hasLocalNetwork = NetworkConnectivityTest.HasLocalNetwork;
 			bool hasFullInternet = newState == NetworkState.FullInternet;
 			bool wifiChanged = !hasNetworkState || wifiIsEnabled != WifiIsEnabled;
 			bool connectionChanged = !hasNetworkState || hasLocalNetwork != HasLocalNetwork;

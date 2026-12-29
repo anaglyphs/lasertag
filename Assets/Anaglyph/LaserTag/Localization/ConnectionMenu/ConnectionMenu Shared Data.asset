@@ -15,6 +15,30 @@ MonoBehaviour:
   m_TableCollectionName: ConnectionMenu
   m_TableCollectionNameGuidString: 10f44029c9f6549a0b185a98637a95f2
   m_Entries:
+  - m_Id: 30587429126660200
+    m_Key: error.host-title
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30587429126660201
+    m_Key: error.host-details
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30587429126660202
+    m_Key: error.advertise-title
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30587429126660203
+    m_Key: error.advertise-details
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30587429126660204
+    m_Key: error.ios-wifi-title
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30587429126660205
+    m_Key: error.ios-wifi-details
+    m_Metadata:
+      m_Items: []
   - m_Id: 217047040
     m_Key: discovery.bluetooth-off
     m_Metadata:

@@ -24,6 +24,7 @@ namespace Anaglyph.LaserTag.Interface
 		private NavPage homePage;
 		private NavPage joinPage;
 		private bool? networkWarningShown;
+		private bool? wifiWarningShown;
 		private MenuAlerts alerts;
 		private Alert disconnectConfirmation;
 		private Alert networkAlert;
@@ -78,6 +79,7 @@ namespace Anaglyph.LaserTag.Interface
 			foreach (Button button in leaveButtons)
 				bindings.Click(button, () => alerts.Show(disconnectConfirmation));
 			networkWarningShown = null;
+			wifiWarningShown = null;
 			sessionDiscoveryStatus = Require<FlashingLabel>(root, "session-discovery-status");
 			bindings.Click(Require<Button>(root, "resume-discovery-button"), ResumeDiscovery);
 			shownDiscoveryKey = null;
@@ -349,7 +351,6 @@ namespace Anaglyph.LaserTag.Interface
 
 		private void OnWifiEnabledChanged(bool isEnabled)
 		{
-			alerts.SetShown(wifiOffAlert, !isEnabled);
 			RefreshNetworkWarning();
 			RefreshHostModes();
 		}
@@ -371,10 +372,17 @@ namespace Anaglyph.LaserTag.Interface
 		// rest, the mode cards explain a missing network where there is direct hosting. Wi-Fi off has its own modal
 		private void RefreshNetworkWarning()
 		{
+			bool wifiOff = !connectivity.WifiIsEnabled && !connectivity.HasLocalNetwork;
+			if (wifiWarningShown != wifiOff)
+			{
+				wifiWarningShown = wifiOff;
+				alerts.SetShown(wifiOffAlert, wifiOff);
+			}
+
 			bool missesWhatItNeeds = CameraLessHeadset.IsThisDevice
 				? !connectivity.HasFullInternet
 				: !connectivity.HasLocalNetwork && !directHostingSupported;
-			bool show = missesWhatItNeeds && connectivity.WifiIsEnabled;
+			bool show = missesWhatItNeeds && !wifiOff;
 			// only on a change, so a dismissed warning stays dismissed
 			if (show == networkWarningShown) return;
 			networkWarningShown = show;
@@ -402,15 +410,22 @@ namespace Anaglyph.LaserTag.Interface
 			RefreshHostModes();
 		}
 
-		private static Alert ConnectivityAlert(string page, string bodyKey, string openSettingsKey, Action openSettings) => new()
+		private static Alert ConnectivityAlert(string page, string bodyKey, string openSettingsKey, Action openSettings)
 		{
-			Title = MenuCopy.String("ConnectionMenu", page + ".navheader-2.title"),
-			Body = MenuCopy.String("ConnectionMenu", bodyKey),
-			PrimaryText = MenuCopy.String("ConnectionMenu", openSettingsKey),
-			Primary = openSettings,
-			SecondaryText = MenuCopy.String("ConnectionMenu", "ConnectionErrorPage.dismiss-error-button.text"),
-			IsError = true
-		};
+			string titleKey = page + ".navheader-2.title";
+			if (Application.platform == RuntimePlatform.IPhonePlayer && page != "ConnectionBluetoothErrorPage")
+			{
+				titleKey = "error.ios-wifi-title";
+				bodyKey = "error.ios-wifi-details";
+			}
+			Alert alert = MenuAlerts.Error(MenuCopy.String("ConnectionMenu", titleKey),
+				MenuCopy.String("ConnectionMenu", bodyKey));
+			if (Application.platform != RuntimePlatform.Android) return alert;
+			alert.SecondaryText = alert.PrimaryText;
+			alert.PrimaryText = MenuCopy.String("ConnectionMenu", openSettingsKey);
+			alert.Primary = openSettings;
+			return alert;
+		}
 
 		public static Alert ConfigureLeaveSession(IEnumerable<Button> buttons, bool hosting, Action disconnect)
 		{

@@ -19,6 +19,30 @@ MonoBehaviour:
     m_Items:
     - rid: 533178702104363356
   m_TableData:
+  - m_Id: 30587429126660200
+    m_Localized: Couldn't host
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30587429126660201
+    m_Localized: Check your network and try again.
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30587429126660202
+    m_Localized: Couldn't advertise your game
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30587429126660203
+    m_Localized: Check Bluetooth and nearby device permissions.
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30587429126660204
+    m_Localized: No local network
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30587429126660205
+    m_Localized: Join a Wi-Fi network in Settings for local games.
+    m_Metadata:
+      m_Items: []
   - m_Id: 217047040
     m_Localized: Bluetooth off. Join manually.
     m_Metadata:
