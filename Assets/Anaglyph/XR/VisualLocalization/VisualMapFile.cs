@@ -94,6 +94,10 @@ namespace Anaglyph.XR.VisualLocalization
 		// Retired ids can outnumber the live map many times over on a long walk.
 		private static bool UseDenseIndex(int idLimit, int count) => idLimit <= Math.Max(1024, 4 * count);
 
+		private static int RawSnapshotId(VisualMap map, int id) =>
+			map.TryGetLandmark(id, out Landmark landmark) && landmark.references > 0 && landmark.IsUsable
+				? landmark.ownerId : SightsNothing;
+
 		/// <summary>
 		/// The map as it stands, in the storage frame <paramref name="toStorage"/> maps world
 		/// poses into (<paramref name="toStorageRotation"/> its rotation alone, for directions).
@@ -129,7 +133,6 @@ namespace Anaglyph.XR.VisualLocalization
 					if (landmark.references <= 0 || !landmark.IsUsable) continue;
 					int sighted = AddLandmark(data, map, landmark, toStorage, toStorageRotation, raw, wireNode);
 					if (snapshotIds != null) snapshotIds[landmark.id] = sighted;
-					else selectedIds.Add(landmark.id, sighted);
 				}
 			}
 			else if (snapshotIds != null) Array.Fill(snapshotIds, LandmarkNotLookedUp);
@@ -138,8 +141,8 @@ namespace Anaglyph.XR.VisualLocalization
 			{
 				if (id < 0) return SightsNothing;
 				if (snapshotIds != null && snapshotIds[id] != LandmarkNotLookedUp) return snapshotIds[id];
+				if (indexAll) return RawSnapshotId(map, id);
 				if (snapshotIds == null && selectedIds.TryGetValue(id, out int found)) return found;
-				if (indexAll) return SightsNothing;
 				int sighted = map.TryGetLandmark(id, out Landmark landmark) && landmark.IsUsable
 					? AddLandmark(data, map, landmark, toStorage, toStorageRotation, raw, wireNode)
 					: SightsNothing;
@@ -166,8 +169,7 @@ namespace Anaglyph.XR.VisualLocalization
 			int generation = map.Generation;
 			VisualMapData data = new();
 			int[] snapshotIds = Array.Empty<int>();
-			Dictionary<int, int> sparseIds = null;
-			int SparseId(int id) => sparseIds.TryGetValue(id, out int sighted) ? sighted : SightsNothing;
+			int SparseId(int id) => RawSnapshotId(map, id);
 			// Reuse the large landmark buffer on retries. A busy map can wait for the next save.
 			for (int attempt = 0; attempt < 3; attempt++)
 			{
@@ -186,11 +188,6 @@ namespace Anaglyph.XR.VisualLocalization
 					{
 						if (snapshotIds.Length < idLimit) snapshotIds = new int[idLimit];
 						Array.Fill(snapshotIds, SightsNothing);
-					}
-					else
-					{
-						sparseIds ??= new Dictionary<int, int>(landmarkCount);
-						sparseIds.Clear();
 					}
 				}
 				finally
@@ -229,7 +226,6 @@ namespace Anaglyph.XR.VisualLocalization
 						{
 							int sighted = AddLandmark(data, map, landmark, null, Quaternion.identity, raw, wireNode);
 							if (dense) snapshotIds[landmark.id] = sighted;
-							else sparseIds.Add(landmark.id, sighted);
 						}
 						if (++visited % 128 == 0 && Stopwatch.GetTimestamp() >= deadline) break;
 					}
