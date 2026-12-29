@@ -22,7 +22,8 @@ namespace Anaglyph.LaserTag.MapEditor
 		private readonly HeadPoseHistory heads;
 		private readonly Material occluder;
 		private readonly MetaPassthroughCamera.StereoGpuPair pair = new();
-		private readonly Texture2D[] textures = new Texture2D[2];
+		private readonly Texture2D[] cameraImages = new Texture2D[2];
+		private readonly RenderTexture[] snapshots = new RenderTexture[2];
 		private readonly Matrix4x4[] headToLens = new Matrix4x4[2];
 		private readonly Matrix4x4[] modelToLens = new Matrix4x4[2];
 		private readonly Vector4[] intrinsics = new Vector4[2];
@@ -31,6 +32,7 @@ namespace Anaglyph.LaserTag.MapEditor
 		private bool leftHand;
 		private int preparedFrame = -1;
 		private long retryAfter;
+		private long snapshotTime;
 		private Matrix4x4 modelToGrip;
 		private Material projected;
 		private Camera renderingCamera;
@@ -47,6 +49,7 @@ namespace Anaglyph.LaserTag.MapEditor
 			count = 0;
 			preparedFrame = -1;
 			ReleasePair();
+			InvalidateSnapshot();
 		}
 
 		public void Release()
@@ -57,10 +60,12 @@ namespace Anaglyph.LaserTag.MapEditor
 			RenderPipelineManager.endCameraRendering -= HandleCameraEnd;
 			Object.Destroy(projected);
 			projected = null;
-			for (int i = 0; i < textures.Length; i++)
+			for (int i = 0; i < cameraImages.Length; i++)
 			{
-				if (textures[i]) Object.Destroy(textures[i]);
-				textures[i] = null;
+				if (cameraImages[i]) Object.Destroy(cameraImages[i]);
+				if (snapshots[i]) Object.Destroy(snapshots[i]);
+				cameraImages[i] = null;
+				snapshots[i] = null;
 			}
 		}
 
@@ -95,6 +100,8 @@ namespace Anaglyph.LaserTag.MapEditor
 			if (preparedFrame != Time.frameCount || camera != MainXRRig.Camera || !camera.stereoEnabled) return;
 			ReleasePair();
 			long now = HeadPoseHistory.MonotonicNs();
+			if (snapshotTime != 0 && (now - snapshotTime > MaxAgeNs ||
+			    !snapshots[0].IsCreated() || !snapshots[1].IsCreated())) InvalidateSnapshot();
 			if (now < retryAfter || !pair.TryAcquire(manager, out MetaPassthroughCamera.GpuFrame left,
 				    out MetaPassthroughCamera.GpuFrame right)) return;
 
@@ -104,7 +111,7 @@ namespace Anaglyph.LaserTag.MapEditor
 			Matrix4x4 modelToHead;
 			if (exposure > 0)
 			{
-				if (now - exposure > MaxAgeNs || !TryGetGrip(exposure, out Pose grip) ||
+				if (exposure <= snapshotTime || now - exposure > MaxAgeNs || !TryGetGrip(exposure, out Pose grip) ||
 				    !heads.TryGetLocalPose(exposure, out Pose head)) return;
 				modelToHead = Matrix4x4.TRS(head.position, head.rotation, Vector3.one).inverse
 					* Matrix4x4.TRS(grip.position, grip.rotation, Vector3.one) * modelToGrip;
@@ -116,24 +123,36 @@ namespace Anaglyph.LaserTag.MapEditor
 				modelToHead = camera.transform.worldToLocalMatrix * MainXRRig.TrackingSpace.localToWorldMatrix
 					* Matrix4x4.TRS(current.position, current.rotation, Vector3.one) * modelToGrip;
 			}
-			if (!BindEye(0, left, LensPosition.Left, modelToHead) ||
-			    !BindEye(1, right, LensPosition.Right, modelToHead))
+			if (!PrepareEye(0, left, LensPosition.Left, modelToHead) ||
+			    !PrepareEye(1, right, LensPosition.Right, modelToHead))
 			{
 				retryAfter = now + 1_000_000_000;
 				return;
 			}
 
+			// The native images are borrowed for one render. Keep both eyes and their capture pose together.
+			RenderTexture previous = RenderTexture.active;
+			try
+			{
+				Graphics.Blit(cameraImages[0], snapshots[0]);
+				Graphics.Blit(cameraImages[1], snapshots[1]);
+			}
+			finally
+			{
+				RenderTexture.active = previous;
+			}
+			snapshotTime = exposure > 0 ? exposure : now;
 			projected.SetMatrixArray(ModelToLens, modelToLens);
 			projected.SetVectorArray(Intrinsics, intrinsics);
-			projected.SetTexture(CameraLeft, textures[0]);
-			projected.SetTexture(CameraRight, textures[1]);
+			projected.SetTexture(CameraLeft, snapshots[0]);
+			projected.SetTexture(CameraRight, snapshots[1]);
 			projected.SetFloat(HasPair, 1);
 		}
 
-		private bool BindEye(int eye, MetaPassthroughCamera.GpuFrame frame, LensPosition lens, Matrix4x4 modelToHead)
+		private bool PrepareEye(int eye, MetaPassthroughCamera.GpuFrame frame, LensPosition lens, Matrix4x4 modelToHead)
 		{
 			XRTextureDescriptor image = frame.texture;
-			Texture2D texture = textures[eye];
+			Texture2D texture = cameraImages[eye];
 			if (!texture || texture.width != image.width || texture.height != image.height || texture.format != image.format)
 			{
 				Vector2Int size = new(image.width, image.height);
@@ -141,11 +160,25 @@ namespace Anaglyph.LaserTag.MapEditor
 					    size, lens, out Pose pose, out _)) return false;
 				headToLens[eye] = Matrix4x4.TRS(pose.position, pose.rotation, Vector3.one).inverse;
 				if (texture) Object.Destroy(texture);
-				textures[eye] = Texture2D.CreateExternalTexture(image.width, image.height, image.format,
+				cameraImages[eye] = Texture2D.CreateExternalTexture(image.width, image.height, image.format,
 					false, false, image.nativeTexture);
-				if (!textures[eye]) return false;
+				if (!cameraImages[eye]) return false;
 			}
 			else texture.UpdateExternalTexture(image.nativeTexture);
+
+			RenderTexture snapshot = snapshots[eye];
+			if (!snapshot || snapshot.width != image.width || snapshot.height != image.height)
+			{
+				InvalidateSnapshot();
+				if (snapshot) Object.Destroy(snapshot);
+				snapshot = new RenderTexture(image.width, image.height, 0, RenderTextureFormat.ARGB32)
+				{
+					name = $"Controller projection {lens}",
+					wrapMode = TextureWrapMode.Clamp
+				};
+				snapshots[eye] = snapshot;
+			}
+			if (!snapshot.IsCreated() && !snapshot.Create()) return false;
 
 			XRCameraIntrinsics k = frame.intrinsics;
 			float width = k.resolution.x > 0 ? k.resolution.x : image.width;
@@ -166,10 +199,16 @@ namespace Anaglyph.LaserTag.MapEditor
 		{
 			if (renderingCamera is null) return;
 			renderingCamera = null;
+			pair.Release();
+		}
+
+		private void InvalidateSnapshot()
+		{
+			if (snapshotTime == 0) return;
+			snapshotTime = 0;
 			projected.SetFloat(HasPair, 0);
 			projected.SetTexture(CameraLeft, null);
 			projected.SetTexture(CameraRight, null);
-			pair.Release();
 		}
 
 		private bool TryGetGrip(long time, out Pose grip)
