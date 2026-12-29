@@ -242,7 +242,9 @@ namespace Anaglyph.LaserTag.Interface
 		// Nested pages take Back before the menu does.
 		private void Back()
 		{
-			if (menu.SessionVisible && !Anaglyph.Menu.NavView.TryGoBackIn(menuDocument.rootVisualElement))
+			if (menu.IsVisible && menu.Gate.Access == GateMenu.AccessState.Password)
+				menu.SetVisible(false);
+			else if (menu.SessionVisible && !Anaglyph.Menu.NavView.TryGoBackIn(menuDocument.rootVisualElement))
 				menu.SetVisible(false);
 		}
 

@@ -73,6 +73,7 @@ namespace Anaglyph.LaserTag.Interface
 
 		private void OnDisable()
 		{
+			passwordUnlocked = false;
 			MenuCopy.Changed -= UpdateStatus;
 			ARSession.stateChanged -= HandleSessionState;
 			DisposeUI();

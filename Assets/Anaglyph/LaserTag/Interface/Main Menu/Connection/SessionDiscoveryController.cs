@@ -70,6 +70,7 @@ namespace Anaglyph.LaserTag
 		{
 			if (recoveryMenuOpen == open) return;
 			recoveryMenuOpen = open;
+			if (open) OperatorQRScanner.StopScanning();
 			DelayNextAttempt();
 			ApplyConnectionPolicy();
 		}
