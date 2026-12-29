@@ -7,6 +7,7 @@ using UnityEngine;
 
 namespace Anaglyph.LaserTag.Objects.Gameplay.Flag
 {
+	/// <summary>A team flag carried back to the opposing team's base.</summary>
 	public class Flag : NetworkBehaviour
 	{
 		[SerializeField] private TeamOwner teamOwner;
@@ -20,6 +21,9 @@ namespace Anaglyph.LaserTag.Objects.Gameplay.Flag
 		// carry this value so a late/repeated request cannot capture a later carry.
 		private readonly NetworkVariable<uint> carryEpochSync = new();
 		public PlayerAvatar Holder { get; private set; }
+		private bool Claimed => !holderSync.Value.Equals(default(NetworkBehaviourReference));
+		private static bool CaptureEnabled =>
+			MatchReferee.State == MatchState.Playing && MatchReferee.Settings.pointsPerFlagCapture > 0;
 
 		// This only prevents the local holder from sending the same request every
 		// frame. Correctness comes from the authority-side holder/epoch checks.
@@ -48,18 +52,25 @@ namespace Anaglyph.LaserTag.Objects.Gameplay.Flag
 		{
 			MainPlayer.Died += OnDied;
 			MatchReferee.StateChanged += OnMatchStateChanged;
+			PlayerAvatar.RosterChanged += HandleRosterChanged;
 
 			holderSync.OnValueChanged += OnHolderSyncChanged;
 			carryEpochSync.OnValueChanged += OnCarryEpochChanged;
 			ResolveHolder();
 		}
 
+		// A joining peer can receive the flag before its carrier.
+		protected override void OnNetworkSessionSynchronized() => ResolveHolder();
+
 		public override void OnNetworkDespawn()
 		{
 			MainPlayer.Died -= OnDied;
 			MatchReferee.StateChanged -= OnMatchStateChanged;
+			PlayerAvatar.RosterChanged -= HandleRosterChanged;
 			holderSync.OnValueChanged -= OnHolderSyncChanged;
 			carryEpochSync.OnValueChanged -= OnCarryEpochChanged;
+			captureRequested = false;
+			Holder = null;
 		}
 
 		private void OnHolderSyncChanged(NetworkBehaviourReference previous, NetworkBehaviourReference current)
@@ -79,6 +90,15 @@ namespace Anaglyph.LaserTag.Objects.Gameplay.Flag
 			captureRequested = false;
 		}
 
+		private void HandleRosterChanged(PlayerAvatar avatar)
+		{
+			if (!Claimed) return;
+			if (IsOwner && Holder == avatar && !PlayerAvatar.All.ContainsKey(avatar.OwnerClientId))
+				holderSync.Value = default;
+			else if (!Holder)
+				ResolveHolder();
+		}
+
 		private void ResolveHolder()
 		{
 			holderSync.Value.TryGet(out PlayerAvatar holder);
@@ -87,7 +107,7 @@ namespace Anaglyph.LaserTag.Objects.Gameplay.Flag
 
 		private void OnDied(ulong killerId)
 		{
-			if (Holder == PlayerAvatar.Local)
+			if (Holder != null && Holder == PlayerAvatar.Local)
 			{
 				captureRequested = false;
 				RequestDropRpc();
@@ -106,10 +126,10 @@ namespace Anaglyph.LaserTag.Objects.Gameplay.Flag
 		{
 			// A hidden or disconnected player cannot keep carrying an objective. Return it
 			// through the same authority state used for ordinary drops.
-			if (IsSpawned && IsOwner && Holder != null && !Holder.CanInteract)
+			if (IsSpawned && IsOwner && !ReferenceEquals(Holder, null) && (!Holder || !Holder.CanInteract))
 				holderSync.Value = default;
 
-			if (!PlayerAvatar.Local)
+			if (!IsSpawned || !CaptureEnabled || !PlayerAvatar.Local)
 				return;
 
 			if (Holder == PlayerAvatar.Local && PlayerAvatar.Local.IsInFriendlyBase && PlayerAvatar.Local.CanInteract)
@@ -128,20 +148,20 @@ namespace Anaglyph.LaserTag.Objects.Gameplay.Flag
 
 		private void OnTriggerStay(Collider other)
 		{
-			if (Holder != null || !other.CompareTag(PlayerAvatar.Tag))
+			if (!IsSpawned || Claimed || !other.CompareTag(PlayerAvatar.Tag))
 				return;
 
 			PlayerAvatar player = other.GetComponentInParent<PlayerAvatar>();
-			if (player == null || player != PlayerAvatar.Local)
-				return;
-
-			bool canInteract = player.CanInteract;
-			bool hasTeam = player.Team != 0;
-			bool isOtherTeam = teamOwner.Team != player.Team;
-			bool isInBase = player.IsInBase; // prevent crazy flag take & score loop if flag is in base lol
-
-			if (canInteract && hasTeam && isOtherTeam && !isInBase)
+			if (player != null && player == PlayerAvatar.Local && CanTake(player))
 				RequestTakeRpc();
+		}
+
+		private bool CanTake(PlayerAvatar player)
+		{
+			if (!player.CanInteract || player.Team == 0 || player.Team == Team) return false;
+			// Only a base that could immediately score this flag must block a pickup.
+			if (MatchReferee.State == MatchState.NotPlaying) return !player.IsInBase;
+			return CaptureEnabled && !player.IsInFriendlyBase;
 		}
 
 		private void LateUpdate()
@@ -170,12 +190,8 @@ namespace Anaglyph.LaserTag.Objects.Gameplay.Flag
 		[Rpc(SendTo.Owner)]
 		private void RequestTakeRpc(RpcParams rpc = default)
 		{
-			if (holderSync.Value.TryGet(out PlayerAvatar _))
-				return; // already claimed - whichever request the server processes first wins
-
 			ulong sender = rpc.Receive.SenderClientId;
-			if (!PlayerAvatar.All.TryGetValue(sender, out PlayerAvatar player) ||
-				!player.CanInteract || player.Team == 0 || player.Team == Team || player.IsInBase)
+			if (Claimed || !PlayerAvatar.All.TryGetValue(sender, out PlayerAvatar player) || !CanTake(player))
 				return;
 
 			holderSync.Value = new NetworkBehaviourReference(player);
@@ -199,7 +215,7 @@ namespace Anaglyph.LaserTag.Objects.Gameplay.Flag
 			if (!PlayerAvatar.All.TryGetValue(sender, out PlayerAvatar player))
 				return;
 
-			if (MatchReferee.State != MatchState.Playing ||
+			if (!CaptureEnabled ||
 			    carryEpoch != carryEpochSync.Value ||
 			    !holderSync.Value.TryGet(out PlayerAvatar holder) ||
 			    holder != player ||
