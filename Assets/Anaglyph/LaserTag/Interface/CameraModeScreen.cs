@@ -128,8 +128,6 @@ namespace Anaglyph.LaserTag.Interface
 			}
 
 			mode.ToggleRecording();
-			if (mode.Recorder.IsRecording && mode.RecordMicrophone && !mode.Recorder.IsRecordingMicrophone)
-				Show("camera.mic.unavailable");
 		}
 
 		private void HandleRecordingFinished(bool saved, string error)
@@ -212,6 +210,7 @@ namespace Anaglyph.LaserTag.Interface
 			{
 				microphoneKey = key;
 				Anaglyph.MenuCopy.SetBinding(microphone, "text", Table, key);
+				if (key == "camera.mic.unavailable") Show(key);
 			}
 			bool canSwitchMicrophone = !recorder.IsRecording && !recorder.IsSaving;
 			microphone.EnableInClassList("camera-mode-chip--switchable", canSwitchMicrophone && !microphoneBlocked);
