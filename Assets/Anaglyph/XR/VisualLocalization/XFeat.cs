@@ -137,6 +137,11 @@ namespace Anaglyph.XR.VisualLocalization
 		private readonly CommandBuffer commands;
 		private readonly Tensor<float> input;
 		private readonly int layerCount;
+		private NativeArray<float2> keypoints;
+		private NativeArray<float> scores;
+		private NativeArray<half> descriptors;
+		private NativeReference<int> count;
+		private NativeList<Peak> peaks;
 		private bool disposed;
 
 		public bool IsBusy { get; private set; }
@@ -155,6 +160,11 @@ namespace Anaglyph.XR.VisualLocalization
 			layerCount = model.layers.Count;
 			try
 			{
+				keypoints = new NativeArray<float2>(MaxKeypoints, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
+				scores = new NativeArray<float>(MaxKeypoints, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
+				descriptors = new NativeArray<half>(MaxKeypoints * FeatureSet.DescriptorSize, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
+				count = new NativeReference<int>(Allocator.Persistent);
+				peaks = new NativeList<Peak>(MaxKeypoints * 4, Allocator.Persistent);
 				worker = new Worker(model, backend);
 				commands = XFeatModels.CommandsFor(backend, "XFeat");
 				input = new Tensor<float>(new TensorShape(1, 1, Height, Width), data: null);
@@ -294,13 +304,9 @@ namespace Anaglyph.XR.VisualLocalization
 			}
 		}
 
-		private static async Awaitable<FeatureSet> SparsifyAsync(Tensor<float> feats, Tensor<float> logits, Tensor<float> heat, float4 content)
+		private async Awaitable<FeatureSet> SparsifyAsync(Tensor<float> feats, Tensor<float> logits, Tensor<float> heat, float4 content)
 		{
 			const int d = FeatureSet.DescriptorSize;
-			NativeArray<float2> keypoints = new(MaxKeypoints, Allocator.Persistent);
-			NativeArray<float> scores = new(MaxKeypoints, Allocator.Persistent);
-			NativeArray<half> descriptors = new(MaxKeypoints * d, Allocator.Persistent);
-			NativeReference<int> count = new(Allocator.Persistent);
 			JobHandle handle = default;
 			try
 			{
@@ -318,6 +324,7 @@ namespace Anaglyph.XR.VisualLocalization
 					scores = scores,
 					descriptors = descriptors,
 					count = count,
+					peaks = peaks,
 					content = content + new float4(PaddingMargin, PaddingMargin, -PaddingMargin, -PaddingMargin),
 				}.Schedule(inputsReady);
 				featData.reuse = handle;
@@ -338,10 +345,6 @@ namespace Anaglyph.XR.VisualLocalization
 			{
 				// when the wait is cancelled the job still holds these and the caller's tensors
 				handle.Complete();
-				keypoints.Dispose();
-				scores.Dispose();
-				descriptors.Dispose();
-				count.Dispose();
 			}
 		}
 
@@ -355,12 +358,26 @@ namespace Anaglyph.XR.VisualLocalization
 
 		private void Release()
 		{
+			if (keypoints.IsCreated) keypoints.Dispose();
+			if (scores.IsCreated) scores.Dispose();
+			if (descriptors.IsCreated) descriptors.Dispose();
+			if (count.IsCreated) count.Dispose();
+			if (peaks.IsCreated) peaks.Dispose();
 			featureReadback?.Dispose();
 			logitReadback?.Dispose();
 			heatReadback?.Dispose();
 			input?.Dispose();
 			worker?.Dispose();
 			commands?.Release();
+		}
+
+		private struct Peak : IComparable<Peak>
+		{
+			public float score;
+			public int index;
+
+			// strongest first, ties to the earlier pixel
+			public int CompareTo(Peak other) => other.score != score ? other.score.CompareTo(score) : index.CompareTo(other.index);
 		}
 
 		[BurstCompile]
@@ -376,19 +393,12 @@ namespace Anaglyph.XR.VisualLocalization
 			public NativeArray<float> scores;
 			public NativeArray<half> descriptors;
 			public NativeReference<int> count;
+			public NativeList<Peak> peaks;
 			public float4 content;
-
-			private struct Peak : IComparable<Peak>
-			{
-				public float score;
-				public int index;
-
-				// strongest first, ties to the earlier pixel
-				public int CompareTo(Peak other) => other.score != score ? other.score.CompareTo(score) : index.CompareTo(other.index);
-			}
 
 			private const int Bins = 4096, FieldCells = FieldWidth * FieldHeight, CellPixels = Cell * Cell, NmsRadius = 2;
 			private const float DetectionThreshold = 0.05f;
+			private const int BufferedRows = 3 * Cell;
 
 			public void Execute()
 			{
@@ -396,23 +406,30 @@ namespace Anaglyph.XR.VisualLocalization
 				FixedString64Bytes traceName = "XFeat.Sparsify";
 				using AndroidTrace trace = new(ref traceName.ElementAt(0));
 #endif
-				NativeArray<float> keypointMap = new(Width * Height, Allocator.Temp);
-				FillKeypointMap(keypointMap);
-
+				// Keep the previous and next cell rows for suppression across the center row's edges.
+				NativeArray<float> map = new(BufferedRows * Width, Allocator.Temp, NativeArrayOptions.UninitializedMemory);
+				NativeArray<float> exps = new((CellPixels + 1) * FieldWidth, Allocator.Temp, NativeArrayOptions.UninitializedMemory);
 				int2 min = math.max(0, (int2)math.ceil(content.xy));
 				int2 max = math.min(new int2(Width, Height), (int2)math.ceil(content.zw));
-				NativeList<Peak> peaks = new(MaxKeypoints * 4, Allocator.Temp);
+				peaks.Clear();
 				float strongest = 0;
-				for (int y = min.y; y < max.y; y++)
+				FillRow(0, map, exps);
+				for (int row = 0; row < FieldHeight; row++)
 				{
-					for (int x = min.x; x < max.x; x++)
+					if (row + 1 < FieldHeight) FillRow(row + 1, map, exps);
+					int end = math.min((row + 1) * Cell, max.y);
+					for (int y = math.max(row * Cell, min.y); y < end; y++)
 					{
-						float probability = keypointMap[y * Width + x];
-						if (probability <= 0 || !IsLocalMaximum(keypointMap, x, y, probability)) continue;
-						float score = probability * Reliability(x, y);
-						if (score <= 0) continue;
-						peaks.Add(new Peak { score = score, index = y * Width + x });
-						strongest = math.max(strongest, score);
+						int start = y % BufferedRows * Width;
+						for (int x = min.x; x < max.x; x++)
+						{
+							float probability = map[start + x];
+							if (probability <= 0 || !IsLocalMaximum(map, x, y, probability)) continue;
+							float score = probability * Reliability(x, y);
+							if (score <= 0) continue;
+							peaks.Add(new Peak { score = score, index = y * Width + x });
+							strongest = math.max(strongest, score);
+						}
 					}
 				}
 
@@ -436,6 +453,8 @@ namespace Anaglyph.XR.VisualLocalization
 
 				peaks.Sort();
 
+				NativeArray<float> lengths = new(FieldCells, Allocator.Temp);
+				Span<float> sample = stackalloc float[FeatureSet.DescriptorSize];
 				int n = math.min(MaxKeypoints, peaks.Length);
 				for (int k = 0; k < n; k++)
 				{
@@ -443,44 +462,45 @@ namespace Anaglyph.XR.VisualLocalization
 					float2 pixel = new(p.index % Width, p.index / Width);
 					keypoints[k] = pixel;
 					scores[k] = p.score;
-					SampleDescriptor(pixel, k * FeatureSet.DescriptorSize);
+					SampleDescriptor(pixel, k * FeatureSet.DescriptorSize, lengths, sample);
 				}
 
 				count.Value = n;
 			}
 
-			// softmax over each cell's 65 logits, its first 64 spread over the cell's pixels;
-			// what is under the detection threshold stays 0
-			private void FillKeypointMap(NativeArray<float> keypointMap)
+			private void FillRow(int row, NativeArray<float> map, NativeArray<float> exps)
 			{
-				NativeArray<float> largest = new(FieldCells, Allocator.Temp);
-				NativeArray<float> sum = new(FieldCells, Allocator.Temp);
-				NativeArray<float> exponentials = new(logits.Length, Allocator.Temp, NativeArrayOptions.UninitializedMemory);
-
-				for (int cell = 0; cell < FieldCells; cell++) largest[cell] = logits[cell];
+				Span<float> largest = stackalloc float[FieldWidth];
+				Span<float> sum = stackalloc float[FieldWidth];
+				int start = row * FieldWidth;
+				for (int x = 0; x < FieldWidth; x++)
+				{
+					largest[x] = logits[start + x];
+					sum[x] = 0;
+				}
 				for (int channel = 1; channel <= CellPixels; channel++)
-					for (int cell = 0; cell < FieldCells; cell++)
-						largest[cell] = math.max(largest[cell], logits[channel * FieldCells + cell]);
+					for (int x = 0; x < FieldWidth; x++)
+						largest[x] = math.max(largest[x], logits[channel * FieldCells + start + x]);
 
 				for (int channel = 0; channel <= CellPixels; channel++)
 				{
-					for (int cell = 0; cell < FieldCells; cell++)
+					for (int x = 0; x < FieldWidth; x++)
 					{
-						float exponential = math.exp(logits[channel * FieldCells + cell] - largest[cell]);
-						exponentials[channel * FieldCells + cell] = exponential;
-						sum[cell] += exponential;
+						float value = math.exp(logits[channel * FieldCells + start + x] - largest[x]);
+						exps[channel * FieldWidth + x] = value;
+						sum[x] += value;
 					}
 				}
 
+				// The final channel contributes to softmax but has no pixel.
+				int output = row * Cell % BufferedRows * Width;
 				for (int channel = 0; channel < CellPixels; channel++)
 				{
-					int row = channel / Cell, column = channel % Cell;
-					for (int cell = 0; cell < FieldCells; cell++)
+					int offset = output + channel / Cell * Width + channel % Cell;
+					for (int x = 0; x < FieldWidth; x++)
 					{
-						float probability = exponentials[channel * FieldCells + cell] / sum[cell];
-						if (probability <= DetectionThreshold) continue;
-						int y = cell / FieldWidth * Cell + row, x = cell % FieldWidth * Cell + column;
-						keypointMap[y * Width + x] = probability;
+						float probability = exps[channel * FieldWidth + x] / sum[x];
+						map[offset + x * Cell] = probability > DetectionThreshold ? probability : 0;
 					}
 				}
 			}
@@ -491,7 +511,7 @@ namespace Anaglyph.XR.VisualLocalization
 				int y0 = math.max(0, y - NmsRadius), y1 = math.min(Height - 1, y + NmsRadius);
 				for (int v = y0; v <= y1; v++)
 					for (int u = x0; u <= x1; u++)
-						if (keypointMap[v * Width + u] > probability) return false;
+						if (keypointMap[v % BufferedRows * Width + u] > probability) return false;
 				return true;
 			}
 
@@ -509,7 +529,7 @@ namespace Anaglyph.XR.VisualLocalization
 
 			// grid_sample(bilinear, zeros padding, align_corners=False) of the field's unit
 			// descriptors, at XFeat's grid normalization 2x/(W-1)-1, then unit length
-			private void SampleDescriptor(float2 pixel, int offset)
+			private void SampleDescriptor(float2 pixel, int offset, NativeArray<float> lengths, Span<float> sample)
 			{
 				const int d = FeatureSet.DescriptorSize;
 				float fx = pixel.x * FieldWidth / (Width - 1) - 0.5f;
@@ -525,10 +545,16 @@ namespace Anaglyph.XR.VisualLocalization
 				{
 					if (xs[tap] < 0 || ys[tap] < 0 || xs[tap] >= FieldWidth || ys[tap] >= FieldHeight) continue;
 					int cell = ys[tap] * FieldWidth + xs[tap];
-					float squared = 0;
-					for (int c = 0; c < d; c++) squared += feats[c * FieldCells + cell] * feats[c * FieldCells + cell];
+					float length = lengths[cell];
+					if (length == 0)
+					{
+						float squared = 0;
+						for (int c = 0; c < d; c++) squared += feats[c * FieldCells + cell] * feats[c * FieldCells + cell];
+						length = math.max(math.sqrt(squared), 1e-12f);
+						lengths[cell] = length;
+					}
 					cells[tap] = cell;
-					scales[tap] = weights[tap] / math.max(math.sqrt(squared), 1e-12f);
+					scales[tap] = weights[tap] / length;
 				}
 
 				// normalized in floats, stored in halves
@@ -536,11 +562,12 @@ namespace Anaglyph.XR.VisualLocalization
 				for (int c = 0; c < d; c++)
 				{
 					float v = Blend(c * FieldCells, cells, scales);
+					sample[c] = v;
 					sum += v * v;
 				}
 
 				float inv = sum > 0 ? math.rsqrt(sum) : 0;
-				for (int c = 0; c < d; c++) descriptors[offset + c] = (half)(Blend(c * FieldCells, cells, scales) * inv);
+				for (int c = 0; c < d; c++) descriptors[offset + c] = (half)(sample[c] * inv);
 			}
 
 			private float Blend(int channelBase, int4 cells, float4 scales) =>

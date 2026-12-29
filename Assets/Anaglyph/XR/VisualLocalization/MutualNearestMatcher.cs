@@ -1,3 +1,4 @@
+using System;
 using Unity.Burst;
 using Unity.Collections;
 using Unity.Jobs;
@@ -24,24 +25,24 @@ namespace Anaglyph.XR.VisualLocalization
 			float minCosine = 0.82f, int rowsPerFrame = DefaultRowsPerFrame, bool includeConfidence = true)
 		{
 			if (a == null || b == null || a.Count == 0 || b.Count == 0) return (null, null);
-			rowsPerFrame = math.max(1, rowsPerFrame);
+			rowsPerFrame = math.clamp(rowsPerFrame, 1, a.Count);
 
 			// persistent: the job may outlive the four frames a TempJob allocation is allowed
 			NativeArray<half> descA = new(a.descriptors, Allocator.Persistent);
 			NativeArray<float4> rowsB = new(b.Count * Widths, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
-			NativeArray<int> bestForA = new(a.Count, Allocator.Persistent);
-			NativeArray<float> bestSimForA = new(a.Count, Allocator.Persistent);
-			NativeArray<int> bestForB = new(b.Count, Allocator.Persistent);
-			NativeArray<float> bestSimForB = new(b.Count, Allocator.Persistent);
+			NativeArray<int> bestForA = new(a.Count, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
+			NativeArray<float> bestSimForA = new(a.Count, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
+			NativeArray<int> bestForB = new(b.Count, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
+			NativeArray<float> bestSimForB = new(b.Count, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
+			JobHandle slice = default;
 			try
 			{
 				NativeArray<half> descB = new(b.descriptors, Allocator.Persistent);
-				JobHandle prepared = new PrepareJob { descriptors = descB, rows = rowsB, best = bestForB, bestSimilarity = bestSimForB }.Schedule();
-				descB.Dispose(prepared);
+				slice = new PrepareJob { descriptors = descB, rows = rowsB, best = bestForB, bestSimilarity = bestSimForB }.Schedule();
+				descB.Dispose(slice);
 
 				// a slice of rows a frame: one job holding a worker for tens of milliseconds
 				// holds up the engine's own jobs behind it, and the frame with them
-				JobHandle slice = prepared;
 				for (int row = 0; row < a.Count; row += rowsPerFrame)
 				{
 					slice = new NearestSliceJob
@@ -68,6 +69,7 @@ namespace Anaglyph.XR.VisualLocalization
 			}
 			finally
 			{
+				slice.Complete();
 				descA.Dispose();
 				rowsB.Dispose();
 				bestForA.Dispose();
@@ -124,39 +126,63 @@ namespace Anaglyph.XR.VisualLocalization
 				FixedString64Bytes traceName = "MutualNearestMatcher.Slice";
 				using AndroidTrace trace = new(ref traceName.ElementAt(0));
 #endif
-				NativeArray<float4> rowA = new(Widths, Allocator.Temp);
-				for (int i = first; i < end; i++)
+				// Two independent dot products share each load of B. Equal scores keep the earlier row.
+				Span<float4> firstRow = stackalloc float4[Widths];
+				Span<float4> secondRow = stackalloc float4[Widths];
+				for (int i = first; i < end; i += 2)
 				{
-					int ai = i * FeatureSet.DescriptorSize;
-					for (int c = 0; c < Widths; c++)
-					{
-						int at = ai + c * 4;
-						rowA[c] = new float4(descA[at], descA[at + 1], descA[at + 2], descA[at + 3]);
-					}
-
-					float best = -2;
-					int bestJ = -1;
+					int next = math.min(i + 1, end - 1);
+					Expand(i, firstRow);
+					Expand(next, secondRow);
+					float firstBest = -2, secondBest = -2;
+					int firstIndex = -1, secondIndex = -1;
 					for (int j = 0; j < countB; j++)
 					{
-						int rj = j * Widths;
-						float4 acc = 0;
-						for (int c = 0; c < Widths; c++) acc += rowA[c] * rowsB[rj + c];
-						float dot = math.csum(acc);
-						if (dot > best)
+						int start = j * Widths;
+						float4 firstSum = 0, secondSum = 0;
+						for (int c = 0; c < Widths; c++)
 						{
-							best = dot;
-							bestJ = j;
+							float4 b = rowsB[start + c];
+							firstSum += firstRow[c] * b;
+							secondSum += secondRow[c] * b;
 						}
 
-						if (dot > bestSimForB[j])
+						float firstScore = math.csum(firstSum);
+						float secondScore = math.csum(secondSum);
+						if (firstScore > firstBest)
 						{
-							bestSimForB[j] = dot;
-							bestForB[j] = i;
+							firstBest = firstScore;
+							firstIndex = j;
+						}
+						if (secondScore > secondBest)
+						{
+							secondBest = secondScore;
+							secondIndex = j;
+						}
+
+						bool secondWins = secondScore > firstScore;
+						float score = secondWins ? secondScore : firstScore;
+						if (score > bestSimForB[j])
+						{
+							bestSimForB[j] = score;
+							bestForB[j] = secondWins ? next : i;
 						}
 					}
 
-					bestForA[i] = bestJ;
-					bestSimForA[i] = best;
+					bestForA[i] = firstIndex;
+					bestSimForA[i] = firstBest;
+					if (next == i) continue;
+					bestForA[next] = secondIndex;
+					bestSimForA[next] = secondBest;
+				}
+			}
+
+			private void Expand(int row, Span<float4> destination)
+			{
+				for (int c = 0; c < Widths; c++)
+				{
+					int at = row * FeatureSet.DescriptorSize + c * 4;
+					destination[c] = new float4(descA[at], descA[at + 1], descA[at + 2], descA[at + 3]);
 				}
 			}
 		}
