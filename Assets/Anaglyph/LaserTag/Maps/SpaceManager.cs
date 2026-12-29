@@ -64,7 +64,7 @@ namespace Anaglyph.LaserTag.Maps
 		private Space localSpace;
 		// startup guessed localSpace and this headset never aligned in it: it may be another room, so it is not replaced
 		private bool localSpaceIsUnconfirmedGuess;
-		private bool sessionCopyPending, sessionCopyAligned;
+		private bool sessionCopyPending, sessionCopyAligned, alignedAtDisconnect;
 		private int sessionGeneration;
 		// the host is replacing the session's map: objects are being retired and spawned
 		private bool changingMap;
@@ -144,7 +144,7 @@ namespace Anaglyph.LaserTag.Maps
 			SyncBus.AuthorityChanged += OnAuthorityChanged;
 			MainXRRig.Recentered += OnRecentered;
 			MatchReferee.StateChanged += HandleMatchStateChanged;
-			ColocationManager.LocalizedChanged += HandleLocalizedChanged;
+			colocationManager.AlignmentConfirmed += HandleAlignmentConfirmed;
 			nextVisualSaveCheck = Time.time + VisualSaveCheckInterval;
 			ReplaceWithRecognizedSpaces(lifetime.Token).RunUntilCancelled();
 			Startup(lifetime.Token).RunUntilCancelled();
@@ -158,8 +158,8 @@ namespace Anaglyph.LaserTag.Maps
 			UpdateFrameProtection();
 			envScans.StartWatching();
 			MatchReferee.StateChanged += HandleMatchStateChanged;
-			ColocationManager.LocalizedChanged += HandleLocalizedChanged;
-			HandleLocalizedChanged(ColocationManager.IsLocalized);
+			colocationManager.AlignmentConfirmed += HandleAlignmentConfirmed;
+			HandleAlignmentConfirmed();
 		}
 
 		private void UpdateFrameProtection()
@@ -170,7 +170,7 @@ namespace Anaglyph.LaserTag.Maps
 		private void OnDisable()
 		{
 			MatchReferee.StateChanged -= HandleMatchStateChanged;
-			ColocationManager.LocalizedChanged -= HandleLocalizedChanged;
+			if (didStart) colocationManager.AlignmentConfirmed -= HandleAlignmentConfirmed;
 			if (Instance != this) return;
 			visualMaps.CancelAutosave();
 			envScans.StopWatching();
@@ -406,7 +406,7 @@ namespace Anaglyph.LaserTag.Maps
 		internal void ShowSessionSpace(Space incoming, Guid mapRevision, bool changing)
 		{
 			if (Role != SpaceRole.Client) return;
-			if (sessionCopyAligned && !ColocationManager.IsLocalized) KeepSessionSpace(forceVisualSave: false);
+			if (sessionCopyAligned && !StandsAlignedInSessionSpace) KeepSessionSpace(forceVisualSave: false);
 			if (!showingSessionSpace)
 			{
 				// The host supplies the visual map even when the space and frame IDs match.
@@ -457,12 +457,12 @@ namespace Anaglyph.LaserTag.Maps
 		{
 			sessionCopyPending = space != null && space.HasPlacedObjects;
 			sessionCopyAligned = false;
-			HandleLocalizedChanged(ColocationManager.IsLocalized);
+			HandleAlignmentConfirmed();
 		}
 
-		private void HandleLocalizedChanged(bool localized)
+		private void HandleAlignmentConfirmed()
 		{
-			if (!localized || !showingSessionSpace || !sessionCopyPending) return;
+			if (!showingSessionSpace || !sessionCopyPending || !StandsAlignedInSessionSpace) return;
 			// A disconnect can drop tracking before the pending layout is flushed.
 			sessionCopyAligned = true;
 			MarkDirty();
@@ -477,7 +477,8 @@ namespace Anaglyph.LaserTag.Maps
 		private void KeepSessionSpace(bool forceVisualSave, bool synchronousVisual = false)
 		{
 			if (!showingSessionSpace || space == null) return;
-			if (!space.HasPlacedObjects || (!sessionCopyAligned && !ColocationManager.IsLocalized))
+			bool aligned = StandsAlignedInSessionSpace;
+			if (!space.HasPlacedObjects || (!sessionCopyAligned && !aligned))
 			{
 				// Only local preferences can be saved before alignment.
 				if (!dirty) return;
@@ -509,7 +510,7 @@ namespace Anaglyph.LaserTag.Maps
 				if (replaced != null && replaced.id != kept.id) Forget(replaced);
 				SpacesChanged.Invoke();
 			}
-			if (ColocationManager.IsLocalized) SaveVisualMap(forceVisualSave, synchronousVisual);
+			if (aligned) SaveVisualMap(forceVisualSave, synchronousVisual);
 		}
 
 		private void ShowSession(Space next, Map nextMap)
@@ -885,6 +886,7 @@ namespace Anaglyph.LaserTag.Maps
 		private void OnBusActivated()
 		{
 			sessionGeneration++;
+			alignedAtDisconnect = false;
 			Discovery.Invalidate();
 			Save();
 			if (SyncBus.IsAuthority)
@@ -912,6 +914,8 @@ namespace Anaglyph.LaserTag.Maps
 			CancelAutosaves();
 			sessionGeneration++;
 			changingMap = false;
+			// Offline authority ends the joiner's alignment watch during shutdown.
+			alignedAtDisconnect = showingSessionSpace && colocationManager.HasConfirmedAlignment;
 			KeepSessionSpace(forceVisualSave: true);
 			sessionCopyPending = false;
 			sessionCopyAligned = false;
@@ -954,8 +958,8 @@ namespace Anaglyph.LaserTag.Maps
 			if (space == null) Startup(lifetime.Token).RunUntilCancelled();
 		}
 
-		private bool StandsAlignedInSessionSpace => space != null && ColocationManager.IsLocalized &&
-			!(colocationManager.VisualProvider && colocationManager.VisualProvider.AlignmentUnconfirmed);
+		private bool StandsAlignedInSessionSpace => space != null && (SyncBus.Active || alignedAtDisconnect) &&
+			colocationManager.HasConfirmedAlignment;
 
 		/// <summary>
 		/// The session's space stays shown as this device's own, in the frame the headset stands

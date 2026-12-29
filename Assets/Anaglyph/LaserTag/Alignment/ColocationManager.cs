@@ -74,12 +74,18 @@ namespace Anaglyph.LaserTag
 		private float nextInternetCheck;
 		private readonly SyncVariable<bool> authoritySharesAnchors = new("colocation.authoritySharesAnchors", true);
 		private bool paused, trackingInterrupted;
+		private bool wasConfirmed;
 		private bool authorityWasOffline;
 		private bool authoritySharedNoAnchors;
 
 		public VisualColocationConstraintProvider VisualProvider => visualProvider;
 		public ColocationAlignmentState AlignmentState => colocator.AlignmentState;
 		public FitAgreement Agreement => colocator.Agreement;
+
+		/// <summary>The rig is localized and any provisional visual match has been confirmed.</summary>
+		public bool HasConfirmedAlignment => IsLocalized && (!visualProvider ||
+			visualProvider.Alignment.CurrentPhase == CanonAlignment.Phase.Aligned && !visualProvider.AlignmentUnconfirmed);
+		public event Action AlignmentConfirmed = delegate { };
 
 		/// <summary>A space is shown: the rig looks for its frame.</summary>
 		public void StartAlignment() => colocator.StartColocation();
@@ -177,9 +183,17 @@ namespace Anaglyph.LaserTag
 			bool localized = colocator.AlignmentState == ColocationAlignmentState.Localized &&
 			                 SpaceManager.Instance != null && SpaceManager.Instance.Space != null &&
 			                 TrackingReady;
-			if (IsLocalized == localized) return;
-			IsLocalized = localized;
-			LocalizedChanged.Invoke(localized);
+			if (IsLocalized != localized)
+			{
+				IsLocalized = localized;
+				LocalizedChanged.Invoke(localized);
+			}
+
+			// The visual watch can confirm a match without changing the tracking state.
+			bool confirmed = HasConfirmedAlignment;
+			if (wasConfirmed == confirmed) return;
+			wasConfirmed = confirmed;
+			if (confirmed) AlignmentConfirmed.Invoke();
 		}
 	}
 }
