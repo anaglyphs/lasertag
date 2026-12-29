@@ -48,7 +48,6 @@ namespace Anaglyph.LaserTag.MapEditor
 		private Label triggerLabel;
 		private Label gripLabel;
 		private IndicatorRenderer indicators;
-		private bool projectionRequested;
 
 		private void Awake()
 		{
@@ -84,18 +83,10 @@ namespace Anaglyph.LaserTag.MapEditor
 
 		private void OnDisable()
 		{
-			StopProjection();
 			if (!didStart) return;
 			MapEditorTool.ModeChanged -= SetMode;
 			HUDElement.SetDisplayed(controls, false);
 			HUDElement.SetDisplayed(callouts, false);
-		}
-
-		private void StopProjection()
-		{
-			if (!projectionRequested) return;
-			PassthroughStylingFeature.ClearProjectedSurface();
-			projectionRequested = false;
 		}
 
 		private void SetMode(MapEditorTool.Mode mode)
@@ -122,7 +113,6 @@ namespace Anaglyph.LaserTag.MapEditor
 			HandInput hand = tool != null && tool.isActiveAndEnabled ? tool.Hand : null;
 			if (hand == null || !hand.IsTracking || MainXRRig.Instance == null)
 			{
-				StopProjection();
 				HUDElement.SetDisplayed(controls, false);
 				HUDElement.SetDisplayed(callouts, false);
 				return;
@@ -132,7 +122,6 @@ namespace Anaglyph.LaserTag.MapEditor
 			if (hand.PoseDevice is not TouchPlus controller || (hand.TrackingState & pose) != pose ||
 				MountedPeripheral.IsMountedOn(hand.Handedness))
 			{
-				StopProjection();
 				HUDElement.SetDisplayed(callouts, false);
 				HUDElement.SetDisplayed(controls, true);
 				Pose beside = HandHUDPositioner.PoseBesideHand(hand, fallbackOffset * HandHUDPositioner.ControllerSide);
@@ -152,17 +141,9 @@ namespace Anaglyph.LaserTag.MapEditor
 			Camera camera = MainXRRig.Camera;
 			Quaternion gripRotation = camera.transform.parent.rotation * hand.Rotation;
 			bool left = hand.Handedness == Handedness.Left;
-			Mesh controllerMesh = left ? leftController : rightController;
-			if (PassthroughStylingFeature.SupportsProjection)
-			{
-				projectionRequested = true;
-				PassthroughStylingFeature.ProjectSurface(controllerMesh, ModelToGrip, new Pose(hand.Position, hand.Rotation));
-			}
-			else StopProjection();
-
 			Matrix4x4 gripToWorld = Matrix4x4.TRS(transform.position, gripRotation, Vector3.one);
 			indicators ??= new IndicatorRenderer();
-			indicators.DrawMesh(camera, controllerMesh, controllerOccluder,
+			indicators.DrawMesh(camera, left ? leftController : rightController, controllerOccluder,
 				gripToWorld * ModelToGrip, Color.white, gameObject.layer);
 
 			if (MapEditorTool.CurrentMode != MapEditorTool.Mode.Wall)
