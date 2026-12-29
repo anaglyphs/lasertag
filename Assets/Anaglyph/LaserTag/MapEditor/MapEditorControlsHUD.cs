@@ -22,7 +22,7 @@ namespace Anaglyph.LaserTag.MapEditor
 		[SerializeField] private Mesh leftController;
 		[SerializeField] private Mesh rightController;
 		[SerializeField] private Material controllerOccluder;
-		[SerializeField] private bool projectCameraFrames;
+		[SerializeField] private bool projectCameraFrames = true;
 
 		// Meta XR Core v210 meshes use centimetres in OVRControllerPrefab space.
 		private static readonly Matrix4x4 ModelToGrip = Matrix4x4.TRS(
@@ -51,14 +51,6 @@ namespace Anaglyph.LaserTag.MapEditor
 		private Label gripLabel;
 		private IndicatorRenderer indicators;
 		private ControllerProjection projection;
-		private Color? projectionTint;
-		private Label projectionDepth;
-		private double? comparisonStart;
-		private OVRPassthroughComparison comparison;
-		private (Mesh mesh, bool split)[] comparisonCases;
-		private int comparisonStep = -1;
-		private string comparisonLabel;
-		private string inactiveLabel;
 
 		private void Awake()
 		{
@@ -67,12 +59,8 @@ namespace Anaglyph.LaserTag.MapEditor
 
 		private void Start()
 		{
-			if (projectCameraFrames)
-				projection = new ControllerProjection(FindFirstObjectByType<ARCameraManager>(), HeadPoseHistory.Instance,
-					controllerOccluder);
-			if (Application.platform == RuntimePlatform.Android &&
-				(Debug.isDebugBuild || Application.identifier == "com.trev3d.lasertag.profiling"))
-				projectionTint = new Color(1f, 0.45f, 0.45f);
+			projection = new ControllerProjection(FindFirstObjectByType<ARCameraManager>(), HeadPoseHistory.Instance,
+				controllerOccluder);
 			Bind();
 		}
 
@@ -91,7 +79,6 @@ namespace Anaglyph.LaserTag.MapEditor
 			deleteLabel = HUDElement.Require<Label>(this, "delete-callout");
 			triggerLabel = HUDElement.Require<Label>(this, "trigger-callout");
 			gripLabel = HUDElement.Require<Label>(this, "grip-callout");
-			projectionDepth = HUDElement.Require<Label>(this, "projection-depth");
 
 			HUDElement.SetDisplayed(controls, false);
 			HUDElement.SetDisplayed(callouts, false);
@@ -100,44 +87,22 @@ namespace Anaglyph.LaserTag.MapEditor
 			MenuCopy.SetBinding(gripLabel, "text", "Map", "controls.callout.grab");
 			SetMode(MapEditorTool.CurrentMode);
 			MapEditorTool.ModeChanged += SetMode;
-			if (projection != null) MainXRRig.Recentered += projection.Clear;
+			MainXRRig.Recentered += projection.Clear;
 		}
 
 		private void OnDisable()
 		{
 			if (!didStart) return;
 			MapEditorTool.ModeChanged -= SetMode;
-			StopDepthComparison();
-			if (projection != null)
-			{
-				MainXRRig.Recentered -= projection.Clear;
-				projection.Release();
-			}
+			MainXRRig.Recentered -= projection.Clear;
+			projection.Release();
 			HUDElement.SetDisplayed(controls, false);
 			HUDElement.SetDisplayed(callouts, false);
 		}
 
 		private void OnApplicationPause(bool paused)
 		{
-			if (!paused || !didStart) return;
-			StopDepthComparison();
-			projection?.Release();
-		}
-
-		private void OnDestroy()
-		{
-			if (comparisonCases == null) return;
-			foreach ((Mesh mesh, bool _) in comparisonCases) Destroy(mesh);
-		}
-
-		private void StopDepthComparison()
-		{
-			if (comparison == null) return;
-			comparison.Dispose();
-			comparison = null;
-			comparisonStart = null;
-			comparisonStep = -1;
-			HUDElement.SetDisplayed(projectionDepth, false);
+			if (paused && didStart) projection.Release();
 		}
 
 		private void SetMode(MapEditorTool.Mode mode)
@@ -164,9 +129,8 @@ namespace Anaglyph.LaserTag.MapEditor
 			HandInput hand = tool != null && tool.isActiveAndEnabled ? tool.Hand : null;
 			if (hand == null || !hand.IsTracking || MainXRRig.Instance == null)
 			{
-				StopDepthComparison();
-				if (MapEditor.IsActive) projection?.Clear();
-				else projection?.Release();
+				if (MapEditor.IsActive) projection.Clear();
+				else projection.Release();
 				HUDElement.SetDisplayed(controls, false);
 				HUDElement.SetDisplayed(callouts, false);
 				return;
@@ -176,8 +140,7 @@ namespace Anaglyph.LaserTag.MapEditor
 			if (hand.PoseDevice is not TouchPlus controller || (hand.TrackingState & pose) != pose ||
 				MountedPeripheral.IsMountedOn(hand.Handedness))
 			{
-				StopDepthComparison();
-				projection?.Clear();
+				projection.Clear();
 				HUDElement.SetDisplayed(callouts, false);
 				HUDElement.SetDisplayed(controls, true);
 				Pose beside = HandHUDPositioner.PoseBesideHand(hand, fallbackOffset * HandHUDPositioner.ControllerSide);
@@ -186,105 +149,10 @@ namespace Anaglyph.LaserTag.MapEditor
 			}
 
 			HUDElement.SetDisplayed(controls, false);
-			if (projectionTint.HasValue && controller.primaryButton.isPressed)
-			{
-				if (comparison == null) projection?.Release();
-				ShowDepthComparison();
-				return;
-			}
-
-			StopDepthComparison();
 			HUDElement.SetDisplayed(callouts, true);
 			Pose panel = HandHUDPositioner.PoseBesideHand(hand, 0);
 			transform.SetPositionAndRotation(panel.position, panel.rotation);
 			DrawControls(hand, controller);
-		}
-
-		private void ShowDepthComparison()
-		{
-			// The last two grids straddle the Touch Plus model's 4,281 vertices.
-			comparisonCases ??= new (Mesh, bool)[]
-			{
-				(CreateTriangle(false), false), (CreateGrid(1), false),
-				(CreateTriangle(true), false), (CreateTriangle(true), true),
-				(CreateGrid(4), false), (CreateGrid(16), false), (CreateGrid(64), false), (CreateGrid(65), false)
-			};
-			Transform head = MainXRRig.Camera.transform;
-			HUDElement.SetDisplayed(callouts, false);
-			HUDElement.SetDisplayed(projectionDepth, true);
-			transform.SetPositionAndRotation(head.TransformPoint(0, 0.21f, 0.8f), head.rotation);
-			comparison ??= new OVRPassthroughComparison();
-			if (!comparison.TryPrepareLayer())
-			{
-				projectionDepth.text = comparison.Status;
-				return;
-			}
-
-			const double secondsPerDepth = 2.0;
-			comparisonStart ??= Time.unscaledTimeAsDouble;
-			double elapsed = Time.unscaledTimeAsDouble - comparisonStart.Value;
-			int step = (int)(elapsed / secondsPerDepth) % (comparisonCases.Length * 2);
-			(Mesh mesh, bool split) = comparisonCases[step / 2];
-			bool near = step % 2 == 0;
-			float distance = near ? 0.3f : 2f;
-			Vector3 center = head.localPosition + head.localRotation * Vector3.forward * distance;
-			Matrix4x4 trackingFromMesh = Matrix4x4.TRS(center, head.localRotation, new Vector3(0.8f, 0.4f, 1) * distance);
-			if (step != comparisonStep)
-			{
-				if (comparisonStep < 0 || step / 2 != comparisonStep / 2)
-					comparison.SetGeometry(mesh, split, trackingFromMesh);
-				comparisonStep = step;
-				string depth = near ? "30 cm" : "2 m";
-				uint triangles = mesh.GetIndexCount(0) / 3;
-				string count = split ? $"{triangles} x 1 tri" : triangles == 1 ? "1 tri" : $"{triangles} tris";
-				comparisonLabel = $"{depth}   {count}";
-				inactiveLabel = comparisonLabel + "\nSPP inactive";
-			}
-
-			projectionDepth.text = comparison.Submit(trackingFromMesh, projectionTint.Value) ? comparisonLabel : inactiveLabel;
-		}
-
-		private static Mesh CreateTriangle(bool folded)
-		{
-			Vector3 left = new(-0.5f, -0.5f, 0);
-			Vector3 top = new(0, 0.5f, 0);
-			Vector3 right = new(0.5f, -0.5f, 0);
-			if (!folded)
-				return new Mesh { name = "SPP triangle", vertices = new[] { left, top, right }, triangles = new[] { 0, 1, 2 } };
-
-			// The rim stays at the labeled depth. The common tip sits 20% closer to the viewer.
-			return new Mesh
-			{
-				name = "SPP folded triangle",
-				vertices = new[] { left, top, right, new Vector3(0, 0, -0.2f) },
-				triangles = new[] { 0, 1, 3, 1, 2, 3, 2, 0, 3 }
-			};
-		}
-
-		private static Mesh CreateGrid(int divisions)
-		{
-			int stride = divisions + 1;
-			Vector3[] vertices = new Vector3[stride * stride];
-			int[] indices = new int[divisions * divisions * 6];
-			int index = 0;
-			for (int y = 0; y <= divisions; y++)
-			{
-				for (int x = 0; x <= divisions; x++)
-				{
-					int corner = y * stride + x;
-					vertices[corner] = new Vector3((float)x / divisions - 0.5f, (float)y / divisions - 0.5f, 0);
-					if (x == divisions || y == divisions) continue;
-
-					indices[index++] = corner;
-					indices[index++] = corner + stride;
-					indices[index++] = corner + 1;
-					indices[index++] = corner + stride;
-					indices[index++] = corner + stride + 1;
-					indices[index++] = corner + 1;
-				}
-			}
-
-			return new Mesh { name = $"SPP grid {divisions}x{divisions}", vertices = vertices, triangles = indices };
 		}
 
 		private void DrawControls(HandInput hand, TouchPlus controller)
@@ -294,7 +162,7 @@ namespace Anaglyph.LaserTag.MapEditor
 			bool left = hand.Handedness == Handedness.Left;
 			Matrix4x4 gripToWorld = Matrix4x4.TRS(transform.position, gripRotation, Vector3.one);
 			Mesh model = left ? leftController : rightController;
-			Material surface = projection != null
+			Material surface = projectCameraFrames
 				? projection.Prepare(left, gripToWorld, ModelToGrip)
 				: controllerOccluder;
 			indicators ??= new IndicatorRenderer();

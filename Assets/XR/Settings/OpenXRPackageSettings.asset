@@ -1587,7 +1587,7 @@ MonoBehaviour:
   nameUi: AR Foundation Passthrough Styling
   version: 1.2.0
   featureIdInternal: com.anaglyph.xrtemplate.passthrough-styling
-  openxrExtensionStrings: XR_FB_passthrough XR_META_passthrough_color_lut XR_FB_triangle_mesh XR_FB_composition_layer_alpha_blend
+  openxrExtensionStrings: XR_FB_passthrough XR_META_passthrough_color_lut XR_FB_composition_layer_alpha_blend
   company: Anaglyph
   priority: 100
   targetOpenXRApiVersion: 
@@ -2052,7 +2052,7 @@ MonoBehaviour:
   nameUi: AR Foundation Passthrough Styling
   version: 1.2.0
   featureIdInternal: com.anaglyph.xrtemplate.passthrough-styling
-  openxrExtensionStrings: XR_FB_passthrough XR_META_passthrough_color_lut XR_FB_triangle_mesh XR_FB_composition_layer_alpha_blend
+  openxrExtensionStrings: XR_FB_passthrough XR_META_passthrough_color_lut XR_FB_composition_layer_alpha_blend
   company: Anaglyph
   priority: 100
   targetOpenXRApiVersion: 

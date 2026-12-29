@@ -29,8 +29,7 @@ namespace Anaglyph.XR
 		       "composition layer owned by the Meta OpenXR AR Foundation provider.",
 		Category = FeatureCategory.Feature,
 		FeatureId = featureId,
-		OpenxrExtensionStrings = passthroughExtension + " " + colorLutExtension + " " + TriangleMeshExtension +
-			" " + AlphaBlendExtension,
+		OpenxrExtensionStrings = passthroughExtension + " " + colorLutExtension + " " + AlphaBlendExtension,
 		Priority = 100,
 		Version = "1.2.0")]
 #endif
@@ -103,18 +102,12 @@ namespace Anaglyph.XR
 		private static Color edgeTint = Color.clear;
 		private static bool styleIsOnAllLayers;
 
-		private static void ClearExtraLayers()
-		{
-			ClearProjectedSurface();
-			ClearPassthroughMask();
-		}
-
 		[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
 		private static void ResetStatics()
 		{
 			lock (sync)
 			{
-				ClearExtraLayers();
+				ClearPassthroughMask();
 				nextMaskId = int.MaxValue;
 				opacity = 1f;
 				tintOverride = Color.clear;
@@ -254,7 +247,7 @@ namespace Anaglyph.XR
 				return false;
 			}
 
-			InitializeProjection(xrInstance);
+			TryGetFunction(xrInstance, DestroyLayerFunctionName, out originalDestroyLayer);
 			if (OpenXRRuntime.IsExtensionEnabled(colorLutExtension))
 			{
 				bool resolved =
@@ -286,8 +279,7 @@ namespace Anaglyph.XR
 		{
 			lock (sync)
 			{
-				ClearExtraLayers();
-				projectionApi = null;
+				ClearPassthroughMask();
 				originalEndFrame = null;
 				foreach (LayerState layerState in layers.Values)
 					FreeColorLutMap(layerState);
@@ -380,7 +372,6 @@ namespace Anaglyph.XR
 			lock (sync)
 			{
 				if (mask?.background == layer) ClearPassthroughMask();
-				if (surface?.background == layer) ClearProjectedSurface();
 				layers.TryGetValue(layer, out layerState);
 				layers.Remove(layer);
 			}

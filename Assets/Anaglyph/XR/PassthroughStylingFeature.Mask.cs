@@ -11,6 +11,9 @@ namespace Anaglyph.XR
 	public sealed partial class PassthroughStylingFeature
 	{
 		private const string AlphaBlendExtension = "XR_FB_composition_layer_alpha_blend";
+		private static readonly XrEndFrame endFrameHook = EndFrameWithMask;
+		private static readonly IntPtr endFrameHookPointer = Marshal.GetFunctionPointerForDelegate(endFrameHook);
+		private static XrEndFrame originalEndFrame;
 		private static volatile PassthroughMask mask;
 		// Unity assigns composition layer IDs from the low end. Late callbacks carry the retired ID.
 		private static int nextMaskId = int.MaxValue;
@@ -75,6 +78,10 @@ namespace Anaglyph.XR
 			}
 		}
 
+		protected override void OnSessionEnd(ulong xrSession) => ClearPassthroughMask();
+		protected override void OnSessionDestroy(ulong xrSession) => ClearPassthroughMask();
+
+		[AOT.MonoPInvokeCallback(typeof(XrEndFrame))]
 		private static XrResult EndFrameWithMask(ulong session, ref FrameEndInfo frame)
 		{
 			PassthroughMask current = mask;
@@ -250,6 +257,30 @@ namespace Anaglyph.XR
 				Marshal.FreeHGlobal(writeAlpha);
 				Marshal.FreeHGlobal(readAlpha);
 			}
+		}
+
+		[UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+		private delegate XrResult XrEndFrame(ulong session, ref FrameEndInfo frame);
+
+		[StructLayout(LayoutKind.Sequential)]
+		private struct FrameEndInfo
+		{
+			public XrStructureType type;
+			public IntPtr next;
+			public long displayTime;
+			public int environmentBlendMode;
+			public uint layerCount;
+			public IntPtr layers;
+		}
+
+		[StructLayout(LayoutKind.Sequential)]
+		private struct PassthroughComposition
+		{
+			public XrStructureType type;
+			public IntPtr next;
+			public XrCompositionLayerFlags flags;
+			public ulong space;
+			public ulong layer;
 		}
 
 		private enum BlendFactor { Zero = 0, One = 1, DestinationAlpha = 4, OneMinusDestinationAlpha = 5 }
