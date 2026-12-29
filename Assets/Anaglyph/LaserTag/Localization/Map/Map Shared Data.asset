@@ -811,6 +811,18 @@ MonoBehaviour:
     m_Key: controls.wall.bindings
     m_Metadata:
       m_Items: []
+  - m_Id: 33758140016091138
+    m_Key: controls.callout.stick
+    m_Metadata:
+      m_Items: []
+  - m_Id: 33758140016091139
+    m_Key: controls.callout.grab
+    m_Metadata:
+      m_Items: []
+  - m_Id: 33758140016091141
+    m_Key: controls.callout.wall-trigger
+    m_Metadata:
+      m_Items: []
   m_Metadata:
     m_Items: []
   m_KeyGenerator:

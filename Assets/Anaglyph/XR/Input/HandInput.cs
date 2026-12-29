@@ -54,6 +54,7 @@ namespace Anaglyph.XR.Input
 
 		private static bool FollowsCamera => FollowedCamera != null;
 
+		public UnityEngine.InputSystem.InputDevice PoseDevice => FollowsCamera ? null : position.action.activeControl?.device;
 		public Vector3 Position => FollowsCamera ? FollowedCamera.localPosition : position.action.ReadValue<Vector3>();
 		public Quaternion Rotation => FollowsCamera ? FollowedCamera.localRotation : rotation.action.ReadValue<Quaternion>();
 		public Vector3 Forward => Rotation * Vector3.forward;

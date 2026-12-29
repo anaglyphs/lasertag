@@ -70,9 +70,22 @@
 .player-ui .demo-instructions,
 .player-ui .unity-label.warning,
 .player-ui .discovery-line.warning .session-discovery-status,
-#editor-controls-panel .unity-label {
+#editor-controls-panel .unity-label,
+#touch-plus-controls .unity-label {
 	-unity-font-definition: var(--font-body);
 	font-size: 18px;
+}
+
+#touch-plus-controls .unity-label {
+	margin: 0;
+	padding: 6px 0;
+	min-height: 48px;
+	white-space: normal;
+	-unity-text-align: middle-right;
+}
+
+#touch-plus-controls.left-hand .unity-label {
+	-unity-text-align: middle-left;
 }
 
 .player-ui .action-list {

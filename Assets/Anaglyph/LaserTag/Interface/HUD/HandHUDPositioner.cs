@@ -10,6 +10,7 @@ namespace Anaglyph.LaserTag.Interface.HUD
 		[SerializeField] public float horizontalOffset = 0.15f;
 
 		private HandInput follow;
+		public event System.Action<HandInput> Positioned = delegate { };
 
 		// 1 puts the HUD left of the controller: toward the body for a right-handed player
 		public static int ControllerSide => Dominance.Hand == Handedness.Right ? 1 : -1;
@@ -25,6 +26,7 @@ namespace Anaglyph.LaserTag.Interface.HUD
 
 			Pose pose = PoseBesideHand(follow, horizontalOffset * ControllerSide);
 			transform.SetPositionAndRotation(pose.position, pose.rotation);
+			Positioned.Invoke(follow);
 		}
 
 		/// <summary>Beside the hand as the head sees it, facing the head. Needs the rig's camera.</summary>

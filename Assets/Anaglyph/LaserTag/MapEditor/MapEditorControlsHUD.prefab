@@ -83,4 +83,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Anaglyph.Lasertag::Anaglyph.LaserTag.MapEditor.MapEditorControlsHUD
   positioner: {fileID: 4236216086306581687}
-  document: {fileID: 5954975212584214067}
+  thumbstick: {x: 0.00642, y: -0.02022, z: 0.0594}
+  secondaryButton: {x: -0.01544, y: -0.01918, z: 0.05262}
+  trigger: {x: -0.01188, y: -0.04652, z: 0.05637}
+  grip: {x: -0.01378, y: -0.00938, z: 0.00754}
