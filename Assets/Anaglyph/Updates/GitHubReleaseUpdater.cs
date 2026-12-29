@@ -12,9 +12,8 @@ namespace Anaglyph.Updates
 {
 	/// <summary>
 	/// Updates a desktop player from zipped builds attached to GitHub releases tagged
-	/// "{tagPrefix}{build number}". The zip holds the player folder's contents. Files are
-	/// swapped by a script that waits for this process to quit, then relaunches the player
-	/// whether or not the swap succeeded.
+	/// "{tagPrefix}{build number}". The zip holds the player folder's contents.
+	/// A helper waits for the player to exit before swapping in the staged build.
 	/// </summary>
 	public class GitHubReleaseUpdater
 	{
@@ -54,11 +53,11 @@ namespace Anaglyph.Updates
 
 		public static bool InstallFolderIsWritable()
 		{
-			string probe = Path.Combine(InstallFolder, ".update-write-probe");
 			try
 			{
-				File.WriteAllText(probe, "");
-				File.Delete(probe);
+				string probe = Path.Combine(InstallFolder, Path.GetRandomFileName());
+				using FileStream file = new(probe, FileMode.CreateNew, FileAccess.Write, FileShare.None,
+					1, FileOptions.DeleteOnClose);
 				return true;
 			}
 			catch (Exception)
@@ -148,36 +147,78 @@ namespace Anaglyph.Updates
 			if (!release.CanVerify)
 				throw new InvalidDataException($"Missing SHA-256 checksum for build {release.buildNumber}.");
 
-			string updateFolder = Path.Combine(Application.temporaryCachePath, "update");
+			using Process player = Process.GetCurrentProcess();
+			string executable = Path.GetFileName(player.MainModule.FileName);
+			string data = Path.GetFileName(Application.dataPath);
+			bool windows = Application.platform == RuntimePlatform.WindowsPlayer;
+			string installFolder = InstallFolder;
+			// Both swaps and rollback must be renames on the install volume.
+			string updateFolder = Path.Combine(installFolder, ".anaglyph-update-" + Guid.NewGuid().ToString("N"));
 			string zipPath = Path.Combine(updateFolder, $"{release.buildNumber}.zip");
-			string stagingFolder = Path.Combine(updateFolder, $"{release.buildNumber}");
-			if (Directory.Exists(updateFolder))
-				Directory.Delete(updateFolder, true);
-			Directory.CreateDirectory(stagingFolder);
+			string stagingFolder = Path.Combine(updateFolder, "ready");
+			try
+			{
+				Directory.CreateDirectory(stagingFolder);
+				Directory.CreateDirectory(Path.Combine(updateFolder, "previous"));
+				await ReleaseDownload.DownloadVerifiedAsync(release.zipUrl, zipPath, release.zipDigest,
+					downloadProgress, cancellationToken);
 
-			await ReleaseDownload.DownloadVerifiedAsync(release.zipUrl, zipPath, release.zipDigest,
-				downloadProgress, cancellationToken);
+				string[] entries;
+				await Awaitable.BackgroundThreadAsync();
+				try
+				{
+					ExtractInto(zipPath, stagingFolder, cancellationToken);
+					entries = PlayerEntries(stagingFolder, installFolder, data, executable, windows);
+					File.Delete(zipPath);
+				}
+				finally
+				{
+					await Awaitable.MainThreadAsync();
+				}
 
-			await Awaitable.BackgroundThreadAsync();
-			ExtractInto(zipPath, stagingFolder);
-			await Awaitable.MainThreadAsync();
-			cancellationToken.ThrowIfCancellationRequested();
-
-			string executable = Process.GetCurrentProcess().MainModule.FileName;
-			string stagedExecutable = Path.Combine(stagingFolder, Path.GetFileName(executable));
-			if (!File.Exists(stagedExecutable))
-				throw new InvalidDataException($"The update has no {Path.GetFileName(executable)}.");
-
-			StartSwapScript(updateFolder, stagingFolder, InstallFolder, executable);
+				cancellationToken.ThrowIfCancellationRequested();
+				StartSwapScript(updateFolder, installFolder, executable, entries, player.Id, windows);
+			}
+			catch
+			{
+				if (Directory.Exists(updateFolder)) Directory.Delete(updateFolder, true);
+				throw;
+			}
 			Application.Quit();
 		}
 
-		private static void ExtractInto(string zipPath, string folder)
+		private static string[] PlayerEntries(string staging, string install, string data, string executable, bool windows)
+		{
+			string runtime = windows ? "MonoBleedingEdge" : Path.Combine(data, "MonoBleedingEdge");
+			if (!File.Exists(Path.Combine(install, executable)) ||
+			    !File.Exists(Path.Combine(staging, executable)) ||
+			    !File.Exists(Path.Combine(staging, windows ? "UnityPlayer.dll" : "UnityPlayer.so")) ||
+			    !Directory.Exists(Path.Combine(staging, data, "Managed")) ||
+			    !Directory.Exists(Path.Combine(staging, runtime)))
+				throw new InvalidDataException("The update does not contain a complete desktop player.");
+
+			string[] entries = Array.ConvertAll(Directory.GetFileSystemEntries(staging), path => Path.GetFileName(path));
+			foreach (string name in entries)
+			{
+				string existing = Path.Combine(install, name);
+				bool folder = name == data || windows && name is ("MonoBleedingEdge" or "D3D12");
+				if (Directory.Exists(Path.Combine(staging, name)) != folder)
+					throw new InvalidDataException($"Unexpected player layout at {name}.");
+				if (!File.Exists(existing) && !Directory.Exists(existing)) continue;
+				FileAttributes expected = folder ? FileAttributes.Directory : 0;
+				if ((File.GetAttributes(existing) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != expected)
+					throw new InvalidDataException($"Cannot safely replace {name}.");
+			}
+			return entries;
+		}
+
+		private static void ExtractInto(string zipPath, string folder, CancellationToken token)
 		{
 			string root = Path.GetFullPath(folder) + Path.DirectorySeparatorChar;
 			using ZipArchive archive = ZipFile.OpenRead(zipPath);
 			foreach (ZipArchiveEntry entry in archive.Entries)
 			{
+				token.ThrowIfCancellationRequested();
 				string destination = Path.GetFullPath(Path.Combine(root, entry.FullName));
 				if (!destination.StartsWith(root, StringComparison.Ordinal))
 					throw new InvalidDataException($"The update has an entry outside its folder: {entry.FullName}");
@@ -190,46 +231,97 @@ namespace Anaglyph.Updates
 
 				Directory.CreateDirectory(Path.GetDirectoryName(destination));
 				using Stream source = entry.Open();
-				using FileStream target = File.Create(destination);
+				using FileStream target = new(destination, FileMode.CreateNew, FileAccess.Write);
 				source.CopyTo(target);
+				if (target.Length != entry.Length) throw new InvalidDataException($"Incomplete file: {entry.FullName}");
 			}
 		}
 
-		private static void StartSwapScript(string updateFolder, string stagingFolder, string installFolder, string executable)
+		private static void StartSwapScript(string updateFolder, string installFolder, string executable,
+			string[] entries, int processId, bool windows)
 		{
-			int processId = Process.GetCurrentProcess().Id;
-			string log = Path.Combine(Path.GetTempPath(), "anaglyph-update.log");
+			string folder = Path.GetFileName(updateFolder);
 			ProcessStartInfo start;
-
-			if (Application.platform == RuntimePlatform.WindowsPlayer)
+			if (windows)
 			{
-				string script = Path.Combine(Path.GetTempPath(), "anaglyph-update.ps1");
-				File.WriteAllText(script, $@"
-Start-Transcript -LiteralPath {PowerShellQuote(log)}
+				string names = string.Join(", ", Array.ConvertAll(entries, PowerShellQuote));
+				File.WriteAllText(Path.Combine(updateFolder, "install.ps1"), $@"
+$ErrorActionPreference = 'Stop'
+$live = {PowerShellQuote(installFolder)}
+$ready = Join-Path $PSScriptRoot 'ready'
+$previous = Join-Path $PSScriptRoot 'previous'
+$installed = @()
+function Move-PlayerItem($from, $to, $name) {{
+    $source = Join-Path $from $name
+    $target = Join-Path $to $name
+    if ([IO.Directory]::Exists($source)) {{ [IO.Directory]::Move($source, $target) }}
+    else {{ [IO.File]::Move($source, $target) }}
+}}
 Wait-Process -Id {processId} -ErrorAction SilentlyContinue
-robocopy {PowerShellQuote(stagingFolder)} {PowerShellQuote(installFolder)} /E /R:10 /W:1 /NP
-if ($LASTEXITCODE -lt 8) {{ Remove-Item -LiteralPath {PowerShellQuote(updateFolder)} -Recurse -Force }}
-Start-Process -FilePath {PowerShellQuote(executable)} -WorkingDirectory {PowerShellQuote(installFolder)}
+try {{
+    foreach ($name in @({names})) {{
+        if (Test-Path -LiteralPath (Join-Path $live $name)) {{ Move-PlayerItem $live $previous $name }}
+        Move-PlayerItem $ready $live $name
+        $installed += $name
+    }}
+    Start-Process -FilePath (Join-Path $live {PowerShellQuote(executable)}) -WorkingDirectory $live
+}} catch {{
+    $failure = $_
+    foreach ($name in $installed) {{
+        try {{ Move-PlayerItem $live $ready $name }} catch {{ $failure = @($failure, $_) }}
+    }}
+    foreach ($item in (Get-ChildItem -LiteralPath $previous -Force)) {{
+        try {{ Move-PlayerItem $previous $live $item.Name }} catch {{ $failure = @($failure, $_) }}
+    }}
+    $failure | Out-File -LiteralPath (Join-Path $PSScriptRoot 'update.log')
+    exit 1
+}}
+Remove-Item -LiteralPath $PSScriptRoot -Recurse -Force
 ", new UTF8Encoding(true));
 				start = new ProcessStartInfo("powershell.exe",
-					$"-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"{script}\"");
+					$"-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File .\\{folder}\\install.ps1");
 			}
 			else
 			{
-				string script = Path.Combine(Path.GetTempPath(), "anaglyph-update.sh");
-				File.WriteAllText(script, $@"exec >{ShellQuote(log)} 2>&1
+				string names = string.Join(" ", Array.ConvertAll(entries, ShellQuote));
+				File.WriteAllText(Path.Combine(updateFolder, "install.sh"), $@"set -eu
+live={ShellQuote(installFolder)}
+update={ShellQuote(updateFolder)}
+ready=""$update/ready""
+previous=""$update/previous""
+exec >""$update/update.log"" 2>&1
+chmod +x ""$ready""/{ShellQuote(executable)}
 while kill -0 {processId} 2>/dev/null; do sleep 0.2; done
-cp -Rf {ShellQuote(stagingFolder + "/.")} {ShellQuote(installFolder + "/")} && rm -rf {ShellQuote(updateFolder)}
-chmod +x {ShellQuote(executable)}
-cd {ShellQuote(installFolder)} && nohup {ShellQuote(executable)} >/dev/null 2>&1 &
+rollback() {{
+    trap - EXIT
+    set +e
+    for name in ""$@""; do mv -T -- ""$live/$name"" ""$ready/$name""; done
+    for name in {names}; do
+        if [ -e ""$previous/$name"" ] || [ -L ""$previous/$name"" ]; then
+            mv -T -- ""$previous/$name"" ""$live/$name""
+        fi
+    done
+    exit 1
+}}
+set --
+trap 'rollback ""$@""' EXIT
+for name in {names}; do
+    if [ -e ""$live/$name"" ] || [ -L ""$live/$name"" ]; then mv -T -- ""$live/$name"" ""$previous/$name""; fi
+    mv -T -- ""$ready/$name"" ""$live/$name""
+    set -- ""$@"" ""$name""
+done
+trap - EXIT
+nohup ""$live""/{ShellQuote(executable)} >/dev/null 2>&1 &
+rm -rf -- ""$update""
 ");
-				start = new ProcessStartInfo("/bin/sh", $"\"{script}\"");
+				start = new ProcessStartInfo("/bin/sh", $"./{folder}/install.sh");
 			}
 
+			start.WorkingDirectory = installFolder;
 			start.UseShellExecute = false;
 			start.CreateNoWindow = true;
-			Process.Start(start);
-			Debug.Log($"[{nameof(GitHubReleaseUpdater)}] Installing from {stagingFolder}; log at {log}");
+			using Process helper = Process.Start(start) ?? throw new IOException("Could not start the update helper.");
+			Debug.Log($"[{nameof(GitHubReleaseUpdater)}] Installing from {updateFolder}");
 		}
 
 		private static string PowerShellQuote(string text) => $"'{text.Replace("'", "''")}'";

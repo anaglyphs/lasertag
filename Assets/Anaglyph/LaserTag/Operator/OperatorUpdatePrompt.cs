@@ -23,7 +23,7 @@ namespace Anaglyph.LaserTag.Operator
 		private GitHubReleaseUpdater.Release? available;
 		private bool installing;
 		private Func<string> describeState = () => "";
-		private string buttonCopyKey = "update.button";
+		private bool manualUpdate;
 
 		public OperatorUpdatePrompt(VisualElement container, GitHubReleaseUpdater updater)
 		{
@@ -69,7 +69,7 @@ namespace Anaglyph.LaserTag.Operator
 			backdrop.style.display = DisplayStyle.Flex;
 			if (!release.CanVerify || !GitHubReleaseUpdater.PlatformCanInstall || !GitHubReleaseUpdater.InstallFolderIsWritable())
 			{
-				buttonCopyKey = "update.open-page";
+				manualUpdate = true;
 				ShowState(() => MenuCopy.Format("OperatorMenu", "update.manual", release.buildNumber));
 				return;
 			}
@@ -82,7 +82,7 @@ namespace Anaglyph.LaserTag.Operator
 			if (available is not { } release)
 				return;
 
-			if (!release.CanVerify || !GitHubReleaseUpdater.PlatformCanInstall || !GitHubReleaseUpdater.InstallFolderIsWritable())
+			if (manualUpdate)
 			{
 				Application.OpenURL(release.pageUrl);
 				return;
@@ -106,6 +106,7 @@ namespace Anaglyph.LaserTag.Operator
 			catch (Exception exception) when (exception is not OperationCanceledException)
 			{
 				Debug.LogException(exception);
+				manualUpdate = true;
 				ShowState(() => MenuCopy.Format("OperatorMenu", "update.failed", exception.Message));
 				updateButton.SetEnabled(true);
 				installing = false;
@@ -127,7 +128,7 @@ namespace Anaglyph.LaserTag.Operator
 		private void RefreshCopy()
 		{
 			status.text = describeState();
-			updateButton.text = MenuCopy.Get("OperatorMenu", buttonCopyKey);
+			updateButton.text = MenuCopy.Get("OperatorMenu", manualUpdate ? "update.open-page" : "update.button");
 		}
 	}
 }
