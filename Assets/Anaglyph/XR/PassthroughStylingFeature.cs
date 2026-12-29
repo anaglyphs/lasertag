@@ -29,7 +29,8 @@ namespace Anaglyph.XR
 		       "composition layer owned by the Meta OpenXR AR Foundation provider.",
 		Category = FeatureCategory.Feature,
 		FeatureId = featureId,
-		OpenxrExtensionStrings = passthroughExtension + " " + colorLutExtension + " " + TriangleMeshExtension,
+		OpenxrExtensionStrings = passthroughExtension + " " + colorLutExtension + " " + TriangleMeshExtension +
+			" " + AlphaBlendExtension,
 		Priority = 100,
 		Version = "1.2.0")]
 #endif
@@ -102,12 +103,19 @@ namespace Anaglyph.XR
 		private static Color edgeTint = Color.clear;
 		private static bool styleIsOnAllLayers;
 
+		private static void ClearExtraLayers()
+		{
+			ClearProjectedSurface();
+			ClearPassthroughMask();
+		}
+
 		[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
 		private static void ResetStatics()
 		{
 			lock (sync)
 			{
-				ClearProjectedSurface();
+				ClearExtraLayers();
+				nextMaskId = int.MaxValue;
 				opacity = 1f;
 				tintOverride = Color.clear;
 				passthroughTint = Color.white;
@@ -278,7 +286,7 @@ namespace Anaglyph.XR
 		{
 			lock (sync)
 			{
-				ClearProjectedSurface();
+				ClearExtraLayers();
 				projectionApi = null;
 				originalEndFrame = null;
 				foreach (LayerState layerState in layers.Values)
@@ -371,6 +379,7 @@ namespace Anaglyph.XR
 			LayerState layerState;
 			lock (sync)
 			{
+				if (mask?.background == layer) ClearPassthroughMask();
 				if (surface?.background == layer) ClearProjectedSurface();
 				layers.TryGetValue(layer, out layerState);
 				layers.Remove(layer);

@@ -33,8 +33,8 @@ namespace Anaglyph.XR
 				projectionApi = api;
 		}
 
-		protected override void OnSessionEnd(ulong xrSession) => ClearProjectedSurface();
-		protected override void OnSessionDestroy(ulong xrSession) => ClearProjectedSurface();
+		protected override void OnSessionEnd(ulong xrSession) => ClearExtraLayers();
+		protected override void OnSessionDestroy(ulong xrSession) => ClearExtraLayers();
 		protected override void OnAppSpaceChange(ulong xrSpace) => ClearProjectedSurface();
 
 		// The mesh transform and color are fixed at creation. Pose and uniform scale update together each frame.
@@ -107,7 +107,7 @@ namespace Anaglyph.XR
 					FrameEndInfo augmented = frame;
 					if (current == surface && !projectionFailed && current.InsertAfterBackground(ref augmented, transform))
 					{
-						XrResult result = originalEndFrame(session, ref augmented);
+						XrResult result = EndFrameWithMask(session, ref augmented);
 						current.submitted = (int)result >= 0;
 						if ((int)result < 0)
 						{
@@ -119,7 +119,7 @@ namespace Anaglyph.XR
 					current.submitted = false;
 				}
 			}
-			return originalEndFrame(session, ref frame);
+			return EndFrameWithMask(session, ref frame);
 		}
 
 		/// <summary>Native objects owned by the projected layer, shared between the game and render threads.</summary>

@@ -2,8 +2,7 @@ Shader "Anaglyph/Lasertag/Scan Overlay"
 {
 	Properties
 	{
-		_Tint ("Tint", Color) = (0.32, 0.94, 0.88, 1)
-		_Fill ("Surface opacity", Range(0, 1)) = 0.05
+		_Opacity ("Opacity", Range(0, 1)) = 1
 		_Contour ("Contour opacity", Range(0, 1)) = 0.32
 		_Dots ("Dot opacity", Range(0, 1)) = 0.46
 		_Border ("Border opacity", Range(0, 1)) = 0.58
@@ -26,8 +25,7 @@ Shader "Anaglyph/Lasertag/Scan Overlay"
 		float4x4 _ScanBorderVP[2];
 
 		CBUFFER_START(UnityPerMaterial)
-			half4 _Tint;
-			half _Fill, _Contour, _Dots, _Border;
+			half _Opacity, _Contour, _Dots, _Border;
 			float _Spacing, _BorderWidth;
 		CBUFFER_END
 
@@ -147,12 +145,41 @@ Shader "Anaglyph/Lasertag/Scan Overlay"
 				half spot = 1 - smoothstep(0.012 - dotAA, 0.012 + dotAA, radius);
 				spot *= saturate(0.012 / dotAA);
 
-				half flatOpacity = lerp(_Fill, _Dots, spot);
-				half sideOpacity = lerp(_Fill, _Contour, band);
-				half pattern = lerp(flatOpacity, sideOpacity, upright);
-				half alpha = max(pattern, _Border * InsideBorder(input.borderCS)) * visibility * _Tint.a;
+				half pattern = lerp(_Dots * spot, _Contour * band, upright);
+				half alpha = max(pattern, _Border * InsideBorder(input.borderCS)) * visibility * _Opacity;
 				// Only the closest surface contributes premultiplied color to passthrough.
-				return half4(_Tint.rgb * alpha, alpha);
+				return half4(alpha, alpha, alpha, alpha);
+			}
+			ENDHLSL
+		}
+
+		Pass
+		{
+			Name "ScanMask"
+			Tags { "LightMode" = "ScanMask" }
+			Cull Off
+			ZWrite Off
+			ZTest Always
+
+			HLSLPROGRAM
+			#pragma target 3.5
+			#pragma vertex MaskVert
+			#pragma fragment MaskFrag
+
+			TEXTURE2D_ARRAY_FLOAT(_BlitTexture);
+			float4 _BlitScaleBias;
+			float _BlitTexArraySlice;
+
+			float4 MaskVert(uint id : SV_VertexID, out float2 uv : TEXCOORD0) : SV_POSITION
+			{
+				uv = GetFullScreenTriangleTexCoord(id) * _BlitScaleBias.xy + _BlitScaleBias.zw;
+				return GetFullScreenTriangleVertexPosition(id);
+			}
+
+			half4 MaskFrag(float2 uv : TEXCOORD0) : SV_Target
+			{
+				float depth = SAMPLE_TEXTURE2D_ARRAY_LOD(_BlitTexture, sampler_PointClamp, uv, _BlitTexArraySlice, 0).r;
+				return half4(0, 0, 0, depth == UNITY_RAW_FAR_CLIP_VALUE ? 0 : _Opacity);
 			}
 			ENDHLSL
 		}

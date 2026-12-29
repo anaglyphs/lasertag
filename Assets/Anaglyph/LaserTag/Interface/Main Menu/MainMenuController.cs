@@ -10,6 +10,7 @@ using Anaglyph.XR.UILayers;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.UIElements;
+using ScanOverlay = Anaglyph.LaserTag.MapEditor.ScanOverlay;
 using static Anaglyph.Menu.UIQuery;
 
 namespace Anaglyph.LaserTag.Interface
@@ -441,6 +442,8 @@ namespace Anaglyph.LaserTag.Interface
 
 		private void Subscribe()
 		{
+			ScanOverlay.MaskedOpacityChanged += ApplyPassthroughTint;
+			if (ScanOverlay.MaskedOpacity > 0) ApplyPassthroughTint();
 			Dominance.Changed += UpdatePaletteHand;
 			MainXRRig.Recentered += SetPose;
 			gateMenu.AccessChanged += OnAccessChanged;
@@ -471,6 +474,7 @@ namespace Anaglyph.LaserTag.Interface
 
 		private void OnDisable()
 		{
+			ScanOverlay.MaskedOpacityChanged -= ApplyPassthroughTint;
 			Dominance.Changed -= UpdatePaletteHand;
 			SetPaletteHand(null);
 			staticCopy.Dispose();
@@ -538,15 +542,20 @@ namespace Anaglyph.LaserTag.Interface
 				else
 					tintProgress = passthroughFadeSeconds <= 0f ? targetTintProgress
 						: Mathf.MoveTowards(tintProgress, targetTintProgress, Time.unscaledDeltaTime / passthroughFadeSeconds);
-				Color tint = passthroughTintWhileOpen;
-				tint.a *= tintProgress;
-				PassthroughStylingFeature.SetTintOverride(tint);
+				ApplyPassthroughTint();
 			}
 		}
 
+		private void ApplyPassthroughTint()
+		{
+			Color tint = passthroughTintWhileOpen;
+			tint.a *= Mathf.Clamp01(tintProgress + ScanOverlay.MaskedOpacity);
+			PassthroughStylingFeature.SetTintOverride(tint);
+		}
+
 		/// <summary>
-		/// While open, weapons are put away, passthrough is tinted and rays always show. The tint and rays lift
-		/// while the game panel is on the hand: the room is then what the player works in.
+		/// While open, weapons are put away, passthrough is tinted and rays always show. On the hand,
+		/// the palette leaves scanned areas in full color.
 		/// </summary>
 		private void ApplyMenuPresentation()
 		{

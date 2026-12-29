@@ -1,0 +1,286 @@
+using System;
+using System.Runtime.InteropServices;
+using UnityEngine;
+using UnityEngine.XR.OpenXR;
+using UnityEngine.XR.OpenXR.CompositionLayers;
+using UnityEngine.XR.OpenXR.NativeTypes;
+
+namespace Anaglyph.XR
+{
+	/// <summary>Reveals unstyled room reconstruction through a stereo alpha mask behind the app.</summary>
+	public sealed partial class PassthroughStylingFeature
+	{
+		private const string AlphaBlendExtension = "XR_FB_composition_layer_alpha_blend";
+		private static volatile PassthroughMask mask;
+		// Unity assigns composition layer IDs from the low end. Late callbacks carry the retired ID.
+		private static int nextMaskId = int.MaxValue;
+		private static readonly OpenXRLayerUtility.StereoSwapchainCallbackDelegate swapchainCreated =
+			HandleSwapchainCreated;
+
+		public static bool MaskSubmitted => mask?.submitted == true;
+
+		public static bool TryGetPassthroughMask(int width, int height, out RenderTexture left, out RenderTexture right)
+		{
+			left = right = null;
+			if (!OpenXRLayerProvider.isStarted)
+			{
+				ClearPassthroughMask();
+				return false;
+			}
+
+			lock (sync)
+			{
+				if (mask == null)
+				{
+					if (!IsColorLutSupported || originalEndFrame == null || originalDestroyLayer == null ||
+						!OpenXRRuntime.IsExtensionEnabled(AlphaBlendExtension)) return false;
+
+					foreach ((ulong handle, LayerState state) in layers)
+					{
+						if (!state.reconstruction) continue;
+						mask = new PassthroughMask(nextMaskId--, handle, state.session, width, height);
+						mask.Create(state.passthrough);
+						break;
+					}
+				}
+				if (mask == null || mask.failed || !mask.created) return false;
+				if (OpenXRLayerUtility.CreateOrGetStereoRenderTextureIds(mask.id, out uint leftId, out uint rightId))
+				{
+					left = OpenXRLayerUtility.FindRenderTexture(texId: leftId);
+					right = OpenXRLayerUtility.FindRenderTexture(texId: rightId);
+				}
+				mask.ready = left != null && right != null;
+				return mask.ready;
+			}
+		}
+
+		[AOT.MonoPInvokeCallback(typeof(OpenXRLayerUtility.StereoSwapchainCallbackDelegate))]
+		private static void HandleSwapchainCreated(int id, ulong left, ulong right)
+		{
+			PassthroughMask current = mask;
+			if (current == null || current.id != id) return;
+			current.left = left;
+			current.right = right;
+			current.created = left != 0 && right != 0;
+		}
+
+		public static void ClearPassthroughMask()
+		{
+			lock (sync)
+			{
+				PassthroughMask previous = mask;
+				if (previous == null) return;
+				mask = null;
+				lock (previous) previous.Dispose();
+			}
+		}
+
+		private static XrResult EndFrameWithMask(ulong session, ref FrameEndInfo frame)
+		{
+			PassthroughMask current = mask;
+			if (current != null && current.session == session)
+			{
+				lock (current)
+				{
+					FrameEndInfo augmented = frame;
+					if (current == mask && current.ready && !current.failed && current.Insert(ref augmented))
+					{
+						XrResult result = originalEndFrame(session, ref augmented);
+						current.submitted = (int)result >= 0;
+						if (!current.submitted)
+						{
+							current.failed = true;
+							Debug.LogWarning($"Passthrough mask disabled after xrEndFrame returned {result}");
+						}
+						return result;
+					}
+					current.submitted = false;
+				}
+			}
+			return originalEndFrame(session, ref frame);
+		}
+
+		/// <summary>Owns the two extra compositor layers and their native submission buffers.</summary>
+		private sealed class PassthroughMask : IDisposable
+		{
+			public readonly int id;
+			public readonly ulong background;
+			public readonly ulong session;
+			public ulong left;
+			public ulong right;
+			public volatile bool created;
+			public volatile bool ready;
+			public volatile bool submitted;
+			public volatile bool failed;
+
+			private readonly XrExtent2Di extent;
+			private ulong unstyled;
+			private const int MaxLayers = 32;
+			private static readonly int ViewSize = Marshal.SizeOf<ProjectionView>();
+			private readonly IntPtr views = Marshal.AllocHGlobal(2 * ViewSize);
+			private readonly IntPtr projection = Marshal.AllocHGlobal(Marshal.SizeOf<Projection>());
+			private readonly IntPtr passthrough = Marshal.AllocHGlobal(Marshal.SizeOf<PassthroughComposition>());
+			private readonly IntPtr layerList = Marshal.AllocHGlobal(MaxLayers * IntPtr.Size);
+			private readonly IntPtr writeAlpha = Blend(BlendFactor.Zero, BlendFactor.One);
+			private readonly IntPtr readAlpha = Blend(BlendFactor.DestinationAlpha, BlendFactor.OneMinusDestinationAlpha);
+
+			public PassthroughMask(int id, ulong background, ulong session, int width, int height)
+			{
+				this.id = id;
+				this.background = background;
+				this.session = session;
+				extent = new XrExtent2Di { Width = width, Height = height };
+			}
+
+			public void Create(ulong parent)
+			{
+				// Keep this reconstruction outside the styled layer registry.
+				XrPassthroughLayerCreateInfo info = new()
+				{
+					type = (int)XrStructureType.PassthroughLayerCreateInfoFB,
+					passthrough = parent,
+					flags = 1,
+					purpose = 0
+				};
+				XrResult result = originalCreateLayer(session, ref info, out ulong handle);
+				if (result != XrResult.Success)
+				{
+					failed = true;
+					Debug.LogWarning($"Could not create the masked passthrough layer ({result})");
+					return;
+				}
+				unstyled = handle;
+				Marshal.StructureToPtr(new PassthroughComposition
+				{
+					type = XrStructureType.CompositionLayerPassthroughFB,
+					next = readAlpha,
+					flags = XrCompositionLayerFlags.SourceAlpha,
+					layer = unstyled
+				}, passthrough, false);
+
+				OpenXRLayerUtility.CreateStereoSwapchain(id, new XrSwapchainCreateInfo
+				{
+					Type = (uint)XrStructureType.SwapchainCreateInfo,
+					UsageFlags = (ulong)(XrSwapchainUsageFlags.XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT |
+						XrSwapchainUsageFlags.XR_SWAPCHAIN_USAGE_SAMPLED_BIT),
+					Format = OpenXRLayerUtility.GetDefaultColorFormat(),
+					Width = (uint)extent.Width,
+					Height = (uint)extent.Height,
+					SampleCount = 1,
+					FaceCount = 1,
+					ArraySize = 1,
+					MipCount = 1
+				}, swapchainCreated);
+			}
+
+			public bool Insert(ref FrameEndInfo frame)
+			{
+				if (frame.layerCount > MaxLayers - 2) return false;
+				int count = 0;
+				bool inserted = false;
+				bool foundViews = false;
+				for (int i = 0; i < frame.layerCount; i++)
+				{
+					IntPtr entry = Marshal.ReadIntPtr(frame.layers, i * IntPtr.Size);
+					Marshal.WriteIntPtr(layerList, count++ * IntPtr.Size, entry);
+					XrStructureType type = (XrStructureType)Marshal.ReadInt32(entry);
+					if (!inserted && type == XrStructureType.CompositionLayerPassthroughFB &&
+						Marshal.PtrToStructure<PassthroughComposition>(entry).layer == background)
+					{
+						Marshal.WriteIntPtr(layerList, count++ * IntPtr.Size, projection);
+						Marshal.WriteIntPtr(layerList, count++ * IntPtr.Size, passthrough);
+						inserted = true;
+					}
+					if (inserted && !foundViews && type == XrStructureType.CompositionLayerProjection)
+						foundViews = CopyEyeViews(Marshal.PtrToStructure<Projection>(entry));
+				}
+				if (!foundViews) return false;
+				frame.layers = layerList;
+				frame.layerCount = (uint)count;
+				return true;
+			}
+
+			private bool CopyEyeViews(Projection scene)
+			{
+				if (scene.viewCount != 2 || scene.views == IntPtr.Zero) return false;
+				// Match the scene's final pose and field of view. Its depth and other extensions belong to the scene.
+				for (int eye = 0; eye < 2; eye++)
+				{
+					ProjectionView view = Marshal.PtrToStructure<ProjectionView>(scene.views + eye * ViewSize);
+					view.next = IntPtr.Zero;
+					view.image = new XrSwapchainSubImage
+					{
+						Swapchain = eye == 0 ? left : right,
+						ImageRect = new XrRect2Di { Extent = extent }
+					};
+					Marshal.StructureToPtr(view, views + eye * ViewSize, false);
+				}
+				scene.views = views;
+				scene.next = writeAlpha;
+				scene.flags = XrCompositionLayerFlags.SourceAlpha;
+				Marshal.StructureToPtr(scene, projection, false);
+				return true;
+			}
+
+			private static IntPtr Blend(BlendFactor source, BlendFactor destination)
+			{
+				IntPtr blend = Marshal.AllocHGlobal(Marshal.SizeOf<AlphaBlend>());
+				Marshal.StructureToPtr(new AlphaBlend
+				{
+					type = XrStructureType.CompositionLayerAlphaBlendFB,
+					sourceColor = source,
+					destinationColor = destination,
+					sourceAlpha = BlendFactor.One,
+					destinationAlpha = BlendFactor.Zero
+				}, blend, false);
+				return blend;
+			}
+
+			public void Dispose()
+			{
+				if (unstyled != 0)
+				{
+					OpenXRLayerUtility.ReleaseSwapchain(layerId: id);
+					originalDestroyLayer(unstyled);
+				}
+				Marshal.FreeHGlobal(views);
+				Marshal.FreeHGlobal(projection);
+				Marshal.FreeHGlobal(passthrough);
+				Marshal.FreeHGlobal(layerList);
+				Marshal.FreeHGlobal(writeAlpha);
+				Marshal.FreeHGlobal(readAlpha);
+			}
+		}
+
+		private enum BlendFactor { Zero = 0, One = 1, DestinationAlpha = 4, OneMinusDestinationAlpha = 5 }
+
+		[StructLayout(LayoutKind.Sequential)]
+		private struct AlphaBlend
+		{
+			public XrStructureType type;
+			public IntPtr next;
+			public BlendFactor sourceColor, destinationColor, sourceAlpha, destinationAlpha;
+		}
+
+		[StructLayout(LayoutKind.Sequential)]
+		private struct Projection
+		{
+			public XrStructureType type;
+			public IntPtr next;
+			public XrCompositionLayerFlags flags;
+			public ulong space;
+			public uint viewCount;
+			public IntPtr views;
+		}
+
+		[StructLayout(LayoutKind.Sequential)]
+		private struct ProjectionView
+		{
+			public XrStructureType type;
+			public IntPtr next;
+			public XrPosef pose;
+			public XrFovf fov;
+			public XrSwapchainSubImage image;
+		}
+	}
+}
