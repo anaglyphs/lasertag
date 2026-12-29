@@ -128,6 +128,7 @@ namespace Anaglyph.XR
 			private ulong mesh;
 			private ulong geometry;
 			private IntPtr composition;
+			private IntPtr projectionTint;
 			private IntPtr layerList;
 			private const int MaxLayers = 32;
 			private static readonly int LayerOffset = Marshal.OffsetOf<PassthroughComposition>(
@@ -167,9 +168,25 @@ namespace Anaglyph.XR
 				if (!Succeeded(projectionApi.createGeometry(session, ref geometryInfo, out geometry),
 					"xrCreateGeometryInstanceFB")) return false;
 
+				// Highlight the projected camera image, including dark pixels, without changing coverage.
+				if (OpenXRRuntime.IsExtensionEnabled("XR_KHR_composition_layer_color_scale_bias"))
+				{
+					LayerColorScaleBias red = new()
+					{
+						type = XrStructureType.CompositionLayerColorScaleBiasKHR,
+						scale = new XrColor(0.6f, 0, 0, 1),
+						bias = new XrColor(0.4f, 0, 0, 0)
+					};
+					projectionTint = Marshal.AllocHGlobal(Marshal.SizeOf<LayerColorScaleBias>());
+					Marshal.StructureToPtr(red, projectionTint, false);
+				}
+				else
+					Debug.LogWarning("Projected passthrough is running without the red tint. Layer color scaling is unavailable.");
+
 				PassthroughComposition projected = new()
 				{
 					type = XrStructureType.CompositionLayerPassthroughFB,
+					next = projectionTint,
 					flags = XrCompositionLayerFlags.SourceAlpha,
 					layer = layer
 				};
@@ -261,6 +278,7 @@ namespace Anaglyph.XR
 				if (layer != 0) DestroyPassthroughLayerHook(layer);
 				if (mesh != 0) projectionApi.destroyMesh(mesh);
 				Marshal.FreeHGlobal(composition);
+				Marshal.FreeHGlobal(projectionTint);
 				Marshal.FreeHGlobal(layerList);
 			}
 		}
@@ -309,6 +327,15 @@ namespace Anaglyph.XR
 			public XrCompositionLayerFlags flags;
 			public ulong space;
 			public ulong layer;
+		}
+
+		[StructLayout(LayoutKind.Sequential)]
+		private struct LayerColorScaleBias
+		{
+			public XrStructureType type;
+			public IntPtr next;
+			public XrColor scale;
+			public XrColor bias;
 		}
 
 		[StructLayout(LayoutKind.Sequential)]
