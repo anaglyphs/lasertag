@@ -23,12 +23,16 @@ namespace Anaglyph.Updates
 			public readonly int buildNumber;
 			public readonly string pageUrl;
 			public readonly string zipUrl;
+			public readonly string zipDigest;
+			public bool CanVerify => zipDigest?.Length == "sha256:".Length + 64 &&
+				zipDigest.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase);
 
-			public Release(int buildNumber, string pageUrl, string zipUrl)
+			public Release(int buildNumber, string pageUrl, string zipUrl, string zipDigest)
 			{
 				this.buildNumber = buildNumber;
 				this.pageUrl = pageUrl;
 				this.zipUrl = zipUrl;
+				this.zipDigest = zipDigest;
 			}
 		}
 
@@ -77,13 +81,14 @@ namespace Anaglyph.Updates
 			{
 				if (release.draft || !release.tag_name.StartsWith(tagPrefix, StringComparison.Ordinal) ||
 				    !int.TryParse(release.tag_name.Substring(tagPrefix.Length), out int buildNumber) ||
+				    release.tag_name != tagPrefix + buildNumber ||
 				    buildNumber <= (newest?.buildNumber ?? currentBuildNumber))
 					continue;
 
-				foreach (AssetJson asset in release.assets)
-					if (asset.name.StartsWith(zipNamePrefix, StringComparison.Ordinal) &&
-					    asset.name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
-						newest = new Release(buildNumber, release.html_url, asset.browser_download_url);
+				string name = $"{zipNamePrefix}{buildNumber}.zip";
+				AssetJson asset = Array.Find(release.assets, item => item.name == name);
+				if (asset != null)
+					newest = new Release(buildNumber, release.html_url, asset.browser_download_url, asset.digest);
 			}
 
 			return newest;
@@ -140,6 +145,8 @@ namespace Anaglyph.Updates
 		{
 			if (!PlatformCanInstall)
 				throw new PlatformNotSupportedException("Only Windows and Linux players can install updates.");
+			if (!release.CanVerify)
+				throw new InvalidDataException($"Missing SHA-256 checksum for build {release.buildNumber}.");
 
 			string updateFolder = Path.Combine(Application.temporaryCachePath, "update");
 			string zipPath = Path.Combine(updateFolder, $"{release.buildNumber}.zip");
@@ -148,7 +155,8 @@ namespace Anaglyph.Updates
 				Directory.Delete(updateFolder, true);
 			Directory.CreateDirectory(stagingFolder);
 
-			await ReleaseDownload.DownloadAsync(release.zipUrl, zipPath, downloadProgress, cancellationToken);
+			await ReleaseDownload.DownloadVerifiedAsync(release.zipUrl, zipPath, release.zipDigest,
+				downloadProgress, cancellationToken);
 
 			await Awaitable.BackgroundThreadAsync();
 			ExtractInto(zipPath, stagingFolder);

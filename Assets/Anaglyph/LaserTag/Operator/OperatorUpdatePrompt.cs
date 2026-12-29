@@ -67,7 +67,7 @@ namespace Anaglyph.LaserTag.Operator
 				return;
 
 			backdrop.style.display = DisplayStyle.Flex;
-			if (!GitHubReleaseUpdater.PlatformCanInstall || !GitHubReleaseUpdater.InstallFolderIsWritable())
+			if (!release.CanVerify || !GitHubReleaseUpdater.PlatformCanInstall || !GitHubReleaseUpdater.InstallFolderIsWritable())
 			{
 				buttonCopyKey = "update.open-page";
 				ShowState(() => MenuCopy.Format("OperatorMenu", "update.manual", release.buildNumber));
@@ -82,7 +82,7 @@ namespace Anaglyph.LaserTag.Operator
 			if (available is not { } release)
 				return;
 
-			if (!GitHubReleaseUpdater.PlatformCanInstall || !GitHubReleaseUpdater.InstallFolderIsWritable())
+			if (!release.CanVerify || !GitHubReleaseUpdater.PlatformCanInstall || !GitHubReleaseUpdater.InstallFolderIsWritable())
 			{
 				Application.OpenURL(release.pageUrl);
 				return;
