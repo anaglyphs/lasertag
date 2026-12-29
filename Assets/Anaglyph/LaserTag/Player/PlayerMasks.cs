@@ -21,7 +21,7 @@ namespace Anaglyph.LaserTag.Player
 	{
 		public static PlayerMasks Instance { get; private set; }
 		public static bool ShowSegmentation;
-		private static string ModelName => RecordingSupported ? "custom64-camera-bilinear-3000" : "custom64";
+		private const string ModelName = "custom64-camera-bilinear-3000";
 		internal static PlayerMaskRecording Recording { get; private set; }
 		internal static bool RecordingSupported => Application.platform == RuntimePlatform.Android &&
 			(Debug.isDebugBuild || Application.identifier == "com.trev3d.lasertag.profiling");
@@ -104,9 +104,8 @@ namespace Anaglyph.LaserTag.Player
 			AnaglyphDebugging.DebugModeChanged += HandleDebugMode;
 			try
 			{
-				string modelName = ModelName;
-				using AndroidTrace trace = new($"PlayerMasks.Load {modelName}");
-				model = new PersonSegmenter(modelName);
+				using AndroidTrace trace = new("PlayerMasks.Load " + ModelName);
+				model = new PersonSegmenter(ModelName);
 			}
 			catch
 			{
