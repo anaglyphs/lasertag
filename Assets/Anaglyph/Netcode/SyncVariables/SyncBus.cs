@@ -609,9 +609,13 @@ namespace Anaglyph.Netcode.SyncVariables
 			if (count == 0 || index >= count) return null;
 			if (count == 1) return data;
 
-			var key = (sender, id, message);
+			(ulong, uint, uint) key = (sender, id, message);
 			if (!incoming.TryGetValue(key, out IncomingMessage partial))
+			{
+				// A peer joining mid-broadcast cannot receive the preceding pieces.
+				if (index != 0) return null;
 				incoming[key] = partial = new IncomingMessage { pieces = new byte[count][] };
+			}
 			if (partial.pieces.Length != count || partial.pieces[index] != null) return null;
 			partial.pieces[index] = data;
 			if (++partial.received < count) return null;
