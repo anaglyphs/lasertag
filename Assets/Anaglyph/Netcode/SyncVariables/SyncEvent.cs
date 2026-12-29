@@ -209,6 +209,9 @@ namespace Anaglyph.Netcode.SyncVariables
 		/// <summary>Direct route only. Send one payload to distinct remote peers. Both buffers may be reused on return.</summary>
 		public void RaiseToPeers(ReadOnlySpan<ulong> peers, ArraySegment<byte> payload) => RaiseBytesToPeers(peers, payload);
 
+		/// <summary>Cancel this event's queued reliable direct messages, including any partially sent.</summary>
+		public void DiscardPending() => SyncBus.DiscardPending(Id);
+
 		protected override void Receive(ulong sender, byte[] payload)
 		{
 			ReceivedBorrowed?.Invoke(sender, payload);

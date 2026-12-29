@@ -481,6 +481,24 @@ namespace Anaglyph.Netcode.SyncVariables
 			sendBudget = 0;
 		}
 
+		internal static void DiscardPending(uint id)
+		{
+			foreach ((uint id, ulong target) key in outgoingOrder)
+			{
+				if (key.id != id) continue;
+				Queue<OutgoingPiece> queue = outgoing[key];
+				if (!queue.TryPeek(out OutgoingPiece first)) continue;
+				queue.Clear();
+				if (first.index == 0 || !Active) continue;
+				// A zero count on the same reliable channel releases the partial message at the receiver.
+				if (key.target == Everyone)
+					Current.RaiseDirectPartRpc(id, first.message, 0, 0, Array.Empty<byte>());
+				else if (MayHavePeer(key.target))
+					Current.RaiseDirectToPartRpc(id, first.message, 0, 0, Array.Empty<byte>(),
+						Current.RpcTarget.Single(key.target, RpcTargetUse.Temp));
+			}
+		}
+
 		// A peer that left takes its half-received payloads with it. The host hears of a
 		// leaver as ClientDisconnected, everyone else as PeerDisconnected.
 		private static void OnConnectionEvent(NetworkManager manager, ConnectionEventData connection)
@@ -606,7 +624,12 @@ namespace Anaglyph.Netcode.SyncVariables
 		private static byte[] Reassemble(ulong sender, uint id, uint message, ushort index, ushort count, byte[] data)
 		{
 			using AndroidTrace trace = new("SyncBus.Reassemble");
-			if (count == 0 || index >= count) return null;
+			if (count == 0)
+			{
+				incoming.Remove((sender, id, message));
+				return null;
+			}
+			if (index >= count) return null;
 			if (count == 1) return data;
 
 			(ulong, uint, uint) key = (sender, id, message);

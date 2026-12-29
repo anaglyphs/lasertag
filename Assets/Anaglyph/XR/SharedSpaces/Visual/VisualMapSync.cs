@@ -445,6 +445,8 @@ namespace Anaglyph.XR.SharedSpaces
 			refined.Clear();
 			if (IsHost)
 			{
+				// A new frame is announced immediately, ahead of any queued snapshot of the old frame.
+				mapEvent.DiscardPending();
 				// restoring a saved map clears first and fills after: sent next frame, whole
 				epoch++;
 				views.Clear();

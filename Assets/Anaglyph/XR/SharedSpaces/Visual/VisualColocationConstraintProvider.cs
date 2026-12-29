@@ -205,6 +205,8 @@ namespace Anaglyph.XR.SharedSpaces
 
 		public void StopProviding()
 		{
+			// Withdraw the previous frame's anchor before announcing a new frame to joiners.
+			if (SyncBus.Active && SyncBus.IsAuthority) sessionAnchor.Drop();
 			alignment.Stop();
 			if (Colocator.Instance != null) Colocator.Instance.Fitted -= OnFitted;
 		}
