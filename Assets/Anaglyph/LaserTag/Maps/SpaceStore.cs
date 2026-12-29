@@ -25,6 +25,7 @@ namespace Anaglyph.LaserTag.Maps
 		private const string BackupSuffix = ".replace-backup";
 
 		public string Directory { get; }
+		internal event Action<string> VisualMapDeletionRequested = delegate { };
 
 		public SpaceStore(string directory)
 		{
@@ -186,6 +187,7 @@ namespace Anaglyph.LaserTag.Maps
 		public bool DeleteVisualMap(string id)
 		{
 			if (!Space.ValidId(id)) return false;
+			VisualMapDeletionRequested.Invoke(id);
 			return DeleteWithTemps(id, VisualMapExtension);
 		}
 

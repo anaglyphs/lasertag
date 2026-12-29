@@ -28,13 +28,19 @@ namespace Anaglyph.LaserTag.Maps
 		private string savedSpace;
 		private float lastSave = float.NegativeInfinity;
 		private CancellationTokenSource autosave;
-		// writes in flight gate only unforced saves: a forced one (leaving a space, pausing)
-		// always gets through, and the sequence numbers decide which write is the file
-		private int writesInFlight;
+		private string autosaveSpace;
+
+		// Only the main thread changes the active set. Workers and deletion lock the same space at commit.
+		private sealed class PendingWrites
+		{
+			public string path;
+			public int count;
+			public volatile int minimumSequence;
+		}
+
+		private readonly Dictionary<string, PendingWrites> writesInFlight = new();
 		private int writeSequence;
-		private readonly Dictionary<string, int> writtenSequences = new();
 		private int recordedSequence;
-		private readonly object commitLock = new();
 		// what was loaded for the current space: a live map smaller than that is a fresh one
 		// after a load that failed, and must not overwrite the file the loaded one came from
 		private string loadedSpace;
@@ -58,7 +64,11 @@ namespace Anaglyph.LaserTag.Maps
 		// the fewest inliers a localization can be accepted on: a map with fewer landmarks can never relocalize anything
 		private const int MinLandmarks = 30;
 
-		public VisualMapPersistence(SpaceStore store) => this.store = store;
+		public VisualMapPersistence(SpaceStore store)
+		{
+			this.store = store;
+			store.VisualMapDeletionRequested += HandleVisualMapDeletionRequested;
+		}
 
 #if UNITY_EDITOR
 		/// <summary>A test starting from no map: nothing saved is loaded.</summary>
@@ -144,7 +154,7 @@ namespace Anaglyph.LaserTag.Maps
 		public void Save(Space space, bool force, bool synchronous, CancellationToken token = default)
 		{
 			if (force || synchronous) CancelAutosave();
-			else if (autosave != null || writesInFlight > 0 || token.IsCancellationRequested) return;
+			else if (autosave != null || writesInFlight.Count > 0 || token.IsCancellationRequested) return;
 #if UNITY_EDITOR
 			if (SkipSaveForTests) return;
 #endif
@@ -161,6 +171,7 @@ namespace Anaglyph.LaserTag.Maps
 
 			if (Time.realtimeSinceStartup - lastSave < SaveInterval) return;
 			autosave = CancellationTokenSource.CreateLinkedTokenSource(token, provider.destroyCancellationToken, localizer.destroyCancellationToken);
+			autosaveSpace = space.id;
 			AutosaveAsync(space, provider, map, autosave).RunUntilCancelled();
 		}
 
@@ -183,7 +194,19 @@ namespace Anaglyph.LaserTag.Maps
 		{
 			CancellationTokenSource pending = autosave;
 			autosave = null;
+			autosaveSpace = null;
 			pending?.Cancel();
+		}
+
+		private void HandleVisualMapDeletionRequested(string id)
+		{
+			if (autosaveSpace == id) CancelAutosave();
+			// A worker may still be building probes and have no temp file to delete yet.
+			if (writesInFlight.TryGetValue(id, out PendingWrites writes))
+				lock (writes) writes.minimumSequence = writeSequence + 1;
+			if (savedSpace != id) return;
+			savedSpace = null;
+			probeCache.Clear();
 		}
 
 		private async Awaitable AutosaveAsync(Space space, VisualColocationConstraintProvider provider, VisualMap map,
@@ -198,7 +221,11 @@ namespace Anaglyph.LaserTag.Maps
 			}
 			finally
 			{
-				if (autosave == pending) autosave = null;
+				if (autosave == pending)
+				{
+					autosave = null;
+					autosaveSpace = null;
+				}
 				pending.Dispose();
 			}
 		}
@@ -213,27 +240,30 @@ namespace Anaglyph.LaserTag.Maps
 				if (probeCache.TryGetValue(sources[i], out ulong[] probe)) data.keyframes[i].probe = probe;
 			(int map, int graph) revision = (map.Revision, graphRevision);
 			int sequence = ++writeSequence;
-			bool mayBuildVocabulary = writesInFlight == 0;
+			bool mayBuildVocabulary = writesInFlight.Count == 0;
 			lastSave = Time.realtimeSinceStartup;
-			string path = store.VisualMapPath(space.id);
+			if (!writesInFlight.TryGetValue(space.id, out PendingWrites writes))
+			{
+				writes = new PendingWrites { path = store.VisualMapPath(space.id) };
+				writesInFlight.Add(space.id, writes);
+			}
+			writes.count++;
 			if (synchronous)
 			{
-				writesInFlight++;
 				try
 				{
-					WriteMap(data, path, sequence, Vocabulary, false, out bool landed);
+					WriteMap(data, writes, sequence, Vocabulary, false, out bool landed);
 					Record(landed, sequence, sources, data, revision, space.id);
 				}
 				catch (Exception e) { Debug.LogException(e); }
-				finally { writesInFlight--; }
+				finally { FinishWrite(space.id); }
 			}
-			else WriteAsync(data, path, sequence, revision, space.id, sources, mayBuildVocabulary).RunUntilCancelled();
+			else WriteAsync(data, writes, sequence, revision, space.id, sources, mayBuildVocabulary).RunUntilCancelled();
 		}
 
-		private async Awaitable WriteAsync(VisualMapData data, string path, int sequence, (int map, int graph) revision, string spaceId,
+		private async Awaitable WriteAsync(VisualMapData data, PendingWrites writes, int sequence, (int map, int graph) revision, string spaceId,
 			List<VisualKeyframe> sources, bool mayBuildVocabulary)
 		{
-			writesInFlight++;
 			try
 			{
 				VisualVocabulary v = Vocabulary;
@@ -242,7 +272,7 @@ namespace Anaglyph.LaserTag.Maps
 				await Awaitable.BackgroundThreadAsync();
 				try
 				{
-					v = WriteMap(data, path, sequence, v, mayBuildVocabulary, out landed);
+					v = WriteMap(data, writes, sequence, v, mayBuildVocabulary, out landed);
 				}
 				finally
 				{
@@ -254,13 +284,19 @@ namespace Anaglyph.LaserTag.Maps
 				else if (!hadVocabulary && v != null) savedRevision = (-1, -1);
 			}
 			catch (Exception e) { Debug.LogException(e); }
-			finally { writesInFlight--; }
+			finally { FinishWrite(spaceId); }
+		}
+
+		private void FinishWrite(string spaceId)
+		{
+			if (--writesInFlight[spaceId].count == 0) writesInFlight.Remove(spaceId);
 		}
 
 		// the record follows the newest write that is the file; an older one landing later leaves it
 		private void Record(bool landed, int sequence, List<VisualKeyframe> sources, VisualMapData data, (int map, int graph) revision, string spaceId)
 		{
 			if (!landed || sequence < recordedSequence) return;
+			if (sequence < writesInFlight[spaceId].minimumSequence) return;
 			recordedSequence = sequence;
 			Remember(sources, data);
 			savedRevision = revision;
@@ -276,20 +312,19 @@ namespace Anaglyph.LaserTag.Maps
 
 		// any thread: builds the vocabulary first if there is none and it may, probes the
 		// keyframes with it, and writes the file through its own temp name
-		private VisualVocabulary WriteMap(VisualMapData data, string path, int sequence, VisualVocabulary v, bool mayBuildVocabulary, out bool landed)
+		private VisualVocabulary WriteMap(VisualMapData data, PendingWrites writes, int sequence, VisualVocabulary v, bool mayBuildVocabulary, out bool landed)
 		{
-			Directory.CreateDirectory(Path.GetDirectoryName(path));
+			landed = false;
+			if (sequence < writes.minimumSequence) return v;
+			Directory.CreateDirectory(store.Directory);
 			if (v == null && mayBuildVocabulary)
 			{
 				v = BuildVocabulary(data);
 				if (v != null)
 				{
 					string vocabularyPath = store.VocabularyPath;
-					lock (commitLock)
-					{
-						using (FileStream f = new(vocabularyPath + ".tmp", FileMode.Create, FileAccess.Write)) v.Write(f);
-						SpaceStore.ReplaceFile(vocabularyPath + ".tmp", vocabularyPath);
-					}
+					using (FileStream f = new(vocabularyPath + ".tmp", FileMode.Create, FileAccess.Write)) v.Write(f);
+					SpaceStore.ReplaceFile(vocabularyPath + ".tmp", vocabularyPath);
 					Debug.Log($"[{nameof(VisualMapPersistence)}] built the catalog's vocabulary from {data.keyframes.Count} keyframes");
 				}
 			}
@@ -302,29 +337,37 @@ namespace Anaglyph.LaserTag.Maps
 			}
 			else foreach (VisualMapData.Keyframe k in data.keyframes) k.probe = null;
 
-			string temp = $"{path}.{sequence}.tmp";
-			using (FileStream f = new(temp, FileMode.Create, FileAccess.Write)) VisualMapFile.Write(data, f);
-			landed = Commit(temp, path, sequence);
-			if (landed)
+			string temp = $"{writes.path}.{sequence}.tmp";
+			FileStream file;
+			lock (writes)
 			{
-				long size = new FileInfo(path).Length;
-				Debug.Log($"[{nameof(VisualMapPersistence)}] saved {data.keyframes.Count} keyframes, {data.landmarks.Count} landmarks ({size / 1024} KB){(v == null ? ", no vocabulary yet: no place probes" : "")}");
+				if (sequence < writes.minimumSequence) return v;
+				file = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.Delete);
 			}
+			long size;
+			using (file)
+			{
+				VisualMapFile.Write(data, file);
+				size = file.Length;
+			}
+			landed = Commit(temp, writes, sequence);
+			if (landed)
+				Debug.Log($"[{nameof(VisualMapPersistence)}] saved {data.keyframes.Count} keyframes, {data.landmarks.Count} landmarks ({size / 1024} KB){(v == null ? ", no vocabulary yet: no place probes" : "")}");
 			return v;
 		}
 
 		/// <summary>Makes the temp file the map unless a newer write already did; then the temp is discarded.</summary>
-		private bool Commit(string temp, string path, int sequence)
+		private static bool Commit(string temp, PendingWrites writes, int sequence)
 		{
-			lock (commitLock)
+			lock (writes)
 			{
-				if (writtenSequences.TryGetValue(path, out int written) && sequence < written)
+				if (sequence < writes.minimumSequence)
 				{
 					File.Delete(temp);
 					return false;
 				}
-				SpaceStore.ReplaceFile(temp, path);
-				writtenSequences[path] = sequence;
+				SpaceStore.ReplaceFile(temp, writes.path);
+				writes.minimumSequence = sequence;
 				return true;
 			}
 		}
