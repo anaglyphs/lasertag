@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Anaglyph.LaserTag.MapEditor;
 using Anaglyph.LaserTag.Matches;
 using Anaglyph.LaserTag.NPCs;
 using Anaglyph.LaserTag.Player;
@@ -11,7 +12,7 @@ using UnityEngine;
 namespace Anaglyph.LaserTag.Objects.Gameplay.Flag
 {
 	/// <summary>A team flag carried back to the opposing team's base.</summary>
-	[RequireComponent(typeof(Collider))]
+	[RequireComponent(typeof(Collider), typeof(MapObject))]
 	public class Flag : NetworkBehaviour
 	{
 		public static List<Flag> AllFlags { get; } = new();
@@ -32,8 +33,8 @@ namespace Anaglyph.LaserTag.Objects.Gameplay.Flag
 		public PlayerAvatar Holder { get; private set; }
 		public Bot BotHolder { get; private set; }
 		private bool Claimed => !holderSync.Value.Equals(default(NetworkBehaviourReference));
-		private static bool CaptureEnabled =>
-			MatchReferee.State == MatchState.Playing && MatchReferee.Settings.pointsPerFlagCapture > 0;
+		private static bool CapturesScore => MatchReferee.Settings.pointsPerFlagCapture > 0;
+		private static bool CaptureEnabled => MatchReferee.State == MatchState.Playing && CapturesScore;
 
 		// Retry unconfirmed requests across ownership changes. The holder and epoch
 		// make repeated requests harmless.
@@ -41,6 +42,7 @@ namespace Anaglyph.LaserTag.Objects.Gameplay.Flag
 		private bool carrierDeparted;
 
 		[SerializeField] private Transform visual;
+		private GameObject flagAndRing;
 
 		[SerializeField] private Vector3 heldOffsetGlobal = new(0, -1, 0);
 		[SerializeField] private Vector3 heldOffsetHeadRelative = new(0, 0, -0.2f);
@@ -55,19 +57,50 @@ namespace Anaglyph.LaserTag.Objects.Gameplay.Flag
 		{
 			gameObject.tag = Tag;
 			pickupZone = GetComponent<Collider>();
+			flagAndRing = GetComponent<MapObject>().Visuals;
 		}
 
 		private void Start()
 		{
 			visualRestPos = visual.localPosition;
 			visualRestRotation = visual.localRotation;
+			SubscribeToVisibilityChanges();
+		}
+
+		private void OnEnable()
+		{
+			if (didStart) SubscribeToVisibilityChanges();
+		}
+
+		private void OnDisable()
+		{
+			if (!didStart) return;
+			MatchReferee.StateChanged -= HandleMatchStateChanged;
+			MapEditor.MapEditor.ActiveChanged -= HandleEditingChanged;
+		}
+
+		private void SubscribeToVisibilityChanges()
+		{
+			MatchReferee.StateChanged += HandleMatchStateChanged;
+			MapEditor.MapEditor.ActiveChanged += HandleEditingChanged;
+			UpdateVisibility();
+		}
+
+		private void HandleMatchStateChanged(MatchState state) => UpdateVisibility();
+		private void HandleEditingChanged(bool editing) => UpdateVisibility();
+
+		private void UpdateVisibility()
+		{
+			bool visible = MapEditor.MapEditor.IsActive || MatchReferee.State == MatchState.NotPlaying || CapturesScore;
+			flagAndRing.SetActive(visible);
+			pickupZone.enabled = visible;
 		}
 
 		public override void OnNetworkSpawn()
 		{
 			AllFlags.Add(this);
 			MainPlayer.Died += OnDied;
-			MatchReferee.StateChanged += OnMatchStateChanged;
+			MatchReferee.StateChanged += HandleRoundReset;
 			PlayerAvatar.RosterChanged += HandleRosterChanged;
 			Bot.Spawned += HandleBotSpawn;
 
@@ -95,7 +128,7 @@ namespace Anaglyph.LaserTag.Objects.Gameplay.Flag
 		{
 			AllFlags.Remove(this);
 			MainPlayer.Died -= OnDied;
-			MatchReferee.StateChanged -= OnMatchStateChanged;
+			MatchReferee.StateChanged -= HandleRoundReset;
 			PlayerAvatar.RosterChanged -= HandleRosterChanged;
 			Bot.Spawned -= HandleBotSpawn;
 			holderSync.OnValueChanged -= OnHolderSyncChanged;
@@ -174,7 +207,7 @@ namespace Anaglyph.LaserTag.Objects.Gameplay.Flag
 			}
 		}
 
-		private void OnMatchStateChanged(MatchState state)
+		private void HandleRoundReset(MatchState state)
 		{
 			nextRequest = nextBotPickup = 0;
 
