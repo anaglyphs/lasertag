@@ -279,7 +279,11 @@ namespace Anaglyph.XR.VisualLocalization
 
 		/// <param name="cameras">The query cameras in the query world; each correspondence's <see cref="Correspondence.camera"/> indexes them. The result's center and prior are the first's.</param>
 		public static GravityPnPResult Solve(IReadOnlyList<Correspondence> correspondences, PinholeCamera intrinsics,
-			IReadOnlyList<Pose> cameras, Settings settings, int seed = 1)
+			IReadOnlyList<Pose> cameras, Settings settings, int seed = 1) =>
+			Solve(correspondences, intrinsics, cameras, settings, seed, null);
+
+		internal static GravityPnPResult Solve(IReadOnlyList<Correspondence> correspondences, PinholeCamera intrinsics,
+			IReadOnlyList<Pose> cameras, Settings settings, int seed, PinholeCamera[] calibration)
 		{
 			int n = correspondences.Count;
 			GravityPnPResult result = new() { correspondences = n };
@@ -295,7 +299,7 @@ namespace Anaglyph.XR.VisualLocalization
 				return result;
 			}
 
-			Context ctx = new(correspondences, intrinsics, cameras, settings);
+			Context ctx = new(correspondences, intrinsics, cameras, settings, calibration);
 
 			// bearings turned into the query world's axes: the solver only rotates them about Y.
 			// A two-point hypothesis needs both rays leaving one center, so the ranged
@@ -519,7 +523,8 @@ namespace Anaglyph.XR.VisualLocalization
 		private readonly struct Context
 		{
 			private readonly IReadOnlyList<Correspondence> correspondences;
-			private readonly PinholeCamera intrinsics;
+			private readonly PinholeCamera defaultIntrinsics;
+			private readonly PinholeCamera[] calibration;
 			private readonly quaternion[] rotation, inverseCamera;
 			private readonly float3[] offset;
 			private readonly Settings settings;
@@ -534,10 +539,11 @@ namespace Anaglyph.XR.VisualLocalization
 			/// <summary>The first camera's center in the query world: where the query says it is.</summary>
 			public readonly float3 PriorCenter;
 
-			public Context(IReadOnlyList<Correspondence> correspondences, PinholeCamera intrinsics, IReadOnlyList<Pose> cameras, Settings settings)
+			public Context(IReadOnlyList<Correspondence> correspondences, PinholeCamera intrinsics, IReadOnlyList<Pose> cameras, Settings settings, PinholeCamera[] calibration = null)
 			{
 				this.correspondences = correspondences;
-				this.intrinsics = intrinsics;
+				defaultIntrinsics = intrinsics;
+				this.calibration = calibration;
 				this.settings = settings;
 				int count = cameras.Count;
 				rotation = new quaternion[count];
@@ -607,6 +613,7 @@ namespace Anaglyph.XR.VisualLocalization
 				float3 toOrigin = c.origin - center;
 				float3 local = math.mul(inverseCamera[camera], RotateY(c.inverseDepth * toOrigin + c.direction, -yaw));
 				if (local.z <= 1e-4f * math.length(local)) return false;
+				PinholeCamera intrinsics = calibration == null ? defaultIntrinsics : calibration[camera];
 				if (!intrinsics.Project(local, out float2 pixel)) return false;
 
 				float3 dl = math.mul(inverseCamera[camera], RotateY(toOrigin, -yaw));

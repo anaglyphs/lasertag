@@ -252,7 +252,7 @@ namespace Anaglyph.XR.VisualLocalization
 
 		// matching and retrieval take their pace per call: a query something waits on is urgent
 		// whatever this headset's state
-		public async Awaitable<(int[] matches, float[] confidence)> MatchAsync(FeatureSet a, FeatureSet b, IReadOnlyList<int> bIndices, bool urgent)
+		public async Awaitable<(int[] matches, float[] confidence)> MatchAsync(FeatureSet a, FeatureSet b, IReadOnlyList<int> bIndices, bool urgent, object queryToken)
 		{
 			if (settings.matcherBackend != BackendType.CPU && mappingExtractor is { IsGpuBusy: true })
 			{
@@ -272,7 +272,7 @@ namespace Anaglyph.XR.VisualLocalization
 				}
 			}
 
-			return await matcher.MatchAsync(a, 0, b, bIndices, urgent ? settings.urgentMatcherFramesPerRun : settings.matcherFramesPerRun);
+			return await matcher.MatchAsync(a, 0, b, bIndices, urgent ? settings.urgentMatcherFramesPerRun : settings.matcherFramesPerRun, queryToken: queryToken);
 		}
 
 		public int RetrievalCandidatesPerFrame(bool urgent) => urgent ? settings.urgentRetrievalCandidatesPerFrame : settings.retrievalCandidatesPerFrame;

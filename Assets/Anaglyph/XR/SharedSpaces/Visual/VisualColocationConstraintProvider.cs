@@ -70,7 +70,9 @@ namespace Anaglyph.XR.SharedSpaces
 			public VisualQuery query;
 			public Purpose purpose;
 			public int epoch;
-			public int generation;
+			public int generation, mapGeneration;
+			public Phase phase;
+			public float path;
 			// the map points the solve stood on
 			public Vector3[] features;
 			public int frameInliers = -1;
@@ -144,6 +146,12 @@ namespace Anaglyph.XR.SharedSpaces
 
 		/// <summary>This joiner's alignment hasn't been confirmed yet: what it would share with the others should wait.</summary>
 		public bool AlignmentUnconfirmed => alignmentIsRough || watch.HoldsContributions(Time.unscaledTime);
+
+		private bool HoldContributions() => AlignmentUnconfirmed ||
+			!SyncBus.IsAuthority && (!HasUsableAlignment || !mapSync.HasHostMap);
+
+		private bool CanRelocalize() => SeesByCamera && localizer.Map.Count > 0 &&
+			(SyncBus.IsAuthority || !AlignmentUnconfirmed && mapSync is { HasHostMap: true });
 
 		// the alignment in force passed only the rough gate: a tighter result takes its place when one comes
 		private bool alignmentIsRough;
@@ -271,7 +279,7 @@ namespace Anaglyph.XR.SharedSpaces
 			unfamiliarPlace = new UnfamiliarPlaceVerdict(unfamiliarPlaceSettings);
 			graph = new KeyframeGraph(graphSettings, localizer, track);
 			track.KnotFor = graph.KnotFor;
-			alignment = new CanonAlignment(LogTag, () => IsAvailable && !FollowsSessionAnchor, () => SeesByCamera && localizer.Map.Count > 0);
+			alignment = new CanonAlignment(LogTag, () => IsAvailable && !FollowsSessionAnchor, CanRelocalize);
 			sessionAnchor = new SessionAnchor(CanonOf, () => HasInternet, message => log.Outcome(message));
 			standIn = new FrameStandIn();
 			localizer.KeyframeExtracted += graph.Add;
@@ -284,16 +292,16 @@ namespace Anaglyph.XR.SharedSpaces
 			localizer.Map.LocalOwner = graph.Owner;
 			localizer.Map.Evicted += graph.OnEvicted;
 			localizer.Map.Cleared += graph.Clear;
-			localizer.Map.Cleared += joinPool.Clear;
+			localizer.Map.GenerationChanged += HandleMapGenerationChanged;
 			debugView = new VisualAlignmentDebugView(localizer, graph);
 			// the map's frame is gone when the scan is
 			if (EnvScanner.Instance != null) EnvScanner.Instance.Cleared += ClearMap;
 			alignment.PhaseChanged += OnPhaseChanged;
 			localizer.Urgent = alignment.CurrentPhase is Phase.Searching or Phase.Relocalizing;
 			alignment.FrameAbandoned += ClearScan;
-			mapSync = new VisualMapSync(localizer, graph, track, LogTag, message => log.Outcome(message), () => AlignmentUnconfirmed) { SettleSeconds = mapSettleSeconds };
+			mapSync = new VisualMapSync(localizer, graph, track, LogTag, message => log.Outcome(message), HoldContributions) { SettleSeconds = mapSettleSeconds };
 			mapSync.HostMapReceived += OnHostMapReceived;
-			graphSync = new KeyframeGraphSync(graph, () => AlignmentUnconfirmed);
+			graphSync = new KeyframeGraphSync(graph, HoldContributions);
 		}
 
 		private VisualMapSync mapSync;
@@ -329,7 +337,7 @@ namespace Anaglyph.XR.SharedSpaces
 			{
 				localizer.Map.Evicted -= graph.OnEvicted;
 				localizer.Map.Cleared -= graph.Clear;
-				localizer.Map.Cleared -= joinPool.Clear;
+				localizer.Map.GenerationChanged -= HandleMapGenerationChanged;
 				localizer.KeyframeExtracted -= graph.Add;
 			}
 			graph.Dispose();
@@ -358,6 +366,13 @@ namespace Anaglyph.XR.SharedSpaces
 			if (EnvScanner.Instance != null) EnvScanner.Instance.Clear();
 		}
 
+		private void HandleMapGenerationChanged()
+		{
+			joinPool.Clear();
+			gate.Clear();
+			unfamiliarPlace.BeginLooking(Time.unscaledTime, relocalizingAgainstAGuess);
+		}
+
 		private void OnPhaseChanged(Phase phase)
 		{
 			localizer.Urgent = phase is Phase.Searching or Phase.Relocalizing;
@@ -371,7 +386,11 @@ namespace Anaglyph.XR.SharedSpaces
 			relocalizingAgainstAGuess &= phase == Phase.Relocalizing;
 			unfamiliarPlace.BeginLooking(Time.unscaledTime, relocalizingAgainstAGuess);
 			// frames from the search go on being solved with those after a rough alignment
-			if (phase != Phase.Aligned) joinPool.Clear();
+			if (phase != Phase.Aligned)
+			{
+				localizer.InvalidateTracking();
+				joinPool.Clear();
+			}
 			alignmentIsRough = false;
 			hints.Clear();
 		}
@@ -386,7 +405,7 @@ namespace Anaglyph.XR.SharedSpaces
 			if (SyncBus.IsAuthority && watch.Watching) watch.End();
 			alignment.Update();
 			// a view mapped under a search or a rough alignment would hold the next alignment to where that one put it
-			localizer.MappingPaused = IsRunning && (SavedMapIsLoading || alignment.CurrentPhase == Phase.Searching || alignmentIsRough);
+			localizer.MappingPaused = IsRunning && (SavedMapIsLoading || alignment.CurrentPhase != Phase.Aligned || alignmentIsRough);
 			UpdateStandIn();
 			UpdateSessionAnchor();
 			track.Update(alignment);
@@ -416,11 +435,11 @@ namespace Anaglyph.XR.SharedSpaces
 
 				case Phase.Relocalizing:
 					purpose = Purpose.Relocalize;
-					return localizer.Map.Count > 0;
+					return SyncBus.IsAuthority ? localizer.Map.Count > 0 : HasMapToMatch;
 
 				case Phase.Aligned:
 					purpose = Purpose.Check;
-					if (!watch.Watching || Time.unscaledTime < nextCheck) return false;
+					if (!watch.Watching || !HasMapToMatch || Time.unscaledTime < nextCheck) return false;
 					// a rough alignment goes on being checked at the search's pace, confirmed or not
 					nextCheck = Time.unscaledTime + (alignmentIsRough ? watchSettings.checkSeconds : watch.CheckSeconds);
 					return true;
@@ -449,18 +468,18 @@ namespace Anaglyph.XR.SharedSpaces
 			queryInFlight = true;
 			try
 			{
-				Phase phase = alignment.CurrentPhase;
-				int mapGeneration = localizer.Map.Generation;
 				Pending p = new()
 				{
+					phase = alignment.CurrentPhase,
+					mapGeneration = localizer.Map.Generation,
+					path = track.Path,
 					purpose = purpose,
 					epoch = alignment.FrameEpoch,
 					generation = alignment.Generation,
 					query = await localizer.CaptureQueryAsync(),
 				};
 
-				if (!this || phase != alignment.CurrentPhase || mapGeneration != localizer.Map.Generation ||
-				    p.epoch != alignment.FrameEpoch || p.generation != alignment.Generation) return;
+				if (!IsCurrent(p)) return;
 				if (p.query == null)
 				{
 					// blurred (or no frame yet): try again shortly rather than after a whole interval
@@ -474,6 +493,8 @@ namespace Anaglyph.XR.SharedSpaces
 					return;
 				}
 
+				if (HeadPoseHistory.Instance && HeadPoseHistory.Instance.TryGetPath(p.query.timestampNs, out float path))
+					p.path = path;
 				await Localize(p);
 			}
 			finally
@@ -481,6 +502,10 @@ namespace Anaglyph.XR.SharedSpaces
 				queryInFlight = false;
 			}
 		}
+
+		private bool IsCurrent(Pending p) =>
+			this && p.phase == alignment.CurrentPhase && p.mapGeneration == localizer.Map.Generation &&
+			p.epoch == alignment.FrameEpoch && p.generation == alignment.Generation && (SyncBus.IsAuthority || HasMapToMatch);
 
 		private async Awaitable Localize(Pending p)
 		{
@@ -490,12 +515,16 @@ namespace Anaglyph.XR.SharedSpaces
 			if ((p.purpose == Purpose.Colocate || refining) && joinFrames > 1) options.pool = JoinPoolFor(p.epoch);
 
 			VisualLocalizationResult result = await localizer.LocalizeAsync(p.query, options);
-			if (!this) return;
+			if (!IsCurrent(p)) return;
 			LastResult = result;
 			p.features = result.inlierPoints;
-			if (result.frames > 1) p.frameInliers = result.frameInliers;
+			if (result.frames > 1)
+			{
+				if (result.frameInliers == 0) return;
+				p.frameInliers = result.frameInliers;
+			}
 
-			if (p.purpose is Purpose.Colocate or Purpose.Relocalize && p.epoch == alignment.FrameEpoch && p.generation == alignment.Generation)
+			if (p.purpose is Purpose.Colocate or Purpose.Relocalize)
 				hints.Observe(HintFor(p, result), Time.unscaledTime);
 			Consider(p, result.pose, result.anchorNode, result.ToString());
 			if (p.purpose == Purpose.Relocalize) ConsiderPlaceUnfamiliar(p, result);
@@ -511,7 +540,7 @@ namespace Anaglyph.XR.SharedSpaces
 
 		private void ConsiderPlaceUnfamiliar(Pending p, in VisualLocalizationResult result)
 		{
-			if (alignment.CurrentPhase != Phase.Relocalizing || p.epoch != alignment.FrameEpoch || p.generation != alignment.Generation) return;
+			if (!IsCurrent(p)) return;
 			if (KeepFrame || !unfamiliarPlace.Add(Time.unscaledTime, p.query.features.Count, result.Success, result.pose.inliers)) return;
 
 			log.Outcome($"Relocalize: this place is not the map's ({result})");
@@ -545,7 +574,7 @@ namespace Anaglyph.XR.SharedSpaces
 			log.About(p.query);
 
 			// the frame the query was captured in has to still be the one aligned against
-			if (p.epoch != alignment.FrameEpoch || p.generation != alignment.Generation)
+			if (!IsCurrent(p))
 			{
 				log.Outcome($"{p.purpose}: discarded, the alignment changed while localizing ({description})");
 				return;
@@ -601,7 +630,7 @@ namespace Anaglyph.XR.SharedSpaces
 
 			if (sameOrOther || (p.purpose == Purpose.Check && !alignmentIsRough))
 			{
-				Check(frame, description);
+				Check(frame, p.path, description);
 				return;
 			}
 
@@ -641,7 +670,7 @@ namespace Anaglyph.XR.SharedSpaces
 
 			if (!SyncBus.IsAuthority)
 			{
-				watch.Begin(agreed.witnesses, agreed.correction * SpaceOf(p.query), track.Path, Time.unscaledTime);
+				watch.Begin(agreed.witnesses, agreed.correction * SpaceOf(p.query), p.path, Time.unscaledTime);
 				nextCheck = Time.unscaledTime + watch.CheckSeconds;
 #if UNITY_EDITOR
 				nextCheck += HoldNextCheckForTests;
@@ -657,10 +686,10 @@ namespace Anaglyph.XR.SharedSpaces
 		}
 
 		// a result against other headsets' views, with this alignment on
-		private void Check(MeasurementGate.Frame frame, string description)
+		private void Check(MeasurementGate.Frame frame, float path, string description)
 		{
 			Pose target = alignment.TargetSpacePose;
-			AlignmentWatch.Verdict verdict = watch.Add(frame, Pose4.FromPose(target.position, target.rotation), track.Path, out string why);
+			AlignmentWatch.Verdict verdict = watch.Add(frame, Pose4.FromPose(target.position, target.rotation), path, out string why);
 			if (verdict == AlignmentWatch.Verdict.None) return;
 			log.Outcome($"Check: {why} ({description})");
 			// walked on and still in the same place: from here the graph refines it, with this headset's own views

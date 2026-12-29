@@ -217,9 +217,13 @@ namespace Anaglyph.XR.VisualLocalization
 				}
 
 				int mapGeneration = Map.Generation;
+				int trackingGeneration = owner.TrackingGeneration;
+				bool Current() => owner && owner.isActiveAndEnabled && queue.IsAvailable && !owner.MappingPaused &&
+					!queue.HoldCapture && AppFocus.IsFocused && Map.Generation == mapGeneration &&
+					owner.TrackingGeneration == trackingGeneration && Anchoring == anchoring;
+
 				await queue.FinishPixelsAsync(owner.destroyCancellationToken);
-				if (!owner || !owner.isActiveAndEnabled || !queue.IsAvailable || owner.MappingPaused || queue.HoldCapture || !AppFocus.IsFocused) return;
-				if (Map.Generation != mapGeneration || Anchoring != anchoring)
+				if (!Current())
 				{
 					Mapping.stale++;
 					return;
@@ -238,7 +242,11 @@ namespace Anaglyph.XR.VisualLocalization
 				queue.ReleaseExtractor();
 				extracting = false;
 				if (record != null) record.features = features;
-				if (features == null || !owner) return;
+				if (features == null || !Current())
+				{
+					Mapping.stale++;
+					return;
+				}
 				if (features.Count < settings.minKeyframeFeatures)
 				{
 					using AndroidTrace rejected = new("VisualMapper.FewFeatures");
@@ -249,8 +257,7 @@ namespace Anaglyph.XR.VisualLocalization
 				}
 
 				SensedRange[] sensedRanges = await SenseRanges(cameraInTrackingSpace, intrinsics, features);
-				if (!owner) return;
-				if (Map.Generation != mapGeneration || Anchoring != anchoring)
+				if (!Current())
 				{
 					Mapping.stale++;
 					Frames.Note(frame, "not a keyframe: the map or anchoring changed while extracting");
@@ -276,7 +283,7 @@ namespace Anaglyph.XR.VisualLocalization
 				if (!Landmark.TryCamera(anchoring, node, cameraInNode, out keyframe.camera)) return;
 
 				owner.RaiseKeyframeExtracted(keyframe);
-				await ExtendTracks(keyframe, mapGeneration);
+				await ExtendTracks(keyframe, mapGeneration, Current);
 			}
 			catch (Exception e) when (e is not OperationCanceledException)
 			{
@@ -313,19 +320,19 @@ namespace Anaglyph.XR.VisualLocalization
 		/// already sights a landmark extends its track, a match to one that doesn't starts a
 		/// track there. Then every touched landmark is re-triangulated.
 		/// </summary>
-		private async Awaitable ExtendTracks(VisualKeyframe keyframe, int mapGeneration)
+		private async Awaitable ExtendTracks(VisualKeyframe keyframe, int mapGeneration, Func<bool> current)
 		{
 			List<(VisualKeyframe keyframe, int mutual)> neighbors = await Map.RetrieveAsync(keyframe.features, settings.trackNeighbors, owner.MinMutual,
 				k => Map.IsTrusted(k, keyframe.node, settings.trustDrift), keyframe.camera, settings.neighborDistance, candidatesPerFrame: queue.RetrievalCandidatesPerFrame(queue.Urgent),
-				scoreOnlyToChoose: true);
-			if (!owner || Map.Generation != mapGeneration) return;
+				scoreOnlyToChoose: true, current: current);
+			if (!current()) return;
 
 			// the views that share enough with it, those that share the most first: a feature takes the first track it matches
 			List<(VisualKeyframe neighbor, int[] matches, int mutual)> matched = new();
 			foreach ((VisualKeyframe neighbor, int _) in neighbors)
 			{
-				(int[] matches, _) = await MutualNearestMatcher.MatchAsync(keyframe.features, neighbor.features, settings.trackMinCosine, settings.trackRowsPerFrame);
-				if (!owner || Map.Generation != mapGeneration) return;
+				(int[] matches, _) = await MutualNearestMatcher.MatchAsync(keyframe.features, neighbor.features, settings.trackMinCosine, settings.trackRowsPerFrame, includeConfidence: false);
+				if (!current()) return;
 				if (matches == null) continue;
 				int mutual = 0;
 				foreach (int match in matches)

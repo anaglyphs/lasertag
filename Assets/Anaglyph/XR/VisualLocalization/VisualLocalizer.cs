@@ -72,6 +72,9 @@ namespace Anaglyph.XR.VisualLocalization
 		public IFeatureRangeSensor RangeSensor { get; set; }
 
 		public VisualMap Map { get; private set; }
+		internal int TrackingGeneration { get; private set; }
+
+		public void InvalidateTracking() => TrackingGeneration++;
 
 		/// <summary>The frames behind the map and recent queries, with what became of each.</summary>
 		public VisualFrameLog Frames { get; } = new();
@@ -306,6 +309,11 @@ namespace Anaglyph.XR.VisualLocalization
 				return result;
 			}
 
+			int generation = Map.Generation;
+			int tracking = TrackingGeneration;
+			IKeyframeAnchoring anchoring = Anchoring;
+			bool Current() => this && Map.Generation == generation && TrackingGeneration == tracking && Anchoring == anchoring;
+
 			if (!await queue.AcquireMatcher())
 			{
 				result.failure = "destroyed";
@@ -314,14 +322,16 @@ namespace Anaglyph.XR.VisualLocalization
 
 			try
 			{
-				IKeyframeAnchoring anchoring = Anchoring;
+				if (!Current()) return new VisualLocalizationResult { failure = "frame changed" };
 				Map.RefreshPlacement();
 
-				Matching matching = await Match(query, options, anchoring);
+				Matching matching = await Match(query, options, anchoring, Current);
+				if (!Current()) return new VisualLocalizationResult { failure = "frame changed" };
 
 				result.keyframesMatched = matching.keyframesMatched;
 				result.bestMutual = matching.bestMutual;
 				RaiseFeaturesSeen(query, matching.correspondences);
+				if (!Current()) return new VisualLocalizationResult { failure = "frame changed" };
 				if (matching.failure != null)
 				{
 					result.failure = matching.failure;
@@ -329,10 +339,12 @@ namespace Anaglyph.XR.VisualLocalization
 				}
 
 				Pose[] cameras = { query.camera };
+				PinholeCamera[] calibration = null;
 				List<Correspondence> matched = matching.correspondences;
 				if (options.pool != null)
 				{
-					(cameras, matched) = options.pool.With(query, matching.correspondences);
+					options.pool.Prepare(generation, tracking);
+					(cameras, matched) = options.pool.With(query, matching.correspondences, out calibration);
 					options.pool.Add(query, matching.correspondences);
 				}
 
@@ -346,7 +358,7 @@ namespace Anaglyph.XR.VisualLocalization
 				try
 				{
 					using AndroidTrace trace = new("VisualLocalizer.GravityPnP");
-					result.pose = GravityPnP.Solve(correspondences, intrinsics, cameras, settings, seed);
+					result.pose = GravityPnP.Solve(correspondences, intrinsics, cameras, settings, seed, calibration);
 					// plus the matched views' own placement error, which all their landmarks share
 					GravityPnP.AddViewUncertainty(ref result.pose, settings, views);
 					GravityPnP.AddDepthScaleUncertainty(ref result.pose, correspondences, settings);
@@ -355,9 +367,10 @@ namespace Anaglyph.XR.VisualLocalization
 				{
 					await Awaitable.MainThreadAsync();
 				}
+				if (!Current()) return new VisualLocalizationResult { failure = "frame changed" };
 				result.frames = cameras.Length;
 				if (KeepSolveInputs)
-					result.inputs = new SolveInputs { correspondences = correspondences, cameras = cameras, intrinsics = intrinsics, settings = settings, trackingSpace = query.trackingSpace };
+					result.inputs = new SolveInputs { correspondences = correspondences, cameras = cameras, intrinsics = intrinsics, calibration = calibration, settings = settings, trackingSpace = query.trackingSpace };
 				if (result.pose.success && result.pose.inlierIndices != null)
 				{
 					List<Vector3> points = new(result.pose.inlierIndices.Length);
@@ -389,18 +402,14 @@ namespace Anaglyph.XR.VisualLocalization
 		/// LighterGlue against the views retrieval ranks as sharing the most features with the
 		/// query: the whole view against the whole view.
 		/// </summary>
-		private async Awaitable<Matching> Match(VisualQuery query, LocalizeOptions options, IKeyframeAnchoring anchoring)
+		private async Awaitable<Matching> Match(VisualQuery query, LocalizeOptions options, IKeyframeAnchoring anchoring, Func<bool> current)
 		{
 			Matching m = new();
 			bool urgent = options.urgent || queue.Urgent;
 			Func<VisualKeyframe, bool> filter = options.skipOwnViews ? k => k.owner != Map.LocalOwner : null;
 			List<(VisualKeyframe keyframe, int mutual)> candidates = await Map.RetrieveAsync(query.features, options.maxViews > 0 ? VisualMap.MaxRetrievalCandidates : keyframesPerQuery, minMutual, filter,
-				candidatesPerFrame: queue.RetrievalCandidatesPerFrame(urgent));
-			if (!this)
-			{
-				m.failure = "destroyed";
-				return m;
-			}
+				candidatesPerFrame: queue.RetrievalCandidatesPerFrame(urgent), current: current);
+			if (!current()) return m;
 			if (candidates.Count == 0)
 			{
 				m.failure = $"no keyframe shares {minMutual} features ({Quality})";
@@ -409,8 +418,9 @@ namespace Anaglyph.XR.VisualLocalization
 
 			m.bestMutual = candidates[0].mutual;
 
-			// one correspondence per query feature and per landmark, the most confident
-			Dictionary<int, int> byFeature = new(), byLandmark = new();
+			object queryToken = new();
+			List<(int feature, int landmark, float confidence, int order)> choices = new();
+			HashSet<int> usedFeatures = new(), usedLandmarks = new();
 			List<int> sighting = new();
 			foreach ((VisualKeyframe keyframe, int _) in candidates)
 			{
@@ -418,13 +428,15 @@ namespace Anaglyph.XR.VisualLocalization
 
 				// only the keyframe's features that sight a usable landmark can become
 				// correspondences: the rest would only take the matcher's time and slots
+				if (!Map.Holds(keyframe)) continue;
 				sighting.Clear();
 				for (int j = 0; j < keyframe.features.Count; j++)
 					if (Map.TryGetLandmark(keyframe.landmarks[j], out Landmark l) && l.IsUsable) sighting.Add(j);
 				if (sighting.Count < (options.maxViews > 0 ? MinSightingsWhenSearching : 6)) continue;
 
-				(int[] matches, float[] confidence) = await queue.MatchAsync(query.features, keyframe.features, sighting, urgent);
-				if (matches == null || !this) continue;
+				(int[] matches, float[] confidence) = await queue.MatchAsync(query.features, keyframe.features, sighting, urgent, queryToken);
+				if (!current()) return m;
+				if (matches == null || !Map.Holds(keyframe)) continue;
 				using AndroidTrace trace = new("VisualLocalizer.Correspondences");
 				m.keyframesMatched++;
 
@@ -432,10 +444,26 @@ namespace Anaglyph.XR.VisualLocalization
 				{
 					if (matches[i] < 0) continue;
 					int j = sighting[matches[i]];
-					if (!Map.TryGetLandmark(keyframe.landmarks[j], out Landmark landmark) || !landmark.IsUsable) continue;
-					if (!landmark.TryPlace(anchoring, out float3 origin, out float3 direction)) continue;
+					choices.Add((i, keyframe.landmarks[j], confidence[i], choices.Count));
+				}
 
-					float2 pixel = query.features.keypoints[i];
+				// A stronger match can displace two weaker pairs and free their other endpoints.
+				choices.Sort(static (a, b) =>
+				{
+					int byConfidence = b.confidence.CompareTo(a.confidence);
+					return byConfidence != 0 ? byConfidence : a.order.CompareTo(b.order);
+				});
+				usedFeatures.Clear();
+				usedLandmarks.Clear();
+				m.correspondences.Clear();
+				foreach ((int feature, int id, float score, int _) in choices)
+				{
+					if (usedFeatures.Contains(feature) || usedLandmarks.Contains(id)) continue;
+					if (!Map.TryGetLandmark(id, out Landmark landmark) || !landmark.IsUsable) continue;
+					if (!landmark.TryPlace(anchoring, out float3 origin, out float3 direction)) continue;
+					usedFeatures.Add(feature);
+					usedLandmarks.Add(id);
+					float2 pixel = query.features.keypoints[feature];
 					Correspondence c = new()
 					{
 						pixel = pixel,
@@ -444,19 +472,11 @@ namespace Anaglyph.XR.VisualLocalization
 						direction = direction,
 						inverseDepth = landmark.inverseDepth,
 						inverseDepthSigma = landmark.inverseDepthSigma,
-						confidence = confidence[i],
+						confidence = score,
 						node = landmark.node,
 						landmark = landmark.id + 1,
 					};
 
-					int existing = byFeature.TryGetValue(i, out int f) ? f : byLandmark.TryGetValue(landmark.id, out int l) ? l : -1;
-					if (existing >= 0)
-					{
-						if (m.correspondences[existing].confidence < c.confidence) m.correspondences[existing] = c;
-						continue;
-					}
-
-					byFeature[i] = byLandmark[landmark.id] = m.correspondences.Count;
 					m.correspondences.Add(c);
 				}
 			}

@@ -101,6 +101,7 @@ namespace Anaglyph.XR.VisualLocalization
 
 		public event Action<VisualKeyframe> Evicted = delegate { };
 		public event Action Cleared = delegate { };
+		public event Action GenerationChanged = delegate { };
 		/// <summary>A landmark's depth moved: this headset's fit found a better one, or its owner sent one.</summary>
 		public event Action<Landmark> LandmarkDepthChanged = delegate { };
 		/// <summary>Bumped when a landmark's depth moves, so anything holding its points knows to read them again.</summary>
@@ -150,6 +151,7 @@ namespace Anaglyph.XR.VisualLocalization
 			CoverageLevel = 0;
 			Revision++;
 			Generation++;
+			GenerationChanged.Invoke();
 			Cleared.Invoke();
 		}
 
@@ -637,6 +639,7 @@ namespace Anaglyph.XR.VisualLocalization
 			FlushWrites();
 			Revision++;
 			Generation++;
+			GenerationChanged.Invoke();
 			return removed;
 		}
 
@@ -672,10 +675,11 @@ namespace Anaglyph.XR.VisualLocalization
 		/// </summary>
 		public async Awaitable<List<(VisualKeyframe keyframe, int mutual)>> RetrieveAsync(FeatureSet query, int count, int minMutual,
 			Func<VisualKeyframe, bool> filter = null, Pose? near = null, float nearDistance = 4f, int maxCandidates = MaxRetrievalCandidates,
-			int candidatesPerFrame = DefaultCandidatesPerFrame, bool scoreOnlyToChoose = false)
+			int candidatesPerFrame = DefaultCandidatesPerFrame, bool scoreOnlyToChoose = false, Func<bool> current = null)
 		{
 			using AndroidTrace.Latency latency = new("VisualMap.Retrieve latency");
 			List<(VisualKeyframe, int)> result = new();
+			int generation = Generation;
 			if (keyframes.Count == 0 || query == null || query.Count == 0) return result;
 
 			// the cheap tests first: only keyframes that could qualify are scored
@@ -713,7 +717,7 @@ namespace Anaglyph.XR.VisualLocalization
 
 			int queryCount = math.min(RetrievalFeatures, query.Count);
 			// persistent: the job may outlive the four frames a TempJob allocation is allowed
-			NativeArray<half> queryDesc = new(queryCount * D, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
+			NativeArray<float4> queryDesc = new(queryCount * D / 4, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
 			NativeArray<int> slots = new(candidates.Count, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
 			NativeArray<int> scores = new(candidates.Count, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
 			try
@@ -723,13 +727,17 @@ namespace Anaglyph.XR.VisualLocalization
 					slots[c] = candidates[c];
 					scored[c] = keyframes[candidates[c]];
 				}
-				NativeArray<half>.Copy(query.descriptors, queryDesc, queryCount * D);
+				using (NativeArray<half> packed = new(queryCount * D, Allocator.TempJob, NativeArrayOptions.UninitializedMemory))
+				{
+					NativeArray<half>.Copy(query.descriptors, packed, queryCount * D);
+					new ExpandQueryJob { packed = packed, rows = queryDesc }.Run();
+				}
 				// a few keyframes a frame, each a few million multiply-adds: one job holding a
 				// worker for tens of milliseconds holds up the engine's own jobs, and the frame
 				int perFrame = math.max(1, candidatesPerFrame);
 				for (int first = 0; first < candidates.Count; first += perFrame)
 				{
-					if (!retrieval.IsCreated) return result; // the map was disposed between slices
+					if (!retrieval.IsCreated || generation != Generation || current != null && !current()) return result;
 					FlushWrites();
 					JobHandle handle;
 					using (ScheduleMarker.Auto())
@@ -749,6 +757,7 @@ namespace Anaglyph.XR.VisualLocalization
 					JobHandle.ScheduleBatchedJobs();
 					while (!handle.IsCompleted) await Awaitable.NextFrameAsync();
 					handle.Complete();
+					if (!retrieval.IsCreated || generation != Generation || current != null && !current()) return result;
 					FlushWrites();
 				}
 
@@ -782,6 +791,22 @@ namespace Anaglyph.XR.VisualLocalization
 			if (retrievalCounts.IsCreated) retrievalCounts.Dispose();
 		}
 
+		[BurstCompile]
+		private struct ExpandQueryJob : IJob
+		{
+			[ReadOnly] public NativeArray<half> packed;
+			[WriteOnly] public NativeArray<float4> rows;
+
+			public void Execute()
+			{
+				for (int i = 0; i < rows.Length; i++)
+				{
+					int j = i * 4;
+					rows[i] = new float4(packed[j], packed[j + 1], packed[j + 2], packed[j + 3]);
+				}
+			}
+		}
+
 		// one keyframe per index: query × keyframe similarities, then mutual best pairs
 		// whose cosine clears a floor
 		[BurstCompile(FloatMode = FloatMode.Fast)]
@@ -789,7 +814,7 @@ namespace Anaglyph.XR.VisualLocalization
 		{
 			private const float MinCosine = 0.8f;
 
-			[ReadOnly] public NativeArray<half> query;
+			[ReadOnly] public NativeArray<float4> query;
 			public int queryCount;
 			[ReadOnly] public NativeArray<half> map;
 			[ReadOnly] public NativeArray<int> mapCounts;
@@ -811,7 +836,6 @@ namespace Anaglyph.XR.VisualLocalization
 				NativeArray<float> bestForMapSim = new(m, Allocator.Temp, NativeArrayOptions.UninitializedMemory);
 				NativeArray<int> bestForQuery = new(queryCount, Allocator.Temp, NativeArrayOptions.UninitializedMemory);
 				for (int j = 0; j < m; j++) bestForMapSim[j] = -2;
-				NativeArray<float4> row = new(D / 4, Allocator.Temp, NativeArrayOptions.UninitializedMemory);
 
 				// the keyframe's descriptors widened once, not once per query row: a conversion
 				// per multiply-add before
@@ -825,8 +849,7 @@ namespace Anaglyph.XR.VisualLocalization
 
 				for (int i = 0; i < queryCount; i++)
 				{
-					int qi = i * D;
-					for (int c = 0; c < D; c += 4) row[c / 4] = new float4(query[qi + c], query[qi + c + 1], query[qi + c + 2], query[qi + c + 3]);
+					int qi = i * W;
 
 					float best = -2;
 					int bestJ = -1;
@@ -834,7 +857,7 @@ namespace Anaglyph.XR.VisualLocalization
 					{
 						int rj = j * W;
 						float4 acc = 0;
-						for (int c = 0; c < W; c++) acc += row[c] * rows[rj + c];
+						for (int c = 0; c < W; c++) acc += query[qi + c] * rows[rj + c];
 						float dot = math.csum(acc);
 						if (dot > best)
 						{

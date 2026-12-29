@@ -42,6 +42,7 @@ namespace Anaglyph.XR
 			public long tNs;
 			public Vector3 pos;
 			public Quaternion rot;
+			public float path;
 		}
 
 		// 256 samples ≈ 2.8s of history at 90Hz, ~2.1s at 120Hz.
@@ -112,7 +113,16 @@ namespace Anaglyph.XR
 				if (step < JumpThreshold) Path += step;
 			}
 
-			ring[count++ % ring.Length] = new Sample { tNs = timestampNs, pos = position, rot = rotation };
+			ring[count++ % ring.Length] = new Sample { tNs = timestampNs, pos = position, rot = rotation, path = Path };
+		}
+
+		public bool TryGetPath(long timestampNs, out float path)
+		{
+			path = default;
+			if (!TryGetBracket(timestampNs, out Sample a, out Sample b)) return false;
+			float t = a.tNs == b.tNs ? 0f : (float)((double)(timestampNs - a.tNs) / (b.tNs - a.tNs));
+			path = Mathf.Lerp(a.path, b.path, t);
+			return true;
 		}
 
 		private static Matrix4x4 CameraParentToTrackingSpace()

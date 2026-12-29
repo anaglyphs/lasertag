@@ -35,7 +35,15 @@ namespace Anaglyph.XR.VisualLocalization
 		/// <summary>Seconds back a frame may be.</summary>
 		public float maxSeconds = 6f;
 
-		private readonly List<(Pose cameraInTrackingSpace, long timestampNs, List<Correspondence> matches)> earlier = new();
+		private readonly List<(Pose cameraInTrackingSpace, PinholeCamera intrinsics, long timestampNs, List<Correspondence> matches)> earlier = new();
+		private int mapGeneration, trackingGeneration;
+
+		internal void Prepare(int map, int tracking)
+		{
+			if (mapGeneration != map || trackingGeneration != tracking) Clear();
+			mapGeneration = map;
+			trackingGeneration = tracking;
+		}
 
 		public void Clear() => earlier.Clear();
 
@@ -43,18 +51,24 @@ namespace Anaglyph.XR.VisualLocalization
 		/// The query's camera and the earlier frames' as its tracking space has them, and the
 		/// query's matches with theirs, each naming its camera.
 		/// </summary>
-		public (Pose[] cameras, List<Correspondence> matches) With(VisualQuery query, List<Correspondence> matches)
+		public (Pose[] cameras, List<Correspondence> matches) With(VisualQuery query, List<Correspondence> matches) =>
+			With(query, matches, out _);
+
+		internal (Pose[] cameras, List<Correspondence> matches) With(VisualQuery query, List<Correspondence> matches, out PinholeCamera[] calibration)
 		{
 			long oldest = query.timestampNs - (long)(maxSeconds * 1e9);
 			earlier.RemoveAll(e => e.timestampNs < oldest || e.timestampNs >= query.timestampNs);
 
 			Pose[] cameras = new Pose[earlier.Count + 1];
 			cameras[0] = query.camera;
+			calibration = new PinholeCamera[cameras.Length];
+			calibration[0] = query.intrinsics;
 			List<Correspondence> all = new(matches);
 			Pose space = query.trackingSpace;
 			for (int i = 0; i < earlier.Count; i++)
 			{
 				Pose inSpace = earlier[i].cameraInTrackingSpace;
+				calibration[i + 1] = earlier[i].intrinsics;
 				cameras[i + 1] = new Pose(space.position + space.rotation * inSpace.position, space.rotation * inSpace.rotation);
 				foreach (Correspondence match in earlier[i].matches)
 				{
@@ -70,7 +84,7 @@ namespace Anaglyph.XR.VisualLocalization
 		public void Add(VisualQuery query, List<Correspondence> matches)
 		{
 			if (matches.Count == 0) return;
-			earlier.Add((query.cameraInTrackingSpace, query.timestampNs, matches));
+			earlier.Add((query.cameraInTrackingSpace, query.intrinsics, query.timestampNs, matches));
 			if (earlier.Count > maxFrames - 1) earlier.RemoveRange(0, earlier.Count - math.max(0, maxFrames - 1));
 		}
 	}
@@ -96,6 +110,7 @@ namespace Anaglyph.XR.VisualLocalization
 		public List<Correspondence> correspondences;
 		public Pose[] cameras;
 		public PinholeCamera intrinsics;
+		public PinholeCamera[] calibration;
 		public GravityPnP.Settings settings;
 		/// <summary>The tracking space's world pose when the first camera's frame was captured.</summary>
 		public Pose trackingSpace;
