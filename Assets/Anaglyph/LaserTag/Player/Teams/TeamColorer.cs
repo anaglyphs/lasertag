@@ -14,9 +14,12 @@ namespace Anaglyph.LaserTag.Player.Teams
 		private TeamOwner teamOwner;
 		private new Renderer renderer;
 		private MaterialPropertyBlock propertyBlock;
+		private TeamMaterials sharedTints;
 		private Graphic graphic;
 
 		[SerializeField] private float multiply = 1;
+		[SerializeField, Tooltip("For a single fixed material with no other per-renderer overrides.")]
+		private bool shareTeamMaterial;
 
 		public Color Color { get; private set; }
 
@@ -24,10 +27,13 @@ namespace Anaglyph.LaserTag.Player.Teams
 
 		private void Awake()
 		{
-			propertyBlock = new MaterialPropertyBlock();
-
 			if (TryGetComponent(out renderer))
-				renderer.GetPropertyBlock(propertyBlock);
+			{
+				if (shareTeamMaterial && Application.IsPlaying(gameObject) && multiply == 1 &&
+					!renderer.HasPropertyBlock() && !renderer.sharedMaterial.enableInstancing)
+					sharedTints = TeamMaterials.Acquire(renderer.sharedMaterial);
+				else UsePropertyBlock();
+			}
 
 			TryGetComponent(out graphic);
 
@@ -43,6 +49,7 @@ namespace Anaglyph.LaserTag.Player.Teams
 
 		private void OnDestroy()
 		{
+			sharedTints?.Release(renderer);
 			if (teamOwner)
 				teamOwner.TeamChanged -= SetColor;
 		}
@@ -61,11 +68,22 @@ namespace Anaglyph.LaserTag.Player.Teams
 			SetColor(teamOwner ? teamOwner.Team : defaultTeam);
 		}
 
+		private void UsePropertyBlock()
+		{
+			sharedTints?.Release(renderer);
+			sharedTints = null;
+			propertyBlock = new MaterialPropertyBlock();
+			renderer.GetPropertyBlock(propertyBlock);
+		}
+
 		public void SetColor(byte teamNumber)
 		{
 			Color = Teams.Colors[teamNumber] * multiply;
 
-			if (renderer)
+			if (renderer && sharedTints != null && (!shareTeamMaterial || multiply != 1)) UsePropertyBlock();
+			if (renderer && sharedTints != null)
+				renderer.sharedMaterial = sharedTints.For(teamNumber);
+			else if (renderer)
 			{
 				propertyBlock?.SetColor(ColorID, Color);
 				propertyBlock?.SetColor(BaseColorID, Color);

@@ -105,6 +105,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   defaultTeam: 0
   multiply: 1
+  shareTeamMaterial: 1
   OnColorSet:
     m_PersistentCalls:
       m_Calls: []
@@ -544,6 +545,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   defaultTeam: 0
   multiply: 1
+  shareTeamMaterial: 1
   OnColorSet:
     m_PersistentCalls:
       m_Calls: []

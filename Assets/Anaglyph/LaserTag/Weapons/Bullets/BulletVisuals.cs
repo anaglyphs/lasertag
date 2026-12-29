@@ -31,15 +31,13 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 		private ParticleSystemRenderer sparkRenderer;
 		private Material normalMaterial;
 
-		private static readonly int ColorID = Shader.PropertyToID("_Color");
-		private MaterialPropertyBlock propertyBlock;
+		private TeamMaterials laserMaterials;
 		private BulletGroupLight groupLight;
 		private int impactFrame = -1;
 
 		private void Awake()
 		{
-			propertyBlock = new();
-
+			laserMaterials = TeamMaterials.Acquire(laserBody.sharedMaterial);
 			sparkRenderer = impactEffect.GetComponent<ParticleSystemRenderer>();
 			normalMaterial = sparkRenderer.sharedMaterial;
 			laserBody.enabled = false;
@@ -57,6 +55,7 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 
 		private void OnDestroy()
 		{
+			laserMaterials.Release(laserBody);
 			LeaveGroupLight();
 		}
 
@@ -87,24 +86,22 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 			pointLight.transform.position = prevBulletPosition;
 			UpdateLaserBody(DistanceAlongShot(prevBulletPosition));
 
-			Color color = ShotColor(bullet.OwnerClientId, bullet.Shot.fromBot);
-			pointLight.color = color;
+			byte team = ShotTeam(bullet.OwnerClientId, bullet.Shot.fromBot);
+			laserBody.sharedMaterial = laserMaterials.For(team);
+			pointLight.color = Teams.Colors[team];
 			Bullet.ShotData shot = bullet.Shot;
 			pointLight.enabled = !shot.IsGrouped;
 			if (shot.IsGrouped)
 				groupLight = BulletGroupLight.Join(groupLightPrefab, bullet.OwnerClientId, shot.groupId, shot.groupSize, pointLight);
-
-			propertyBlock.SetColor(ColorID, color);
-			laserBody.SetPropertyBlock(propertyBlock);
 		}
 
-		private static Color ShotColor(ulong owner, bool fromBot)
+		private static byte ShotTeam(ulong owner, bool fromBot)
 		{
 			byte team = 0;
 			if (fromBot) team = MatchReferee.Instance.BotTeam;
 			else if (PlayerAvatar.All.TryGetValue(owner, out PlayerAvatar shooter) && shooter != null)
 				team = shooter.Team;
-			return Teams.Colors[team == 0 ? Teams.Red : team];
+			return team == 0 ? Teams.Red : team;
 		}
 
 		public float Impact(bool surface, bool shooter)
