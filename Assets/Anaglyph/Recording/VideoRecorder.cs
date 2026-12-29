@@ -41,6 +41,7 @@ namespace Anaglyph.Recording
 		public bool IsRecordingMicrophone => IsRecording && microphone != null;
 		public bool IsSaving { get; private set; }
 		public double RecordedSeconds => IsRecording ? clock.Elapsed.TotalSeconds : 0;
+		public event Action Changed = delegate { };
 
 		/// <summary>The file reached the photo library (true), or why it did not.</summary>
 		public event Action<bool, string> Finished = delegate { };
@@ -104,6 +105,7 @@ namespace Anaglyph.Recording
 			clock.Restart();
 			IsRecording = true;
 			CaptureFrames().RunUntilCancelled();
+			Changed();
 			return true;
 		}
 
@@ -130,6 +132,7 @@ namespace Anaglyph.Recording
 
 			encoder.Finish();
 			IsSaving = true;
+			Changed();
 		}
 
 		private async Awaitable CaptureFrames()
@@ -166,6 +169,7 @@ namespace Anaglyph.Recording
 
 			if (!IsSaving || encoder.State is VideoEncoderState.Recording or VideoEncoderState.Finishing) return;
 			IsSaving = false;
+			Changed();
 			Finished.Invoke(encoder.State == VideoEncoderState.Saved, encoder.Error);
 		}
 
