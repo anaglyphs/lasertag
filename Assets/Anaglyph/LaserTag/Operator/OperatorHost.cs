@@ -41,8 +41,6 @@ namespace Anaglyph.LaserTag.Operator
 		/// <summary>The IP an operator reads out to the room, session up or not.</summary>
 		public static string LocalAddress => NetcodeManagement.GetLocalIPv4();
 
-		public static string SessionAddress => GetSessionAddress(LocalAddress);
-
 		public static string GetSessionAddress(string localAddress)
 		{
 			if (NetcodeManagement.State != NetcodeState.Connected) return "";
@@ -107,13 +105,6 @@ namespace Anaglyph.LaserTag.Operator
 				Debug.LogException(exception);
 				return false;
 			}
-		}
-
-		public static IReadOnlyList<ConnectedClient> GetConnectedClients()
-		{
-			List<ConnectedClient> clients = new();
-			GetConnectedClients(clients);
-			return clients;
 		}
 
 		public static void GetConnectedClients(List<ConnectedClient> output)

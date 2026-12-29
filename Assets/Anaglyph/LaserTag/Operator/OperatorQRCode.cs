@@ -42,8 +42,6 @@ namespace Anaglyph.LaserTag.Operator
 		public static string FormatRelayPayload(string roomCode) =>
 			string.IsNullOrWhiteSpace(roomCode) ? null : RelayPrefix + roomCode.Trim();
 
-		public static string GetCurrentOperatorPayload() => GetCurrentOperatorPayload(OperatorHost.LocalAddress);
-
 		public static string GetCurrentOperatorPayload(string localAddress)
 		{
 			NetworkTransport transport = NetworkManager.Singleton?.NetworkConfig?.NetworkTransport;
