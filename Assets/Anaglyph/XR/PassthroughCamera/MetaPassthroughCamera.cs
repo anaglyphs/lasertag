@@ -70,38 +70,82 @@ namespace Anaglyph.XR.PassthroughCamera
 				return false;
 
 			frame.image = new XRCpuImage(meta.cpuImageApi, cinfo);
-			ref Calibration calibration = ref (useRight ? ref rightCalibration : ref leftCalibration);
-			if (calibration.camera != meta || calibration.size != cinfo.dimensions)
+			if (!TryGetCalibration(meta, position, cinfo.dimensions, out frame.intrinsics))
 			{
-				using AndroidTrace trace = new("MetaPassthroughCamera.Intrinsics");
-				if (!meta.TryGetIntrinsicsForPosition(position, out XRCameraIntrinsics intrinsics) ||
-				    intrinsics.focalLength.x <= 0 || intrinsics.focalLength.y <= 0 ||
-				    !float.IsFinite(intrinsics.focalLength.sqrMagnitude + intrinsics.principalPoint.sqrMagnitude))
-				{
-					frame.image.Dispose();
-					frame = default;
-					return false;
-				}
-				calibration = new Calibration { camera = meta, size = cinfo.dimensions, intrinsics = intrinsics };
+				frame.image.Dispose();
+				frame = default;
+				return false;
 			}
-			frame.intrinsics = calibration.intrinsics;
 
-			if (meta.TryGetFrameForPosition(position, GetCameraParams(), out XRCameraFrame cameraFrame) &&
-			    cameraFrame.TryGetTimestamp(out long timestampNs))
-			{
-				frame.timestampNs = timestampNs;
-			}
-			else
-			{
-				// Cinfo carries the same capture time in seconds; double holds
-				// nanosecond precision at XrTime's magnitude.
-				frame.timestampNs = (long)(cinfo.timestamp * 1_000_000_000d);
-			}
+			frame.timestampNs = FrameTime(meta, position);
+			if (frame.timestampNs == 0) frame.timestampNs = (long)(cinfo.timestamp * 1_000_000_000d);
 
 			return true;
 #else
 			return false;
 #endif
+		}
+
+		public struct GpuFrame
+		{
+			public XRTextureDescriptor texture;
+			public XRCameraIntrinsics intrinsics;
+			public long timestampNs;
+		}
+
+		/// <summary>Owns one synchronized pair from beginCameraRendering until endCameraRendering.</summary>
+		public sealed class StereoGpuPair
+		{
+#if META_OPENXR_2_6_OR_NEWER && (!UNITY_IOS && !UNITY_STANDALONE_LINUX || UNITY_EDITOR)
+			private MetaOpenXRCameraSubsystem owner;
+			private MetaOpenXRCameraSubsystem.XRTextureDescriptorPair pair;
+#endif
+
+			public bool TryAcquire(ARCameraManager manager, out GpuFrame left, out GpuFrame right)
+			{
+				left = right = default;
+#if META_OPENXR_2_6_OR_NEWER && (!UNITY_IOS && !UNITY_STANDALONE_LINUX || UNITY_EDITOR)
+				if (owner != null || manager.subsystem is not MetaOpenXRCameraSubsystem meta || !meta.running ||
+				    SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.Vulkan) return false;
+#if UNITY_ANDROID && !UNITY_EDITOR
+				if (RestartIfPermissionGrantedSinceLaunch(manager)) return false;
+#endif
+				if (!meta.SupportsStereoImageCapture() || !meta.TryAcquireLatestStereoGpuImagePair(out pair))
+					return false;
+
+				owner = meta;
+				if (TryRead(pair.leftEyeDescriptor, MetaOpenXRCameraSubsystem.CameraPosition.LeftEye, out left) &&
+				    TryRead(pair.rightEyeDescriptor, MetaOpenXRCameraSubsystem.CameraPosition.RightEye, out right))
+					return true;
+
+				Release();
+				left = right = default;
+#endif
+				return false;
+			}
+
+#if META_OPENXR_2_6_OR_NEWER && (!UNITY_IOS && !UNITY_STANDALONE_LINUX || UNITY_EDITOR)
+			private bool TryRead(XRTextureDescriptor texture, MetaOpenXRCameraSubsystem.CameraPosition position,
+				out GpuFrame frame)
+			{
+				frame = default;
+				if (!texture.valid || !TryGetCalibration(owner, position, new Vector2Int(texture.width, texture.height),
+					    out frame.intrinsics)) return false;
+				frame.texture = texture;
+				frame.timestampNs = FrameTime(owner, position);
+				return true;
+			}
+#endif
+
+			public void Release()
+			{
+#if META_OPENXR_2_6_OR_NEWER && (!UNITY_IOS && !UNITY_STANDALONE_LINUX || UNITY_EDITOR)
+				if (owner == null) return;
+				if (owner.running) owner.ReleaseStereoGpuImagePair(pair);
+				owner = null;
+				pair = default;
+#endif
+			}
 		}
 
 #if META_OPENXR_2_6_OR_NEWER && UNITY_ANDROID && !UNITY_EDITOR
@@ -146,6 +190,28 @@ namespace Anaglyph.XR.PassthroughCamera
 		}
 
 		private static Calibration leftCalibration, rightCalibration;
+
+		private static long FrameTime(MetaOpenXRCameraSubsystem meta, MetaOpenXRCameraSubsystem.CameraPosition position) =>
+			meta.TryGetFrameForPosition(position, GetCameraParams(), out XRCameraFrame frame) &&
+			frame.TryGetTimestamp(out long time) ? time : 0;
+
+		private static bool TryGetCalibration(MetaOpenXRCameraSubsystem meta,
+			MetaOpenXRCameraSubsystem.CameraPosition position, Vector2Int size, out XRCameraIntrinsics intrinsics)
+		{
+			bool right = position == MetaOpenXRCameraSubsystem.CameraPosition.RightEye;
+			ref Calibration calibration = ref (right ? ref rightCalibration : ref leftCalibration);
+			if (calibration.camera != meta || calibration.size != size)
+			{
+				using AndroidTrace trace = new("MetaPassthroughCamera.Intrinsics");
+				if (!meta.TryGetIntrinsicsForPosition(position, out intrinsics) ||
+				    intrinsics.focalLength.x <= 0 || intrinsics.focalLength.y <= 0 ||
+				    !float.IsFinite(intrinsics.focalLength.sqrMagnitude + intrinsics.principalPoint.sqrMagnitude))
+					return false;
+				calibration = new Calibration { camera = meta, size = size, intrinsics = intrinsics };
+			}
+			intrinsics = calibration.intrinsics;
+			return true;
+		}
 
 		private static LensPosition SelectLens(MetaOpenXRCameraSubsystem.AvailableCameras available, LensPosition preference)
 		{

@@ -1,34 +1,39 @@
 using Anaglyph.XR;
 using Anaglyph.XR.PassthroughCamera;
 using UnityEngine;
+using UnityEngine.Rendering;
 using UnityEngine.XR.ARFoundation;
 using UnityEngine.XR.ARSubsystems;
 
 namespace Anaglyph.LaserTag.MapEditor
 {
-	/// <summary>Projects a small patch of the physical camera image onto the tracked controller.</summary>
+	/// <summary>Projects the synchronized physical camera views onto the tracked controller.</summary>
 	internal sealed class ControllerProjection
 	{
-		private const int TextureSize = 256;
 		private const long MaxAgeNs = 120_000_000;
 
-		private static readonly int CameraCrop = Shader.PropertyToID("_CameraCrop");
+		private static readonly int CameraLeft = Shader.PropertyToID("_CameraLeft");
+		private static readonly int CameraRight = Shader.PropertyToID("_CameraRight");
 		private static readonly int ModelToLens = Shader.PropertyToID("_ModelToLens");
-		private static readonly int CropIntrinsics = Shader.PropertyToID("_CropIntrinsics");
+		private static readonly int Intrinsics = Shader.PropertyToID("_Intrinsics");
+		private static readonly int HasPair = Shader.PropertyToID("_HasPair");
 
 		private readonly ARCameraManager manager;
 		private readonly HeadPoseHistory heads;
 		private readonly Material occluder;
+		private readonly MetaPassthroughCamera.StereoGpuPair pair = new();
+		private readonly Texture2D[] textures = new Texture2D[2];
+		private readonly Matrix4x4[] headToLens = new Matrix4x4[2];
+		private readonly Matrix4x4[] modelToLens = new Matrix4x4[2];
+		private readonly Vector4[] intrinsics = new Vector4[2];
 		private readonly (long time, Pose grip)[] samples = new (long, Pose)[24];
 		private int count;
-		private LensPosition preferredLens;
-		private LensPosition calibratedLens;
-		private Pose lensInHead;
-		private Vector2Int imageSize;
-		private long exposure;
+		private bool leftHand;
+		private int preparedFrame = -1;
 		private long retryAfter;
-		private Texture2D crop;
+		private Matrix4x4 modelToGrip;
 		private Material projected;
+		private Camera renderingCamera;
 
 		public ControllerProjection(ARCameraManager manager, HeadPoseHistory heads, Material occluder)
 		{
@@ -40,103 +45,131 @@ namespace Anaglyph.LaserTag.MapEditor
 		public void Clear()
 		{
 			count = 0;
-			exposure = 0;
+			preparedFrame = -1;
+			ReleasePair();
 		}
 
 		public void Release()
 		{
 			Clear();
-			if (projected) Object.Destroy(projected);
-			if (crop) Object.Destroy(crop);
+			if (!projected) return;
+			RenderPipelineManager.beginCameraRendering -= HandleCameraBegin;
+			RenderPipelineManager.endCameraRendering -= HandleCameraEnd;
+			Object.Destroy(projected);
 			projected = null;
-			crop = null;
+			for (int i = 0; i < textures.Length; i++)
+			{
+				if (textures[i]) Object.Destroy(textures[i]);
+				textures[i] = null;
+			}
 		}
 
-		public Material Update(bool left, Matrix4x4 gripToWorld, Matrix4x4 modelToGrip, Bounds bounds)
+		public Material Prepare(bool left, Matrix4x4 gripToWorld, Matrix4x4 modelToGrip)
 		{
 			if (Application.platform != RuntimePlatform.Android || !manager || !manager.isActiveAndEnabled ||
-			    PassthroughFrames.ForceCamera2 ||
-			    !MetaPassthroughCamera.IsActive(manager) || !manager.subsystem.running)
+			    PassthroughFrames.ForceCamera2 || !MetaPassthroughCamera.IsActive(manager) ||
+			    !manager.subsystem.running || SystemInfo.graphicsDeviceType != GraphicsDeviceType.Vulkan)
 			{
 				Clear();
 				return occluder;
 			}
 
-			LensPosition lens = left ? LensPosition.Left : LensPosition.Right;
-			if (preferredLens != lens) Clear();
-			preferredLens = lens;
-			long now = HeadPoseHistory.MonotonicNs();
-			Matrix4x4 grip = MainXRRig.TrackingSpace.worldToLocalMatrix * gripToWorld;
-			samples[count++ % samples.Length] = (now, new Pose(grip.GetPosition(), grip.rotation));
-
-			// Run after localization and player masks have had first access to the camera in Update.
-			if (now >= retryAfter && MetaPassthroughCamera.TryAcquireFrame(manager, out PassthroughFrame frame, lens))
+			if (!projected)
 			{
-				using XRCpuImage image = frame.image;
-				if (frame.timestampNs > exposure && now - frame.timestampNs <= MaxAgeNs)
-					Capture(frame, modelToGrip, bounds);
+				projected = new Material(occluder);
+				RenderPipelineManager.beginCameraRendering += HandleCameraBegin;
+				RenderPipelineManager.endCameraRendering += HandleCameraEnd;
 			}
 
-			return exposure > 0 && now - exposure <= MaxAgeNs ? projected : occluder;
+			if (leftHand != left) Clear();
+			leftHand = left;
+			this.modelToGrip = modelToGrip;
+			Matrix4x4 grip = MainXRRig.TrackingSpace.worldToLocalMatrix * gripToWorld;
+			samples[count++ % samples.Length] = (HeadPoseHistory.MonotonicNs(), new Pose(grip.GetPosition(), grip.rotation));
+			preparedFrame = Time.frameCount;
+			return projected;
 		}
 
-		private void Capture(PassthroughFrame frame, Matrix4x4 modelToGrip, Bounds bounds)
+		private void HandleCameraBegin(ScriptableRenderContext context, Camera camera)
 		{
-			XRCpuImage image = frame.image;
-			if (!TryGetGrip(frame.timestampNs, out Pose grip) || !heads.TryGetLocalPose(frame.timestampNs, out Pose head) ||
-			    !image.FormatSupported(TextureFormat.RGBA32) || Mathf.Min(image.width, image.height) < TextureSize) return;
+			if (preparedFrame != Time.frameCount || camera != MainXRRig.Camera || !camera.stereoEnabled) return;
+			ReleasePair();
+			long now = HeadPoseHistory.MonotonicNs();
+			if (now < retryAfter || !pair.TryAcquire(manager, out MetaPassthroughCamera.GpuFrame left,
+				    out MetaPassthroughCamera.GpuFrame right)) return;
 
-			if (frame.lensPosition != calibratedLens || image.dimensions != imageSize)
+			renderingCamera = camera;
+			// Both textures belong to the same capture request. Their descriptors carry no timestamp.
+			long exposure = System.Math.Max(left.timestampNs, right.timestampNs);
+			Matrix4x4 modelToHead;
+			if (exposure > 0)
 			{
-				if (!AndroidCamExtrinsicsHelper.TryFindCameraExtrinsics(manager.currentFacingDirection,
-					    image.dimensions, frame.lensPosition, out Pose pose, out _))
-				{
-					retryAfter = frame.timestampNs + 1_000_000_000;
-					return;
-				}
-				lensInHead = pose;
-				calibratedLens = frame.lensPosition;
-				imageSize = image.dimensions;
+				if (now - exposure > MaxAgeNs || !TryGetGrip(exposure, out Pose grip) ||
+				    !heads.TryGetLocalPose(exposure, out Pose head)) return;
+				modelToHead = Matrix4x4.TRS(head.position, head.rotation, Vector3.one).inverse
+					* Matrix4x4.TRS(grip.position, grip.rotation, Vector3.one) * modelToGrip;
 			}
-
-			// The exposure fixes the UVs in model space. Rendering still uses the latest tracked pose.
-			Pose camera = lensInHead.GetTransformedBy(head);
-			Matrix4x4 modelToLens = Matrix4x4.TRS(camera.position, camera.rotation, Vector3.one).inverse
-				* Matrix4x4.TRS(grip.position, grip.rotation, Vector3.one) * modelToGrip;
-			if (!TryCrop(bounds, modelToLens, frame.intrinsics, imageSize, out RectInt rect, out Vector4 intrinsics)) return;
-
-			if (!crop)
+			else
 			{
-				crop = new Texture2D(TextureSize, TextureSize, TextureFormat.RGBA32, false)
-				{
-					name = "Controller camera crop", wrapMode = TextureWrapMode.Clamp
-				};
-				projected = new Material(occluder);
-				projected.SetTexture(CameraCrop, crop);
+				// A valid GPU pair can arrive without separate camera frame metadata.
+				Pose current = samples[(count - 1) % samples.Length].grip;
+				modelToHead = camera.transform.worldToLocalMatrix * MainXRRig.TrackingSpace.localToWorldMatrix
+					* Matrix4x4.TRS(current.position, current.rotation, Vector3.one) * modelToGrip;
 			}
-
-			XRCpuImage.ConversionParams conversion = new()
+			if (!BindEye(0, left, LensPosition.Left, modelToHead) ||
+			    !BindEye(1, right, LensPosition.Right, modelToHead))
 			{
-				inputRect = rect,
-				outputDimensions = new Vector2Int(TextureSize, TextureSize),
-				outputFormat = TextureFormat.RGBA32,
-				transformation = XRCpuImage.Transformation.None
-			};
-			try
-			{
-				image.Convert(conversion, crop.GetRawTextureData<byte>());
-			}
-			catch (System.InvalidOperationException)
-			{
-				// A native camera conversion can fail during a stream restart.
-				Clear();
-				retryAfter = frame.timestampNs + 1_000_000_000;
+				retryAfter = now + 1_000_000_000;
 				return;
 			}
-			crop.Apply(false);
-			projected.SetMatrix(ModelToLens, modelToLens);
-			projected.SetVector(CropIntrinsics, intrinsics);
-			exposure = frame.timestampNs;
+
+			projected.SetMatrixArray(ModelToLens, modelToLens);
+			projected.SetVectorArray(Intrinsics, intrinsics);
+			projected.SetTexture(CameraLeft, textures[0]);
+			projected.SetTexture(CameraRight, textures[1]);
+			projected.SetFloat(HasPair, 1);
+		}
+
+		private bool BindEye(int eye, MetaPassthroughCamera.GpuFrame frame, LensPosition lens, Matrix4x4 modelToHead)
+		{
+			XRTextureDescriptor image = frame.texture;
+			Texture2D texture = textures[eye];
+			if (!texture || texture.width != image.width || texture.height != image.height || texture.format != image.format)
+			{
+				Vector2Int size = new(image.width, image.height);
+				if (!AndroidCamExtrinsicsHelper.TryFindCameraExtrinsics(manager.currentFacingDirection,
+					    size, lens, out Pose pose, out _)) return false;
+				headToLens[eye] = Matrix4x4.TRS(pose.position, pose.rotation, Vector3.one).inverse;
+				if (texture) Object.Destroy(texture);
+				textures[eye] = Texture2D.CreateExternalTexture(image.width, image.height, image.format,
+					false, false, image.nativeTexture);
+				if (!textures[eye]) return false;
+			}
+			else texture.UpdateExternalTexture(image.nativeTexture);
+
+			XRCameraIntrinsics k = frame.intrinsics;
+			float width = k.resolution.x > 0 ? k.resolution.x : image.width;
+			float height = k.resolution.y > 0 ? k.resolution.y : image.height;
+			// Camera coordinates start at the top left. Unity lens space has positive Y up.
+			intrinsics[eye] = new Vector4(k.focalLength.x / width, -k.focalLength.y / height,
+				(k.principalPoint.x + 0.5f) / width, (k.principalPoint.y + 0.5f) / height);
+			modelToLens[eye] = headToLens[eye] * modelToHead;
+			return true;
+		}
+
+		private void HandleCameraEnd(ScriptableRenderContext context, Camera camera)
+		{
+			if (camera == renderingCamera) ReleasePair();
+		}
+
+		private void ReleasePair()
+		{
+			if (renderingCamera is null) return;
+			renderingCamera = null;
+			projected.SetFloat(HasPair, 0);
+			projected.SetTexture(CameraLeft, null);
+			projected.SetTexture(CameraRight, null);
+			pair.Release();
 		}
 
 		private bool TryGetGrip(long time, out Pose grip)
@@ -154,39 +187,6 @@ namespace Anaglyph.LaserTag.MapEditor
 				return true;
 			}
 			return false;
-		}
-
-		private static bool TryCrop(Bounds bounds, Matrix4x4 modelToLens, XRCameraIntrinsics k, Vector2Int size,
-			out RectInt rect, out Vector4 intrinsics)
-		{
-			rect = default;
-			intrinsics = default;
-			// Image row zero is the top row, uploaded as texture row zero.
-			float sx = k.resolution.x > 0 ? (float)size.x / k.resolution.x : 1;
-			float sy = k.resolution.y > 0 ? (float)size.y / k.resolution.y : 1;
-			float fx = k.focalLength.x * sx, fy = -k.focalLength.y * sy;
-			float cx = k.principalPoint.x * sx + 0.5f, cy = k.principalPoint.y * sy + 0.5f;
-			Vector2 min = Vector2.positiveInfinity, max = Vector2.negativeInfinity;
-			for (int i = 0; i < 8; i++)
-			{
-				Vector3 corner = new((i & 1) == 0 ? bounds.min.x : bounds.max.x,
-					(i & 2) == 0 ? bounds.min.y : bounds.max.y, (i & 4) == 0 ? bounds.min.z : bounds.max.z);
-				Vector3 p = modelToLens.MultiplyPoint3x4(corner);
-				if (p.z <= 0.01f) return false;
-				Vector2 pixel = new(cx + fx * p.x / p.z, cy + fy * p.y / p.z);
-				min = Vector2.Min(min, pixel);
-				max = Vector2.Max(max, pixel);
-			}
-			if (max.x <= 0 || max.y <= 0 || min.x >= size.x || min.y >= size.y) return false;
-
-			// Keep crop origins and extents aligned with the 2x2 chroma samples of YUV420.
-			int width = Mathf.Clamp(Mathf.CeilToInt(max.x - min.x) + 4, TextureSize, size.x) & ~1;
-			int height = Mathf.Clamp(Mathf.CeilToInt(max.y - min.y) + 4, TextureSize, size.y) & ~1;
-			int x = Mathf.Clamp(Mathf.RoundToInt((min.x + max.x - width) / 2), 0, size.x - width) & ~1;
-			int y = Mathf.Clamp(Mathf.RoundToInt((min.y + max.y - height) / 2), 0, size.y - height) & ~1;
-			rect = new RectInt(x, y, width, height);
-			intrinsics = new Vector4(fx / width, fy / height, (cx - x) / width, (cy - y) / height);
-			return true;
 		}
 	}
 }

@@ -2,8 +2,9 @@ Shader "Anaglyph/Lasertag/Controller Occluder"
 {
 	Properties
 	{
-		[HideInInspector] _CameraCrop ("Camera crop", 2D) = "black" {}
-		[HideInInspector] _CropIntrinsics ("Crop intrinsics", Vector) = (0, 0, 0, 0)
+		[HideInInspector] _CameraLeft ("Left camera", 2D) = "black" {}
+		[HideInInspector] _CameraRight ("Right camera", 2D) = "black" {}
+		[HideInInspector] _HasPair ("Stereo pair available", Float) = 0
 	}
 
 	SubShader
@@ -22,11 +23,14 @@ Shader "Anaglyph/Lasertag/Controller Occluder"
 			#pragma multi_compile_instancing
 			#include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 
-			TEXTURE2D(_CameraCrop);
-			SAMPLER(sampler_CameraCrop);
+			TEXTURE2D(_CameraLeft);
+			SAMPLER(sampler_CameraLeft);
+			TEXTURE2D(_CameraRight);
+			SAMPLER(sampler_CameraRight);
 			CBUFFER_START(UnityPerMaterial)
-				float4x4 _ModelToLens;
-				float4 _CropIntrinsics;
+				float4x4 _ModelToLens[2];
+				float4 _Intrinsics[2];
+				float _HasPair;
 			CBUFFER_END
 
 			struct Attributes
@@ -50,20 +54,25 @@ Shader "Anaglyph/Lasertag/Controller Occluder"
 				UNITY_SETUP_INSTANCE_ID(input);
 				UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);
 				output.positionCS = TransformObjectToHClip(input.positionOS);
-				output.lensPosition = mul(_ModelToLens, float4(input.positionOS, 1)).xyz;
-				output.lensNormal = mul((float3x3)_ModelToLens, input.normalOS);
+				float4x4 modelToLens = _ModelToLens[unity_StereoEyeIndex];
+				output.lensPosition = mul(modelToLens, float4(input.positionOS, 1)).xyz;
+				output.lensNormal = mul((float3x3)modelToLens, input.normalOS);
 				return output;
 			}
 
 			half4 Frag(Varyings input) : SV_Target
 			{
+				UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
 				// Transparent fragments still occlude the controller callouts.
-				if (_CropIntrinsics.x <= 0 || input.lensPosition.z <= 0) return 0;
-				float2 uv = _CropIntrinsics.zw + _CropIntrinsics.xy * input.lensPosition.xy / input.lensPosition.z;
+				if (_HasPair == 0 || input.lensPosition.z <= 0) return 0;
+				float4 k = _Intrinsics[unity_StereoEyeIndex];
+				float2 uv = k.zw + k.xy * input.lensPosition.xy / input.lensPosition.z;
 				float2 edge = min(uv, 1 - uv);
 				float facing = dot(normalize(input.lensNormal), -normalize(input.lensPosition));
 				half coverage = smoothstep(0.0, 0.25, facing) * saturate(min(edge.x, edge.y) * 64);
-				return half4(SAMPLE_TEXTURE2D(_CameraCrop, sampler_CameraCrop, uv).rgb, coverage);
+				UNITY_BRANCH if (unity_StereoEyeIndex == 0)
+					return half4(SAMPLE_TEXTURE2D_LOD(_CameraLeft, sampler_CameraLeft, uv, 0).rgb, coverage);
+				return half4(SAMPLE_TEXTURE2D_LOD(_CameraRight, sampler_CameraRight, uv, 0).rgb, coverage);
 			}
 			ENDHLSL
 		}
