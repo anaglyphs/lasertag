@@ -405,6 +405,9 @@ namespace Anaglyph.XR
 			if (setStyle == null || layer == 0 || !layers.TryGetValue(layer, out LayerState layerState))
 				return false;
 
+			// Quest accepts only one passthrough color map per frame. Reserve it for the room.
+			if (!layerState.reconstruction) tintAmount = 0f;
+
 			bool colorLutReady = tintAmount <= 0f;
 			XrPassthroughStyle style = new()
 			{

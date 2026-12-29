@@ -34,11 +34,6 @@
                     <UnityEngine.Localization.LocalizedString property="text" table="SettingsMenu" entry="SettingsDebuggingPage.scan-masks-toggle.text"/>
                 </Bindings>
             </ui:Toggle>
-            <ui:Toggle name="controller-projection-toggle">
-                <Bindings>
-                    <UnityEngine.Localization.LocalizedString property="text" table="SettingsMenu" entry="SettingsDebuggingPage.controller-projection-toggle.text"/>
-                </Bindings>
-            </ui:Toggle>
             <ui:Toggle name="debug-mode-toggle">
                 <Bindings>
                     <UnityEngine.Localization.LocalizedString property="text" table="SettingsMenu" entry="SettingsDebuggingPage.debug-mode-toggle.text"/>

@@ -14,10 +14,6 @@ namespace Anaglyph.LaserTag.MapEditor
 	public class MapEditorControlsHUD : MonoBehaviour
 	{
 		private static readonly Color ActiveColor = new Color32(255, 101, 61, 255);
-		public static bool ProjectController { get; set; } = true;
-
-		[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-		private static void ResetStatics() => ProjectController = true;
 
 		[SerializeField] private float fallbackOffset = 0.13f;
 
@@ -157,7 +153,7 @@ namespace Anaglyph.LaserTag.MapEditor
 			Quaternion gripRotation = camera.transform.parent.rotation * hand.Rotation;
 			bool left = hand.Handedness == Handedness.Left;
 			Mesh controllerMesh = left ? leftController : rightController;
-			if (ProjectController && PassthroughStylingFeature.SupportsProjection)
+			if (PassthroughStylingFeature.SupportsProjection)
 			{
 				projectionRequested = true;
 				PassthroughStylingFeature.ProjectSurface(controllerMesh, ModelToGrip, new Pose(hand.Position, hand.Rotation));
