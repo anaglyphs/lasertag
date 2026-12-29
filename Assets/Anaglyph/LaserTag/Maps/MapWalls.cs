@@ -27,6 +27,8 @@ namespace Anaglyph.LaserTag.Maps
 			public EditKind kind;
 			public int node;
 			public int other;
+			public int splitFrom;
+			public int splitTo;
 			public Vector3 position;
 			public float height;
 		}
@@ -89,6 +91,24 @@ namespace Anaglyph.LaserTag.Maps
 			return false;
 		}
 
+		public bool TryProjectOntoWall(int from, int to, Vector3 hit, out Vector3 foot, out int endpoint)
+		{
+			foot = default;
+			endpoint = 0;
+			if (!TryGetNode(from, out WallNode a) || !TryGetNode(to, out WallNode b)) return false;
+
+			// Project in plan so aiming higher on a sloped wall doesn't shift the split.
+			Vector2 span = Flat(b.position - a.position);
+			float length = span.magnitude;
+			if (length < 1e-4f) return false;
+			float distance = Vector2.Dot(Flat(hit - a.position), span) / length;
+			if (distance <= Thickness / 2) endpoint = from;
+			else if (distance >= length - Thickness / 2) endpoint = to;
+			foot = endpoint == from ? a.position : endpoint == to ? b.position
+				: Vector3.Lerp(a.position, b.position, distance / length);
+			return true;
+		}
+
 		/// <summary>How far <paramref name="point"/> is from the nearest wall's surface; 0 inside a wall, infinite with none.</summary>
 		public float Clearance(Vector3 point)
 		{
@@ -142,6 +162,13 @@ namespace Anaglyph.LaserTag.Maps
 		public bool RequestPlaceNode(int id, Vector3 position, int joinFrom = 0, float height = DefaultHeight) =>
 			Request(new Edit { kind = EditKind.PlaceNode, node = id, other = joinFrom, position = position, height = height });
 
+		public bool RequestSplit(int id, int from, int to, Vector3 position, int joinFrom = 0, float height = DefaultHeight) =>
+			Request(new Edit
+			{
+				kind = EditKind.PlaceNode, node = id, other = joinFrom, position = position, height = height,
+				splitFrom = from, splitTo = to
+			});
+
 		public bool RequestJoin(int a, int b, float height = DefaultHeight) =>
 			Request(new Edit { kind = EditKind.Join, node = a, other = b, height = height });
 
@@ -193,7 +220,7 @@ namespace Anaglyph.LaserTag.Maps
 			if (map == null) return false;
 			bool changed = edit.kind switch
 			{
-				EditKind.PlaceNode => PlaceNode(map, edit.node, edit.position, edit.other, edit.height),
+				EditKind.PlaceNode => PlaceNode(map, edit),
 				EditKind.Join => Join(map, edit.node, edit.other, edit.height),
 				EditKind.MoveNode => Space.ValidPosition(edit.position) && SetNodePosition(map, edit.node, edit.position, alwaysCounts: true),
 				EditKind.RemoveNode => RemoveNode(map, edit.node),
@@ -204,12 +231,27 @@ namespace Anaglyph.LaserTag.Maps
 			return changed;
 		}
 
-		private bool PlaceNode(Map map, int id, Vector3 position, int joinFrom, float height)
+		private bool PlaceNode(Map map, Edit edit)
 		{
+			int id = edit.node;
+			int joinFrom = edit.other;
+			Vector3 position = edit.position;
 			if (id == 0 || !Space.ValidPosition(position) || TryGetNode(id, out _)) return false;
-			if (joinFrom != 0 && (!TryGetNode(joinFrom, out _) || !WallSegment.ValidHeight(height))) return false;
+			if (joinFrom != 0 && (!TryGetNode(joinFrom, out _) || !WallSegment.ValidHeight(edit.height))) return false;
+			if (edit.splitFrom != 0 || edit.splitTo != 0)
+			{
+				int index = map.wallSegments.FindIndex(segment => segment.Joins(edit.splitFrom, edit.splitTo));
+				if (index < 0 || !TryProjectOntoWall(edit.splitFrom, edit.splitTo, edit.position,
+					out position, out int endpoint) || endpoint != 0) return false;
+
+				// Removing a segment separately would prune its endpoints and publish a partial edit.
+				WallSegment original = map.wallSegments[index];
+				map.wallSegments[index] = new WallSegment { from = original.from, to = id, height = original.height };
+				map.wallSegments.Add(new WallSegment { from = id, to = original.to, height = original.height });
+				if (original.Joins(joinFrom)) joinFrom = 0;
+			}
 			map.wallNodes.Add(new WallNode { id = id, position = position });
-			if (joinFrom != 0) map.wallSegments.Add(new WallSegment { from = joinFrom, to = id, height = height });
+			if (joinFrom != 0) map.wallSegments.Add(new WallSegment { from = joinFrom, to = id, height = edit.height });
 			return true;
 		}
 

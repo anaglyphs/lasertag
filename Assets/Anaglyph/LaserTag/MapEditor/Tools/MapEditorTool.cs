@@ -24,9 +24,8 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 	/// On a phone the hand is the screen, aimed by its dot, and a finger is the trigger: a sideways
 	/// swipe turns what is carried or about to be placed, and placing waits for a tap to lift.
 	///
-	/// Walls are drawn one at a time with the trigger alone: one press picks where the wall starts and
-	/// the next where it ends, each on an existing node or at the ray tip. Pressing the start
-	/// again cancels. A wall node is moved and deleted like an object, and a wall is deleted like one.
+	/// Tap twice or drag between wall endpoints. Aiming at a segment splits it at the new node.
+	/// Tapping the start again cancels. Grip moves a node without drawing from it.
 	/// </summary>
 	public class MapEditorTool : MonoBehaviour
 	{
@@ -139,7 +138,14 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 		private float wallTipMissingSince = -1;
 		private int grabbedWallNode;
 		private Vector3? grabbedWallNodeAt;
-		private readonly RaycastHit[] dragHits = new RaycastHit[16];
+		private Vector3? wallPressPoint;
+		private const float WallDragThreshold = 0.05f;
+
+		public enum TriggerAction { None, Grab, Place, Draw, Split, Join, Cancel }
+		public TriggerAction Trigger { get; private set; }
+		public bool HoldingWithTrigger => IsGrabbing && carryingWithTrigger;
+		public bool HoldingNode => grabbedWallNode != 0;
+		public bool IsGrabbing => HoldingNode || grabbedObject != null;
 
 		private static MapWalls Walls => SpaceManager.Instance != null ? SpaceManager.Instance.Walls : null;
 
@@ -190,7 +196,7 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 			triggerIsHeld = false;
 			carryingWithTrigger = false;
 			StopWall();
-			LetGoOfWallNode();
+			TryLetGo();
 			WallsView.Instance?.HidePreview();
 			WallsView.Instance?.SetHover(this, 0);
 
@@ -202,6 +208,8 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 		/// <summary>Whatever the outgoing mode was holding is not the incoming one's to keep.</summary>
 		private void ApplyMode(Mode mode, MapObject spawnObject)
 		{
+			triggerIsHeld = false;
+			carryingWithTrigger = false;
 			SetSpawnObject(mode == Mode.Place ? spawnObject : null);
 			StopWall();
 			TryLetGo();
@@ -228,11 +236,11 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 		// ------- map objects -------------------------------------
 
 		/// <summary>Whether the ray is on a placed object or wall: what <see cref="TryDelete"/> would remove.</summary>
-		public bool IsAimingAtObject => Raycast(out RaycastHit hit) && IsEditable(hit);
+		public bool IsAimingAtObject => !IsGrabbing && Raycast(out RaycastHit hit) && IsEditable(hit);
 
 		public bool TryDelete()
 		{
-			if (!Raycast(out RaycastHit hit))
+			if (IsGrabbing || !Raycast(out RaycastHit hit))
 				return false;
 
 			if (WallPiece.TryGet(hit.collider, out WallPiece piece))
@@ -248,7 +256,7 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 
 		public bool TryPlace()
 		{
-			if (!CheckCanPlace())
+			if (IsGrabbing || !CheckCanPlace())
 				return false;
 
 			if (!Raycast(out RaycastHit hit) || IsEditable(hit))
@@ -261,31 +269,27 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 
 		public bool TryGrab()
 		{
-			// Moving an object records a new world pose, so it is held to the same rule as
-			// placing one.
-			if (SpaceManager.Instance != null && !SpaceManager.Instance.Objects.CanEdit)
+			if (IsGrabbing || (SpaceManager.Instance != null && !SpaceManager.Instance.Objects.CanEdit))
 				return false;
-
 			if (!Raycast(out RaycastHit hit)) return false;
 
 			if (WallPiece.TryGet(hit.collider, out WallPiece piece))
 			{
-				if (!piece.IsNode) return false;
+				if (!piece.IsNode || Walls == null || !Walls.TryGetNode(piece.Node, out WallNode node)) return false;
 				grabbedWallNode = piece.Node;
-				grabbedWallNodeAt = null;
-				PlaySound(grabSound, hit.point);
-				return true;
+				grabOffset = hit.point - node.position;
+			}
+			else
+			{
+				MapObject target = hit.collider.GetComponentInParent<MapObject>();
+				if (target == null || !target.Movable) return false;
+				grabbedObject = target;
+				grabbedObject.TryTakeOwnership();
+				grabOffset = hit.point - target.transform.position;
+				grabRotation = target.transform.eulerAngles.y;
 			}
 
-			grabbedObject = hit.collider.GetComponentInParent<MapObject>();
-			if (grabbedObject == null || !grabbedObject.Movable) return false;
-
-			grabbedObject.TryTakeOwnership();
-
-			grabOffset = hit.point - grabbedObject.transform.position;
 			grabDistance = hit.distance;
-			grabRotation = grabbedObject.transform.eulerAngles.y;
-
 			PlaySound(grabSound, hit.point);
 			return true;
 		}
@@ -324,56 +328,60 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 			CurrentMode == Mode.Wall && Walls != null && Walls.CanEdit &&
 			!handSubject.Current.InputBlocked && this == DominantHand;
 
-		private int WallTarget(bool didHit, RaycastHit hit, out Vector3 position)
+		private int WallTarget(bool didHit, RaycastHit hit, out Vector3 position, out WallPiece split)
 		{
-			if (didHit && WallPiece.TryGet(hit.collider, out WallPiece piece) && piece.IsNode &&
-			    Walls.TryGetNode(piece.Node, out WallNode pointed))
+			split = null;
+			if (didHit && WallPiece.TryGet(hit.collider, out WallPiece piece))
 			{
-				position = pointed.position;
-				return pointed.id;
+				if (piece.IsNode && Walls.TryGetNode(piece.Node, out WallNode pointed))
+				{
+					position = pointed.position;
+					return pointed.id;
+				}
+				if (!piece.IsNode && Walls.TryProjectOntoWall(piece.From, piece.To, hit.point, out position, out int endpoint))
+				{
+					if (endpoint == 0) split = piece;
+					return endpoint;
+				}
 			}
 
 			position = didHit ? hit.point : transform.position + transform.forward * FreeRayLength;
 			return 0;
 		}
 
-		private void OnWallTap()
+		private void PlaceWallPoint(bool onPress)
 		{
-			if (!CheckCanDrawWalls() || grabbedWallNode != 0 || grabbedObject != null) return;
 			bool didHit = Raycast(out RaycastHit hit);
-			int node = WallTarget(didHit, hit, out Vector3 position);
+			int node = WallTarget(didHit, hit, out Vector3 position, out WallPiece split);
+			if (onPress && HandIsTheScreen && (wallTip != 0 || node == 0)) return;
+			if (wallTip != 0 && node == wallTip)
+			{
+				if (!wallPressPoint.HasValue) StopWall();
+				return;
+			}
+
+			bool existing = node != 0;
+			if (!existing)
+			{
+				node = MapWalls.NewNodeId();
+				bool placed = split != null
+					? Walls.RequestSplit(node, split.From, split.To, position, wallTip, WallHeight)
+					: Walls.RequestPlaceNode(node, position, wallTip, WallHeight);
+				if (!placed) return;
+			}
+			else if (wallTip != 0 && !Walls.RequestJoin(wallTip, node, WallHeight)) return;
 
 			if (wallTip == 0)
 			{
-				if (node != 0)
-				{
-					wallTip = node;
-					PlaySound(grabSound, position);
-					return;
-				}
-				int started = MapWalls.NewNodeId();
-				if (!Walls.RequestPlaceNode(started, position)) return;
-				wallTip = started;
-				PlaySound(placeSound, position);
-				return;
-			}
-
-			if (node == wallTip)
-			{
-				StopWall();
-				return;
-			}
-
-			if (node != 0)
-			{
-				if (Walls.RequestJoin(wallTip, node, WallHeight)) PlaySound(placeSound, position);
+				wallTip = node;
+				if (onPress) wallPressPoint = didHit ? hit.point : position;
+				PlaySound(existing ? grabSound : placeSound, position);
 			}
 			else
 			{
-				if (!Walls.RequestPlaceNode(MapWalls.NewNodeId(), position, wallTip, WallHeight)) return;
 				PlaySound(placeSound, position);
+				StopWall();
 			}
-			StopWall();
 		}
 
 		// a wall that never got past its first node leaves nothing behind
@@ -381,6 +389,7 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 		{
 			int tip = wallTip;
 			wallTip = 0;
+			wallPressPoint = null;
 			wallTipMissingSince = -1;
 			if (tip != 0 && Walls != null && Walls.TryGetNode(tip, out _) && !Walls.HasSegments(tip))
 				Walls.RequestRemoveNode(tip);
@@ -389,7 +398,9 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 		// the map the work was on is gone, and nothing of it is this map's to change
 		private void ForgetWallWork()
 		{
+			if (CurrentMode == Mode.Wall) triggerIsHeld = false;
 			wallTip = 0;
+			wallPressPoint = null;
 			wallTipMissingSince = -1;
 			grabbedWallNode = 0;
 			grabbedWallNodeAt = null;
@@ -399,8 +410,10 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 		{
 			if (Walls == null) return false;
 			bool removed = piece.IsNode ? Walls.RequestRemoveNode(piece.Node) : Walls.RequestRemoveSegment(piece.From, piece.To);
-			if (removed) PlaySound(deleteSound, at);
-			return removed;
+			if (!removed) return false;
+			if (wallTip != 0 && !Walls.TryGetNode(wallTip, out _)) StopWall();
+			PlaySound(deleteSound, at);
+			return true;
 		}
 
 		private void LetGoOfWallNode()
@@ -411,31 +424,26 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 			grabbedWallNodeAt = null;
 		}
 
-		private void CarryWallNode()
+		private void Carry()
 		{
-			if (Walls == null || !Walls.TryGetNode(grabbedWallNode, out _))
+			grabDistance = Mathf.Max(0, grabDistance + distanceDelta * Time.deltaTime * distanceSpeed);
+			Vector3 target = transform.position + transform.forward * grabDistance - grabOffset;
+			if (HoldingNode)
 			{
-				grabbedWallNode = 0;
-				grabbedWallNodeAt = null;
-				return;
+				if (Walls == null || !Walls.TryGetNode(grabbedWallNode, out _))
+				{
+					grabbedWallNode = 0;
+					grabbedWallNodeAt = null;
+					return;
+				}
+				grabbedWallNodeAt = target;
+				Walls.PreviewMoveNode(grabbedWallNode, target);
 			}
-			// A moving node and the walls attached to it must not intercept their own drag.
-			Ray ray = new(transform.position, transform.forward);
-			int count = Physics.RaycastNonAlloc(ray, dragHits, Mathf.Infinity,
-				Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
-			float nearest = float.PositiveInfinity;
-			for (int i = 0; i < count; i++)
+			else if (grabbedObject.CanManage())
 			{
-				RaycastHit hit = dragHits[i];
-				if (hit.distance >= nearest) continue;
-				if (WallPiece.TryGet(hit.collider, out WallPiece piece) &&
-				    (piece.From == grabbedWallNode || piece.To == grabbedWallNode)) continue;
-				nearest = hit.distance;
+				grabRotation += rotationDelta * Time.deltaTime * rotationSpeed;
+				grabbedObject.transform.SetPositionAndRotation(target, Quaternion.Euler(0, grabRotation, 0));
 			}
-
-			Vector3 target = ray.GetPoint(float.IsPositiveInfinity(nearest) ? FreeRayLength : nearest);
-			grabbedWallNodeAt = target;
-			Walls.PreviewMoveNode(grabbedWallNode, target);
 		}
 
 		private void UpdateWallPreview(bool didHit, RaycastHit hit)
@@ -450,17 +458,26 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 				else if (Time.unscaledTime - wallTipMissingSince > WallTipGraceSeconds) ForgetWallWork();
 			}
 
-			if (!CheckCanDrawWalls() || grabbedWallNode != 0 || grabbedObject != null)
+			if (!CheckCanDrawWalls() || IsGrabbing)
 			{
 				view.HidePreview();
 				return;
 			}
 
-			int node = WallTarget(didHit, hit, out Vector3 at);
+			int node = WallTarget(didHit, hit, out Vector3 at, out WallPiece split);
+			if (split != null) Trigger = TriggerAction.Split;
+			else if (node == 0) Trigger = TriggerAction.Place;
+			else if (wallTip == 0 || (wallPressPoint.HasValue && node == wallTip)) Trigger = TriggerAction.Draw;
+			else Trigger = node == wallTip ? TriggerAction.Cancel : TriggerAction.Join;
+
 			Vector3? from = wallTip != 0 && wallTip != node && Walls.TryGetNode(wallTip, out WallNode tip)
 				? tip.position : null;
 			if (node != 0) view.ShowJoinPreview(from, at, WallHeight);
-			else view.ShowPreview(from, at, WallHeight);
+			else
+			{
+				if (split != null && (split.From == wallTip || split.To == wallTip)) from = null;
+				view.ShowPreview(from, at, WallHeight, split != null ? split.Height : 0);
+			}
 		}
 
 		private int HoveredWallNode(bool didHit, RaycastHit hit)
@@ -476,12 +493,15 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 		{
 			if (triggerIsHeld && HandIsTheScreen) TurnWithFingerSwipe();
 
-			if (grabbedWallNode != 0) CarryWallNode();
-			bool didHit = Raycast(out RaycastHit hit);
+			Trigger = TriggerAction.None;
+			if (IsGrabbing) Carry();
+			RaycastHit hit = default;
+			bool didHit = !IsGrabbing && Raycast(out hit);
 			if (this == DominantHand) UpdateWallPreview(didHit, hit);
 			WallsView.Instance?.SetHover(this, HoveredWallNode(didHit, hit));
 
-			float lineDist = UpdateObjectTools(didHit, hit, didHit ? hit.distance : FreeRayLength);
+			UpdateObjectTools(didHit, hit);
+			float lineDist = IsGrabbing ? grabDistance : didHit ? hit.distance : FreeRayLength;
 
 			// a ray from the screen's own camera is seen end-on: the screen's dot shows where it points
 			lineRenderer.enabled = HandInput.FollowedCamera == null && !handSubject.Current.InputBlocked
@@ -492,40 +512,29 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 			lineRenderer.SetPosition(1, Vector3.forward * lineDist);
 		}
 
-		private float UpdateObjectTools(bool didHit, RaycastHit hit, float lineDist)
+		private void UpdateObjectTools(bool didHit, RaycastHit hit)
 		{
-			if (grabbedObject != null)
+			if (!IsGrabbing && CurrentMode != Mode.Wall && didHit && !handSubject.Current.InputBlocked)
 			{
-				preview?.Root.SetActive(false);
-
-				if (grabbedObject.CanManage())
+				if (WallPiece.TryGet(hit.collider, out WallPiece piece))
 				{
-					Vector3 targetWorldPos = transform.position + transform.forward * grabDistance;
-					Vector3 currentGrabWorldPos = grabbedObject.transform.position + grabOffset;
-					grabbedObject.transform.position += targetWorldPos - currentGrabWorldPos;
-
-					grabDistance += distanceDelta * Time.deltaTime * distanceSpeed;
-					grabRotation += rotationDelta * Time.deltaTime * rotationSpeed;
-
-					grabbedObject.transform.rotation = Quaternion.Euler(0, grabRotation, 0);
-
-					lineDist = grabDistance;
+					if (piece.IsNode) Trigger = TriggerAction.Grab;
 				}
-			}
-			else if (CheckCanPlace() && grabbedWallNode == 0)
-			{
-				spawnTurnFromFacingUser += rotationDelta * Time.deltaTime * rotationSpeed;
-				if (didHit && !IsEditable(hit))
+				else if (hit.collider.GetComponentInParent<MapObject>() is MapObject target)
 				{
+					if (target.Movable) Trigger = TriggerAction.Grab;
+				}
+				else if (CheckCanPlace())
+				{
+					Trigger = TriggerAction.Place;
+					spawnTurnFromFacingUser += rotationDelta * Time.deltaTime * rotationSpeed;
 					preview ??= CreatePreview(currentSpawnObject);
 					preview.Root.transform.SetPositionAndRotation(hit.point, GetSpawnRotation(hit.point));
 					preview.Root.SetActive(true);
+					return;
 				}
-				else preview?.Root.SetActive(false);
 			}
-			else preview?.Root.SetActive(false);
-
-			return lineDist;
+			preview?.Root.SetActive(false);
 		}
 
 		private void TurnWithFingerSwipe()
@@ -538,7 +547,7 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 
 			float degrees = -sidewaysPixels / (Screen.width * ScreenWidthsPerFullTurn) * 360f;
 			if (grabbedObject != null) grabRotation += degrees;
-			else spawnTurnFromFacingUser += degrees;
+			else if (CurrentMode == Mode.Place && !HoldingNode) spawnTurnFromFacingUser += degrees;
 		}
 
 		private bool FingerHasSwiped => fingerTravelPixels > TapTravelInches * (Screen.dpi > 0 ? Screen.dpi : 160);
@@ -555,7 +564,7 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 				return;
 			}
 
-			if (context.performed && grabbedObject == null && grabbedWallNode == 0)
+			if (context.performed && !IsGrabbing)
 			{
 				triggerIsHeld = true;
 				fingerTravelPixels = 0;
@@ -571,20 +580,29 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 			}
 		}
 
-		// a controller draws at once; a finger once it lifts without having swiped
 		private void OnWallTriggerInput(InputAction.CallbackContext context)
 		{
-			if (context.performed)
+			if (context.performed && !triggerIsHeld && !IsGrabbing && CheckCanDrawWalls())
 			{
 				triggerIsHeld = true;
 				fingerTravelPixels = 0;
-				if (!HandIsTheScreen) OnWallTap();
+				PlaceWallPoint(onPress: true);
 			}
-			else if (context.canceled && triggerIsHeld)
-			{
-				triggerIsHeld = false;
-				if (HandIsTheScreen && !FingerHasSwiped) OnWallTap();
-			}
+			if (!context.canceled || !triggerIsHeld) return;
+
+			triggerIsHeld = false;
+			if (!IsGrabbing && CheckCanDrawWalls() && ShouldPlaceOnRelease())
+				PlaceWallPoint(onPress: false);
+			wallPressPoint = null;
+		}
+
+		private bool ShouldPlaceOnRelease()
+		{
+			if (!wallPressPoint.HasValue) return HandIsTheScreen && !FingerHasSwiped;
+
+			// Measure aim travel at the initial depth so a change of surface alone isn't a drag.
+			Vector3 start = wallPressPoint.Value - transform.position;
+			return (transform.forward * start.magnitude - start).sqrMagnitude >= WallDragThreshold * WallDragThreshold;
 		}
 
 		private void OnFireInput(InputAction.CallbackContext context)
@@ -601,12 +619,12 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 
 		private void OnGripInput(InputAction.CallbackContext context)
 		{
-			if (!isActiveAndEnabled)
+			if (!isActiveAndEnabled || triggerIsHeld)
 				return;
 
 			if (context.performed)
 				TryGrab();
-			else if (context.canceled && (grabbedObject != null || grabbedWallNode != 0))
+			else if (context.canceled && IsGrabbing)
 				TryLetGo();
 		}
 

@@ -25,9 +25,8 @@ Material:
     m_TexEnvs: []
     m_Ints: []
     m_Floats:
-    - _Fill: 0.15
-    - _Rim: 1
-    - _RimPower: 3
+    - _Fill: 1
+    - _Opacity: 0.45
     m_Colors:
     - _BaseColor: {r: 0, g: 1, b: 1, a: 0.5}
   m_BuildTextureStacks: []

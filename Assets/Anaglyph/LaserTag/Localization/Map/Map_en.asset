@@ -799,7 +799,7 @@ MonoBehaviour:
     m_Metadata:
       m_Items: []
   - m_Id: 1129338173906944
-    m_Localized: "Hold trigger or grip  \xB7  Move\nStick left/right  \xB7  Rotate\nStick up/down  \xB7  Distance\nB/Y  \xB7  Delete"
+    m_Localized: "Hold trigger or grip  \xB7  Move\nB/Y  \xB7  Delete"
     m_Metadata:
       m_Items: []
   - m_Id: 1129338173906945
@@ -807,7 +807,7 @@ MonoBehaviour:
     m_Metadata:
       m_Items: []
   - m_Id: 1129338173906946
-    m_Localized: "Trigger  \xB7  Place\nHold trigger or grip  \xB7  Move\nStick left/right  \xB7  Rotate\nStick up/down  \xB7  Distance\nB/Y  \xB7  Delete"
+    m_Localized: "Trigger  \xB7  Place\nHold trigger or grip  \xB7  Move\nStick left/right  \xB7  Turn\nB/Y  \xB7  Delete"
     m_Metadata:
       m_Items: []
   - m_Id: 1129338173906947
@@ -851,7 +851,7 @@ MonoBehaviour:
     m_Metadata:
       m_Items: []
   - m_Id: 33758140016091138
-    m_Localized: Rotate / Distance
+    m_Localized: Turn / Distance
     m_Metadata:
       m_Items: []
   - m_Id: 33758140016091139
@@ -860,6 +860,42 @@ MonoBehaviour:
       m_Items: []
   - m_Id: 33758140016091141
     m_Localized: Add / Join / Cancel
+    m_Metadata:
+      m_Items: []
+  - m_Id: 33758140016091142
+    m_Localized: Turn
+    m_Metadata:
+      m_Items: []
+  - m_Id: 33758140016091143
+    m_Localized: Distance
+    m_Metadata:
+      m_Items: []
+  - m_Id: 33758140016091144
+    m_Localized: Draw
+    m_Metadata:
+      m_Items: []
+  - m_Id: 33758140016091145
+    m_Localized: Split
+    m_Metadata:
+      m_Items: []
+  - m_Id: 33758140016091146
+    m_Localized: Join
+    m_Metadata:
+      m_Items: []
+  - m_Id: 33758140016091147
+    m_Localized: Cancel
+    m_Metadata:
+      m_Items: []
+  - m_Id: 33758140016091148
+    m_Localized: Release
+    m_Metadata:
+      m_Items: []
+  - m_Id: 33758140016091149
+    m_Localized: "Stick up/down  \xB7  Distance\nRelease to place"
+    m_Metadata:
+      m_Items: []
+  - m_Id: 33758140016091150
+    m_Localized: "Stick left/right  \xB7  Turn\nStick up/down  \xB7  Distance\nRelease to place"
     m_Metadata:
       m_Items: []
   references:

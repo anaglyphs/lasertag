@@ -103,9 +103,10 @@ namespace Anaglyph.LaserTag.Walls
 		// ------- placement preview -----------------------------------
 
 		/// <summary>Draws a new node at <paramref name="at"/>, walled to <paramref name="from"/> when there is one.</summary>
-		public void ShowPreview(Vector3? from, Vector3 at, float height)
+		public void ShowPreview(Vector3? from, Vector3 at, float height, float existingHeight = 0)
 		{
-			WallMesh.Cylinder(previewNode.sharedMesh, at, height + NodeRise, nodeDiameter);
+			float nodeHeight = from.HasValue ? Mathf.Max(existingHeight, height) : existingHeight > 0 ? existingHeight : height;
+			WallMesh.Cylinder(previewNode.sharedMesh, at, nodeHeight + NodeRise, nodeDiameter);
 			previewNode.gameObject.SetActive(true);
 			ShowPreviewWall(from, at, height);
 		}

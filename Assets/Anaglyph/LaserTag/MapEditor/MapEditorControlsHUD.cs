@@ -49,6 +49,10 @@ namespace Anaglyph.LaserTag.MapEditor
 		private Label deleteLabel;
 		private Label triggerLabel;
 		private Label gripLabel;
+		private string stickKey;
+		private string triggerKey;
+		private string gripKey;
+		private string fallbackKey;
 		private IndicatorRenderer indicators;
 		private ControllerProjection projection;
 
@@ -82,18 +86,14 @@ namespace Anaglyph.LaserTag.MapEditor
 
 			HUDElement.SetDisplayed(controls, false);
 			HUDElement.SetDisplayed(callouts, false);
-			MenuCopy.SetBinding(stickLabel, "text", "Map", "controls.callout.stick");
 			MenuCopy.SetBinding(deleteLabel, "text", "Map", "maps.delete");
-			MenuCopy.SetBinding(gripLabel, "text", "Map", "controls.callout.grab");
-			SetMode(MapEditorTool.CurrentMode);
-			MapEditorTool.ModeChanged += SetMode;
+			stickKey = triggerKey = gripKey = fallbackKey = string.Empty;
 			MainXRRig.Recentered += projection.ResetPoseHistory;
 		}
 
 		private void OnDisable()
 		{
 			if (!didStart) return;
-			MapEditorTool.ModeChanged -= SetMode;
 			MainXRRig.Recentered -= projection.ResetPoseHistory;
 			projection.Release();
 			HUDElement.SetDisplayed(controls, false);
@@ -105,22 +105,49 @@ namespace Anaglyph.LaserTag.MapEditor
 			if (paused && didStart) projection.Release();
 		}
 
-		private void SetMode(MapEditorTool.Mode mode)
+		private void UpdateFallback(MapEditorTool tool)
 		{
-			string modeKey = mode switch
+			string key = tool.HoldingNode ? "node" : tool.IsGrabbing ? "carry" : MapEditorTool.CurrentMode switch
 			{
-				MapEditorTool.Mode.Move => "move",
 				MapEditorTool.Mode.Place => "place",
 				MapEditorTool.Mode.Wall => "wall",
-				_ => throw new System.ArgumentOutOfRangeException()
+				_ => "move"
 			};
-			MenuCopy.SetBinding(title, "text", "Map", $"controls.{modeKey}.title");
-			MenuCopy.SetBinding(bindings, "text", "Map", $"controls.{modeKey}.bindings");
+			if (fallbackKey == key) return;
+			fallbackKey = key;
+			MenuCopy.SetBinding(title, "text", "Map", tool.IsGrabbing ? "controls.move.title" : $"controls.{key}.title");
+			MenuCopy.SetBinding(bindings, "text", "Map", $"controls.{key}.bindings");
+		}
 
-			bool wall = mode == MapEditorTool.Mode.Wall;
-			HUDElement.SetDisplayed(stickLabel, !wall);
-			HUDElement.SetDisplayed(triggerLabel, mode != MapEditorTool.Mode.Move);
-			MenuCopy.SetBinding(triggerLabel, "text", "Map", wall ? "controls.callout.wall-trigger" : "controls.place.title");
+		private void UpdateCallouts(MapEditorTool tool)
+		{
+			string stick = tool.HoldingNode ? "controls.callout.distance"
+				: tool.IsGrabbing ? "controls.callout.stick"
+				: MapEditorTool.CurrentMode == MapEditorTool.Mode.Place ? "controls.callout.turn" : null;
+			string action = tool.HoldingWithTrigger ? "controls.callout.release" : tool.IsGrabbing ? null : tool.Trigger switch
+			{
+				MapEditorTool.TriggerAction.Grab => "controls.callout.grab",
+				MapEditorTool.TriggerAction.Place => "controls.place.title",
+				MapEditorTool.TriggerAction.Draw => "controls.callout.draw",
+				MapEditorTool.TriggerAction.Split => "controls.callout.split",
+				MapEditorTool.TriggerAction.Join => "controls.callout.join",
+				MapEditorTool.TriggerAction.Cancel => "controls.callout.cancel",
+				_ => null
+			};
+			string gripAction = tool.HoldingWithTrigger ? null
+				: tool.IsGrabbing ? "controls.callout.release" : "controls.callout.grab";
+			SetCallout(stickLabel, ref stickKey, stick);
+			SetCallout(triggerLabel, ref triggerKey, action);
+			SetCallout(gripLabel, ref gripKey, gripAction);
+			HUDElement.SetDisplayed(deleteLabel, !tool.IsGrabbing);
+		}
+
+		private static void SetCallout(Label label, ref string current, string key)
+		{
+			if (current == key) return;
+			current = key;
+			HUDElement.SetDisplayed(label, key != null);
+			if (key != null) MenuCopy.SetBinding(label, "text", "Map", key);
 		}
 
 		private void LateUpdate()
@@ -142,6 +169,7 @@ namespace Anaglyph.LaserTag.MapEditor
 			{
 				projection.Clear();
 				HUDElement.SetDisplayed(callouts, false);
+				UpdateFallback(tool);
 				HUDElement.SetDisplayed(controls, true);
 				Pose beside = HandHUDPositioner.PoseBesideHand(hand, fallbackOffset * HandHUDPositioner.ControllerSide);
 				transform.SetPositionAndRotation(beside.position, beside.rotation);
@@ -152,10 +180,11 @@ namespace Anaglyph.LaserTag.MapEditor
 			HUDElement.SetDisplayed(callouts, true);
 			Pose panel = HandHUDPositioner.PoseBesideHand(hand, 0);
 			transform.SetPositionAndRotation(panel.position, panel.rotation);
-			DrawControls(hand, controller);
+			UpdateCallouts(tool);
+			DrawControls(hand, controller, tool);
 		}
 
-		private void DrawControls(HandInput hand, TouchPlus controller)
+		private void DrawControls(HandInput hand, TouchPlus controller, MapEditorTool tool)
 		{
 			Camera camera = MainXRRig.Camera;
 			Quaternion gripRotation = camera.transform.parent.rotation * hand.Rotation;
@@ -169,12 +198,14 @@ namespace Anaglyph.LaserTag.MapEditor
 			indicators.DrawMesh(camera, model, surface,
 				gripToWorld * ModelToGrip, Color.white, gameObject.layer);
 
-			if (MapEditorTool.CurrentMode != MapEditorTool.Mode.Wall)
+			if (stickKey != null)
 				Draw(stickLabel, thumbstick, thumbstickLift, controller.thumbstick.ReadValue().sqrMagnitude > 0.01f);
-			Draw(deleteLabel, secondaryButton, secondaryButtonLift, controller.secondaryButton.isPressed);
-			if (MapEditorTool.CurrentMode != MapEditorTool.Mode.Move)
+			if (!tool.IsGrabbing)
+				Draw(deleteLabel, secondaryButton, secondaryButtonLift, controller.secondaryButton.isPressed);
+			if (triggerKey != null)
 				Draw(triggerLabel, trigger, triggerLift, controller.triggerPressed.isPressed);
-			Draw(gripLabel, grip, gripLift, controller.gripPressed.isPressed);
+			if (gripKey != null)
+				Draw(gripLabel, grip, gripLift, controller.gripPressed.isPressed);
 
 			void Draw(Label label, Vector3 offset, Vector3 lift, bool pressed)
 			{

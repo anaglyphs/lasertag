@@ -15,6 +15,7 @@ namespace Anaglyph.LaserTag.Walls
 		public int Node { get; internal set; }
 		public int From { get; internal set; }
 		public int To { get; internal set; }
+		public float Height { get; private set; }
 		public Vector3 FromTop { get; private set; }
 		public Vector3 ToTop { get; private set; }
 
@@ -22,6 +23,7 @@ namespace Anaglyph.LaserTag.Walls
 
 		public void FitObstacle(Vector3 from, Vector3 to, float height)
 		{
+			Height = height;
 			FromTop = from + Vector3.up * height;
 			ToTop = to + Vector3.up * height;
 

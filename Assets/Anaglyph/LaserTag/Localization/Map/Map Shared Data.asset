@@ -823,6 +823,42 @@ MonoBehaviour:
     m_Key: controls.callout.wall-trigger
     m_Metadata:
       m_Items: []
+  - m_Id: 33758140016091142
+    m_Key: controls.callout.turn
+    m_Metadata:
+      m_Items: []
+  - m_Id: 33758140016091143
+    m_Key: controls.callout.distance
+    m_Metadata:
+      m_Items: []
+  - m_Id: 33758140016091144
+    m_Key: controls.callout.draw
+    m_Metadata:
+      m_Items: []
+  - m_Id: 33758140016091145
+    m_Key: controls.callout.split
+    m_Metadata:
+      m_Items: []
+  - m_Id: 33758140016091146
+    m_Key: controls.callout.join
+    m_Metadata:
+      m_Items: []
+  - m_Id: 33758140016091147
+    m_Key: controls.callout.cancel
+    m_Metadata:
+      m_Items: []
+  - m_Id: 33758140016091148
+    m_Key: controls.callout.release
+    m_Metadata:
+      m_Items: []
+  - m_Id: 33758140016091149
+    m_Key: controls.node.bindings
+    m_Metadata:
+      m_Items: []
+  - m_Id: 33758140016091150
+    m_Key: controls.carry.bindings
+    m_Metadata:
+      m_Items: []
   m_Metadata:
     m_Items: []
   m_KeyGenerator:
