@@ -191,10 +191,15 @@ Shader "Anaglyph/Lasertag/DepthLight"
 				// Irradiance is nonnegative, so one bilinear sample tests all four texels.
 				float2 startUV = floor(input.positionCS.xy) * (0.5 * _DepthLightGrid.zw);
 				float2 stepUV = _DepthLightGrid.zw / 8;
+				float3 centre = _DepthLightIrradiance.SampleLevel(agBilinearClampSampler,
+					float3(startUV + 2 * stepUV, unity_StereoEyeIndex), 0).rgb;
+				UNITY_BRANCH if (any(centre > 0)) return 1;
+
 				float3 peak = 0;
 				[unroll] for (int y = 0; y < 5; y++)
 				[unroll] for (int x = 0; x < 5; x++)
 				{
+					if (x == 2 && y == 2) continue;
 					float2 uv = startUV + float2(x, y) * stepUV;
 					peak = max(peak, _DepthLightIrradiance.SampleLevel(agBilinearClampSampler, float3(uv, unity_StereoEyeIndex), 0).rgb);
 				}
