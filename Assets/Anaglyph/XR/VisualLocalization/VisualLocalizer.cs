@@ -81,6 +81,14 @@ namespace Anaglyph.XR.VisualLocalization
 		public bool IsAvailable => queue.IsAvailable;
 		/// <inheritdoc cref="InferenceQueue.CameraDelivers"/>
 		public bool CameraDelivers => queue.CameraDelivers;
+		public bool CameraStalled => queue.CameraStalled;
+		public bool LastFrameBlurred => queue.LastFrameBlurred;
+
+		public bool TrackingReady
+		{
+			get => queue.TrackingReady;
+			set => queue.TrackingReady = value;
+		}
 		/// <summary>Feature localization noise, pixels: what a sighting's angular sigma is made of.</summary>
 		public float PixelSigma => pnp.pixelSigma;
 
@@ -212,11 +220,12 @@ namespace Anaglyph.XR.VisualLocalization
 		/// </summary>
 		public async Awaitable<VisualQuery> CaptureQueryAsync()
 		{
-			if (!queue.IsAvailable || !await queue.AcquireExtractor()) return null;
+			int generation = TrackingGeneration;
+			if (!TrackingReady || !queue.IsAvailable || !await queue.AcquireExtractor()) return null;
 			try
 			{
 				CapturedImage image = queue.Image;
-				if (!await CapturePixelsAsync(image, mapperSettings.maxAngularSpeed, default)) return null;
+				if (generation != TrackingGeneration || !await CapturePixelsAsync(image, mapperSettings.maxAngularSpeed, default)) return null;
 				VisualQuery query = new()
 				{
 					intrinsics = image.intrinsics,
@@ -236,7 +245,7 @@ namespace Anaglyph.XR.VisualLocalization
 				query.frame = record?.sequence ?? 0;
 				query.features = await queue.ExtractAsync(image.pixels, image.content);
 				if (record != null) record.features = query.features;
-				return query.features == null ? null : query;
+				return generation == TrackingGeneration && TrackingReady && query.features != null ? query : null;
 			}
 			finally
 			{
@@ -279,12 +288,13 @@ namespace Anaglyph.XR.VisualLocalization
 
 		private async Awaitable<bool> CapturePixelsAsync(CapturedImage into, float maxAngularSpeed, CancellationToken cancellation)
 		{
+			int generation = TrackingGeneration;
 			if (queue.AcquireFrame(into, maxAngularSpeed, out PassthroughCapture.Exposure exposure) != FrameAcquisition.Captured) return false;
 			using (exposure)
 				if (!queue.TrySchedulePixels(exposure, into)) return false;
 
 			await queue.FinishPixelsAsync(cancellation);
-			return this && isActiveAndEnabled && queue.IsAvailable && !queue.HoldCapture && AppFocus.IsFocused;
+			return this && isActiveAndEnabled && generation == TrackingGeneration && TrackingReady && queue.IsAvailable && !queue.HoldCapture && AppFocus.IsFocused;
 		}
 
 		// what a query's features were matched to, before the solve

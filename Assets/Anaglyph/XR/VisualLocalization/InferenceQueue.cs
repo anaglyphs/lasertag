@@ -64,6 +64,44 @@ namespace Anaglyph.XR.VisualLocalization
 		private const float CameraProbeSeconds = 1f;
 		private bool cameraDelivered;
 		private float nextCameraProbe;
+		private const float CameraStallSeconds = 3f;
+		private float failureBegan, lastFailure = float.NegativeInfinity;
+		private float lastImageTime = float.NegativeInfinity;
+		private long? lastImageStamp;
+		private bool trackingReady = true;
+		public bool TrackingReady
+		{
+			get => trackingReady;
+			set
+			{
+				trackingReady = value;
+				if (value) return;
+				lastFailure = float.NegativeInfinity;
+				lastFrameTimestampNs = null;
+				LastFrameBlurred = false;
+			}
+		}
+		public bool CameraStalled { get; private set; }
+		public bool LastFrameBlurred { get; private set; }
+
+		private void NoteFrameFailure()
+		{
+			float now = Time.unscaledTime;
+			// Idle cameras get no requests. Count only consecutive unsuccessful attempts.
+			if (now - lastFailure > CameraStallSeconds) failureBegan = now;
+			lastFailure = now;
+			if (now - failureBegan >= CameraStallSeconds) CameraStalled = true;
+		}
+
+		private void NoteUsableFrame(CapturedImage image)
+		{
+			cameraDelivered = true;
+			CameraStalled = false;
+			lastFailure = float.NegativeInfinity;
+			if (lastImageStamp == image.timestampNs) return;
+			lastImageStamp = image.timestampNs;
+			lastImageTime = Time.unscaledTime;
+		}
 
 		/// <summary>
 		/// The camera has handed out an image. False for good on a headset whose camera apps
@@ -73,14 +111,15 @@ namespace Anaglyph.XR.VisualLocalization
 		{
 			get
 			{
-				if (cameraDelivered || capture == null || Time.unscaledTime < nextCameraProbe) return cameraDelivered;
+				if (cameraDelivered || capture == null || !TrackingReady || !AppFocus.IsFocused || Time.unscaledTime < nextCameraProbe)
+					return cameraDelivered;
 				nextCameraProbe = Time.unscaledTime + CameraProbeSeconds;
 				return cameraDelivered = capture.CanAcquireImage();
 			}
 		}
 		public bool ExtractorBusy { get; private set; }
 		private bool MatchingOnGpu => waitingForGpu || settings.matcherBackend != BackendType.CPU && matcher.IsBusy;
-		internal bool CanStartMapping => IsAvailable && !Urgent && !HoldCapture && !ExtractorBusy && waitingExtractors == 0 &&
+		internal bool CanStartMapping => IsAvailable && TrackingReady && !Urgent && !HoldCapture && !ExtractorBusy && waitingExtractors == 0 &&
 			(mappingExtractor == null || !mappingExtractor.IsBusy && !MatchingOnGpu);
 
 		/// <summary>The frame last captured. Whoever holds the extractor may read it; the buffer is reused.</summary>
@@ -164,18 +203,42 @@ namespace Anaglyph.XR.VisualLocalization
 		/// <summary>The current frame into <see cref="Image"/>; hold the extractor first. False when there is none, or the head turns faster than <paramref name="maxAngularSpeed"/>.</summary>
 		// an unfocused headset is off the head or behind the system menu: nothing it sees is worth the networks' time
 		public bool TryCapture(float maxAngularSpeed) =>
-			!HoldCapture && AppFocus.IsFocused && capture.TryCapture(Image, lastFrameTimestampNs, maxAngularSpeed);
+			TrackingReady && !HoldCapture && AppFocus.IsFocused && capture.TryCapture(Image, lastFrameTimestampNs, maxAngularSpeed);
 
 		internal FrameAcquisition AcquireFrame(CapturedImage into, float maxAngularSpeed, out PassthroughCapture.Exposure exposure)
 		{
 			exposure = default;
 			into.angularSpeed = 0;
-			if (HoldCapture || !AppFocus.IsFocused) return FrameAcquisition.NoFrame;
-			return capture.Acquire(into, lastFrameTimestampNs, maxAngularSpeed, out exposure);
+			LastFrameBlurred = false;
+			if (!TrackingReady || HoldCapture || !AppFocus.IsFocused) return FrameAcquisition.NoFrame;
+			FrameAcquisition result = capture.Acquire(into, lastFrameTimestampNs, maxAngularSpeed, out exposure);
+			if (result == FrameAcquisition.Captured)
+			{
+				// A provider may keep returning its last image after the stream stops.
+				if (into.timestampNs != lastImageStamp || Time.unscaledTime - lastImageTime < CameraProbeSeconds) return result;
+				exposure.Dispose();
+				exposure = default;
+				result = FrameAcquisition.NoFrame;
+			}
+			if (result == FrameAcquisition.Blurred)
+			{
+				LastFrameBlurred = true;
+				lastFailure = float.NegativeInfinity;
+			}
+			else NoteFrameFailure();
+			return result;
 		}
 
-		internal bool TrySchedulePixels(PassthroughCapture.Exposure exposure, CapturedImage into) =>
-			capture.TrySchedulePixels(exposure, into);
+		internal bool TrySchedulePixels(PassthroughCapture.Exposure exposure, CapturedImage into)
+		{
+			if (!capture.TrySchedulePixels(exposure, into))
+			{
+				NoteFrameFailure();
+				return false;
+			}
+			NoteUsableFrame(into);
+			return true;
+		}
 
 		internal Awaitable FinishPixelsAsync(CancellationToken cancellation) => capture.FinishPixelsAsync(cancellation);
 
