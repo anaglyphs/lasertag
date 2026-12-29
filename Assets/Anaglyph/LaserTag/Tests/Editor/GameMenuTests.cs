@@ -450,11 +450,12 @@ namespace Anaglyph.LaserTag.Tests
 
 		private void AddFlag(byte team)
 		{
-			var flagObject = new GameObject("Flag test");
+			GameObject flagObject = new("Flag test");
 			flagObject.SetActive(false);
 			flagObject.AddComponent<NetworkObject>();
-			var teamOwner = flagObject.AddComponent<TeamOwner>();
-			var flag = flagObject.AddComponent<TeamFlag>();
+			flagObject.AddComponent<CapsuleCollider>().isTrigger = true;
+			TeamOwner teamOwner = flagObject.AddComponent<TeamOwner>();
+			TeamFlag flag = flagObject.AddComponent<TeamFlag>();
 			typeof(TeamFlag).GetField("teamOwner", Private).SetValue(flag, teamOwner);
 			typeof(NetworkVariable<byte>).GetField("m_InternalValue", Private).SetValue(teamOwner.teamSync, team);
 			flagObject.SetActive(true);
