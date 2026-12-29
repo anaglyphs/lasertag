@@ -72,10 +72,6 @@
 	color: var(--ivory);
 }
 
-.match-column .detent-field > .detent-field__value--preview {
-	color: var(--lilac);
-}
-
 .match-column .detent-field > .detent-field__marks {
 	width: 52%;
 	right: 5%;

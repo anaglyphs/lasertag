@@ -92,8 +92,8 @@ settings the operator uses. Time and score share a slot. Start opens Map when
 required objects are missing.
 
 In XR, the hovering controller's horizontal scroll steps a detent from its selected
-value. Holding the stick repeats after 350 ms, then every 100 ms. The selected
-value stays visible until the ray moves to another mark.
+value. Holding the stick repeats after 350 ms, then every 100 ms. Hover highlights
+the pointed-at mark. The label always shows the selected value.
 
 The XR menu samples its visibility curve from start to finish on both open and close.
 Changing direction starts from the current position.

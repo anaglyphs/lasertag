@@ -47,7 +47,7 @@ namespace Anaglyph.Menu
 
 		public override VisualElement contentContainer => marks ?? this;
 
-		/// <summary>Preview just the pointed-at mark and its label, keeping the selected value lit.</summary>
+		/// <summary>Highlight only the pointed-at mark while keeping the selection lit.</summary>
 		public bool PreviewOnHover { get; set; }
 
 		/// <summary>Pick by the drawn edges of unequal segments.</summary>
@@ -175,10 +175,7 @@ namespace Anaglyph.Menu
 
 		internal void RefreshValueText()
 		{
-			int hoveredIndex = HoveredIndex;
-			bool preview = PreviewOnHover && hoveredIndex >= 0 && hoveredIndex < marks.childCount && hoveredIndex != value;
-			if (PreviewOnHover) valueText.EnableInClassList("detent-field__value--preview", preview);
-			int chosen = preview ? hoveredIndex : value;
+			int chosen = value;
 			if (formatValue != null)
 				valueText.text = formatValue(chosen);
 			else
@@ -195,7 +192,6 @@ namespace Anaglyph.Menu
 			pointedIndex = index;
 			suppressPreview = false;
 			RefreshMarks();
-			if (PreviewOnHover) RefreshValueText();
 		}
 
 		private int NearestMarkIndex(Vector2 panelPosition)
@@ -319,7 +315,7 @@ namespace Anaglyph.Menu
 			if (!firstStep && evt.timestamp < nextStickRepeat) return;
 			nextStickRepeat = evt.timestamp + (firstStep ? StickRepeatDelayMs : StickRepeatIntervalMs);
 			stickDirection = direction;
-			// Keep the committed value visible until the ray moves to another mark.
+			// Suppress the hover highlight until the ray moves to another mark.
 			suppressPreview = true;
 			Step(direction);
 		}
