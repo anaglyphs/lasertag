@@ -49,10 +49,7 @@ namespace Anaglyph.LaserTag.MapEditor
 		private Label gripLabel;
 		private IndicatorRenderer indicators;
 		private bool projectionRequested;
-		private bool testProjectionDepth;
-		private Mesh projectionQuad;
-		private Label projectionDepth;
-		private double projectionStart;
+		private Color? projectionTint;
 
 		private void Awake()
 		{
@@ -61,9 +58,9 @@ namespace Anaglyph.LaserTag.MapEditor
 
 		private void Start()
 		{
-			testProjectionDepth = Application.platform == RuntimePlatform.Android &&
-				(Debug.isDebugBuild || Application.identifier == "com.trev3d.lasertag.profiling");
-			if (testProjectionDepth) projectionQuad = Resources.Load<Mesh>("Indicators/Quad");
+			if (Application.platform == RuntimePlatform.Android &&
+				(Debug.isDebugBuild || Application.identifier == "com.trev3d.lasertag.profiling"))
+				projectionTint = new Color(1f, 0.45f, 0.45f);
 			Bind();
 		}
 
@@ -82,7 +79,6 @@ namespace Anaglyph.LaserTag.MapEditor
 			deleteLabel = HUDElement.Require<Label>(this, "delete-callout");
 			triggerLabel = HUDElement.Require<Label>(this, "trigger-callout");
 			gripLabel = HUDElement.Require<Label>(this, "grip-callout");
-			projectionDepth = HUDElement.Require<Label>(this, "projection-depth");
 
 			HUDElement.SetDisplayed(controls, false);
 			HUDElement.SetDisplayed(callouts, false);
@@ -106,7 +102,6 @@ namespace Anaglyph.LaserTag.MapEditor
 		{
 			if (!projectionRequested) return;
 			PassthroughStylingFeature.ClearProjectedSurface();
-			HUDElement.SetDisplayed(projectionDepth, false);
 			projectionRequested = false;
 		}
 
@@ -130,12 +125,6 @@ namespace Anaglyph.LaserTag.MapEditor
 
 		private void LateUpdate()
 		{
-			if (testProjectionDepth && MapEditor.IsActive && MainXRRig.Instance != null)
-			{
-				ShowProjectionTest();
-				return;
-			}
-
 			MapEditorTool tool = MapEditor.IsActive ? MapEditorTool.DominantHand : null;
 			HandInput hand = tool != null && tool.isActiveAndEnabled ? tool.Hand : null;
 			if (hand == null || !hand.IsTracking || MainXRRig.Instance == null)
@@ -165,29 +154,6 @@ namespace Anaglyph.LaserTag.MapEditor
 			DrawControls(hand, controller);
 		}
 
-		private void ShowProjectionTest()
-		{
-			if (!projectionRequested)
-			{
-				projectionRequested = true;
-				projectionStart = Time.unscaledTimeAsDouble;
-				HUDElement.SetDisplayed(controls, false);
-				HUDElement.SetDisplayed(callouts, false);
-				HUDElement.SetDisplayed(projectionDepth, true);
-			}
-
-			// Scale both dimensions with distance to hold the top and bottom edges steady in both eyes.
-			bool near = (Time.unscaledTimeAsDouble - projectionStart) % 4.0 < 2.0;
-			float distance = near ? 0.3f : 2f;
-			Transform head = MainXRRig.Camera.transform;
-			Pose plane = new(head.localPosition + head.localRotation * Vector3.forward * distance, head.localRotation);
-			bool submitted = PassthroughStylingFeature.ProjectSurface(projectionQuad,
-				Matrix4x4.Scale(new Vector3(0.8f, 0.4f, 1f)), plane, distance, new Color(1f, 0.45f, 0.45f));
-
-			transform.SetPositionAndRotation(head.TransformPoint(0, 0.21f, 0.8f), head.rotation);
-			projectionDepth.text = !submitted ? "SPP inactive" : near ? "30 cm" : "2 m";
-		}
-
 		private void DrawControls(HandInput hand, TouchPlus controller)
 		{
 			Camera camera = MainXRRig.Camera;
@@ -197,7 +163,8 @@ namespace Anaglyph.LaserTag.MapEditor
 			if (PassthroughStylingFeature.SupportsProjection)
 			{
 				projectionRequested = true;
-				PassthroughStylingFeature.ProjectSurface(controllerMesh, ModelToGrip, new Pose(hand.Position, hand.Rotation));
+				PassthroughStylingFeature.ProjectSurface(controllerMesh, ModelToGrip,
+					new Pose(hand.Position, hand.Rotation), colorScale: projectionTint);
 			}
 			else StopProjection();
 
