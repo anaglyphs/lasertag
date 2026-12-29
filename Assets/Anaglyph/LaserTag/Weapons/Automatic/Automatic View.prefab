@@ -48,7 +48,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 28eae13bae57d4e5cbb0ba997ece46cd, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Anaglyph.Lasertag::Anaglyph.Lasertag.Weapons.WeaponView
-  fireSFX: {fileID: 8300000, guid: 49adec157a499594ca49a17e286c4bb2, type: 3}
+  fireSFX: {fileID: 8300000, guid: 9c9866e35d8e438fab7585bf4d8aff81, type: 3}
   fireSFXFullVolumeDistance: 1
   handle: {fileID: 7848738788494806863}
 --- !u!82 &6784572964739453842

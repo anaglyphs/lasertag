@@ -22,6 +22,7 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 		[SerializeField] private Bullet[] prefabs = Array.Empty<Bullet>();
 		[SerializeField, Min(0)] private int prewarmPerPrefab = 20;
 		[SerializeField] private HitMarker hitMarker = new();
+		public HitMarker HitMarker => hitMarker;
 
 		private struct ShotMessage
 		{
@@ -131,11 +132,11 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 			ShotLaunched.Invoke(owner, message.shot);
 		}
 
-		public void ShowHit(ProjectileHit hit, bool surface = false, bool selfHit = false)
+		public void ShowHit(ProjectileHit hit, IDamageable target, bool surface = false, bool selfHit = false)
 		{
 			if (!PlayerHeadsetStatus.LocalViewAligned) return;
 			if (!selfHit && hit.damage.playerID == SyncBus.LocalClientId)
-				hitMarker.Show(hit.position, killed: false);
+				hitMarker.Show(hit.position, killed: false, healthFraction: target.Health / target.MaxHealth);
 			FindBullet(hit)?.StopAtHit(hit.position, surface);
 		}
 
@@ -154,7 +155,7 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 		{
 			if (!PlayerHeadsetStatus.LocalViewAligned) return;
 			bool localKill = !selfHit && hit.damage.playerID == SyncBus.LocalClientId;
-			if (localKill) hitMarker.Show(hit.position, killed: true);
+			if (localKill) hitMarker.Show(hit.position, killed: true, healthFraction: 0);
 
 			// Area damage and late confirmations have no live shot. Borrow just the standard bullet's visuals.
 			Bullet bullet = FindBullet(hit) ?? pools[0].Get();

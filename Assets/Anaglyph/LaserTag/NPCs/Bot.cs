@@ -1356,7 +1356,7 @@ namespace Anaglyph.LaserTag.NPCs
 		private Vector3 ShowHit(ProjectileHit hit)
 		{
 			hit.position = hit.position.sqrMagnitude < 9 ? transform.TransformPoint(hit.position) : Chest;
-			BulletPool.Instance.ShowHit(hit);
+			BulletPool.Instance.ShowHit(hit, this);
 			return hit.position;
 		}
 

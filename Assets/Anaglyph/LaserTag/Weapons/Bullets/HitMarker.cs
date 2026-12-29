@@ -1,3 +1,4 @@
+using System;
 using Anaglyph.Rendering;
 using UnityEngine;
 using UnityEngine.Serialization;
@@ -23,14 +24,16 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 		private float expires;
 
 		public bool Active => Time.unscaledTime < expires;
+		public event Action<bool, float> Shown = delegate { };
 
-		public void Show(Vector3 impact, bool killed)
+		public void Show(Vector3 impact, bool killed, float healthFraction)
 		{
 			// The death and its final hit can arrive in either order.
 			if (!killed && kill && Active) return;
 			point = impact;
 			kill = killed;
 			expires = Time.unscaledTime + (kill ? killSeconds : hitSeconds);
+			Shown.Invoke(kill, healthFraction);
 		}
 
 		public void Clear() => expires = 0;

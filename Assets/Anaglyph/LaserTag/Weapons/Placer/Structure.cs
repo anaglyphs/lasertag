@@ -117,7 +117,7 @@ namespace Anaglyph.LaserTag.Weapons.Placers
 		[Rpc(SendTo.Everyone, InvokePermission = RpcInvokePermission.Owner)]
 		private void ShowHitRpc(ProjectileHit hit, bool broken)
 		{
-			BulletPool.Instance.ShowHit(hit, useSurfaceImpact);
+			BulletPool.Instance.ShowHit(hit, this, useSurfaceImpact);
 			if (!broken) return;
 			if (!useSurfaceImpact) BulletPool.Instance.ShowDeath(hit);
 			onBroken.Invoke();
