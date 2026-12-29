@@ -1,10 +1,8 @@
 using System.Collections.Generic;
-using System.Threading;
 using Anaglyph.Audio;
 using Anaglyph.LaserTag.Player;
 using Anaglyph.LaserTag.Player.Teams;
 using Anaglyph.LaserTag.Weapons.Explosions;
-using Anaglyph.Netcode;
 using Unity.Netcode;
 using Unity.Netcode.Components;
 using UnityEngine;
@@ -33,7 +31,6 @@ namespace Anaglyph.LaserTag.Weapons.Grenades
 		private Explosion explosionPrefab;
 
 		[SerializeField] private AudioClip explodeSFX;
-		[SerializeField] private int despawnDelay = 1;
 
 		private static Collider[] blastOverlaps = new Collider[64];
 		private static readonly Dictionary<Component, Vector3> nearestPointPerTarget = new();
@@ -48,9 +45,7 @@ namespace Anaglyph.LaserTag.Weapons.Grenades
 
 		private bool launchPending;
 		private Pose launchPose;
-		private bool exploded;
 		private float explodeTime;
-		private CancellationTokenSource despawnCancelSrc;
 
 		private void Awake()
 		{
@@ -63,7 +58,6 @@ namespace Anaglyph.LaserTag.Weapons.Grenades
 
 		public override void OnNetworkSpawn()
 		{
-			exploded = false;
 			SetBodyVisible(true);
 
 			if (!IsOwner)
@@ -81,7 +75,6 @@ namespace Anaglyph.LaserTag.Weapons.Grenades
 		public override void OnNetworkDespawn()
 		{
 			launchPending = false;
-			despawnCancelSrc?.Cancel();
 		}
 
 		// launched from the hand, so it would otherwise bounce off its own shooter's head
@@ -114,27 +107,22 @@ namespace Anaglyph.LaserTag.Weapons.Grenades
 
 		private void Update()
 		{
-			if (IsSpawned && IsOwner && !exploded && Time.time >= explodeTime)
-				ExplodeRpc(transform.position);
+			if (!IsSpawned || !IsOwner || Time.time < explodeTime) return;
+
+			Vector3 center = transform.position;
+			ExplodeRpc(center);
+			DamageWithinBlast(center);
+			NetworkObject.Despawn();
 		}
 
 		[Rpc(SendTo.Everyone, InvokePermission = RpcInvokePermission.Owner)]
 		private void ExplodeRpc(Vector3 position)
 		{
-			exploded = true;
 			SetBodyVisible(false);
 			if (explosionPrefab != null)
 				Explosion.Play(explosionPrefab, position, blastRadius, ThrowerTeamColor());
 			if (explodeSFX != null)
 				AudioPool.Play(explodeSFX, position);
-
-			if (!IsOwner)
-				return;
-
-			body.linearVelocity = Vector3.zero;
-			body.angularVelocity = Vector3.zero;
-			DamageWithinBlast(position);
-			DelayedDespawn().RunUntilCancelled();
 		}
 
 		private void DamageWithinBlast(Vector3 center)
@@ -194,6 +182,8 @@ namespace Anaglyph.LaserTag.Weapons.Grenades
 
 		private void SetBodyVisible(bool visible)
 		{
+			foreach (Collider part in colliders)
+				part.enabled = visible;
 			foreach (Renderer r in renderers)
 				r.enabled = visible;
 		}
@@ -205,13 +195,6 @@ namespace Anaglyph.LaserTag.Weapons.Grenades
 				? thrower.Team
 				: (byte)0;
 			return Teams.Colors[team == 0 ? Teams.Red : team];
-		}
-
-		private Awaitable DelayedDespawn()
-		{
-			despawnCancelSrc?.Dispose();
-			despawnCancelSrc = new CancellationTokenSource();
-			return NetworkObject.DespawnAfterSeconds(despawnDelay, despawnCancelSrc.Token);
 		}
 	}
 }
