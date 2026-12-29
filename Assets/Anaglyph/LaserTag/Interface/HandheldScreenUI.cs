@@ -116,6 +116,7 @@ namespace Anaglyph.LaserTag.Interface
 			}
 
 			BuildOverlay();
+			Anaglyph.XR.Input.ScreenSpaceUIHit.SetScreen(overlay);
 			menu.ShowOnScreen(BesideHeadset);
 			menuDocument.rootVisualElement.EnableInClassList("companion-screen", BesideHeadset);
 			MapEditor.MapEditor.ActiveChanged += HandleMapEditorActiveChanged;
@@ -243,6 +244,16 @@ namespace Anaglyph.LaserTag.Interface
 		{
 			if (menu.SessionVisible && !Anaglyph.Menu.NavView.TryGoBackIn(menuDocument.rootVisualElement))
 				menu.SetVisible(false);
+		}
+
+		private void OnEnable()
+		{
+			if (didStart) Anaglyph.XR.Input.ScreenSpaceUIHit.SetScreen(overlay);
+		}
+
+		private void OnDisable()
+		{
+			if (didStart) Anaglyph.XR.Input.ScreenSpaceUIHit.ClearScreen(overlay);
 		}
 
 		private void OnDestroy()

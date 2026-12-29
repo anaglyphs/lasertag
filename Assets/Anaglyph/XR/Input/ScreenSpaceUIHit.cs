@@ -21,6 +21,7 @@ namespace Anaglyph.XR.Input
 		/// <summary><paramref name="screenTopLeft"/> in pixels from the screen's top-left corner, as panels count them.</summary>
 		public static bool IsOverUI(Vector2 screenTopLeft) => Picked(screenTopLeft) != null;
 
+		private static UIDocument screen;
 		private static int pickedFrame = -1;
 		private static Vector2 pickedAt;
 		private static VisualElement pickedElement;
@@ -28,42 +29,43 @@ namespace Anaglyph.XR.Input
 		[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
 		private static void ResetStatics()
 		{
+			screen = null;
 			pickedFrame = -1;
 			pickedAt = default;
 			pickedElement = null;
 		}
 
-		// asked several times a frame for the same point: the documents are searched once
+		public static void SetScreen(UIDocument document)
+		{
+			screen = document;
+			pickedFrame = -1;
+			pickedElement = null;
+		}
+
+		public static void ClearScreen(UIDocument document)
+		{
+			if (screen == document) SetScreen(null);
+		}
+
 		private static VisualElement Picked(Vector2 screenTopLeft)
 		{
 			if (pickedFrame == Time.frameCount && pickedAt == screenTopLeft) return pickedElement;
 			pickedFrame = Time.frameCount;
 			pickedAt = screenTopLeft;
-			return pickedElement = PickedOnScreenPanels(screenTopLeft);
+			return pickedElement = PickOnScreen(screenTopLeft);
 		}
 
-		private static VisualElement PickedOnScreenPanels(Vector2 screenTopLeft)
+		private static VisualElement PickOnScreen(Vector2 screenTopLeft)
 		{
-			// documents usually share one panel: each panel is picked once
-			IPanel pickedPanel = null;
-			VisualElement picked = null;
-			foreach (UIDocument document in Object.FindObjectsByType<UIDocument>())
-			{
-				if (!document.isActiveAndEnabled || document.panelSettings == null ||
-				    document.panelSettings.renderMode != PanelRenderMode.ScreenSpaceOverlay) continue;
+			if (screen == null || !screen.isActiveAndEnabled) return null;
+			VisualElement root = screen.rootVisualElement;
+			IPanel panel = root?.panel;
+			if (panel == null) return null;
 
-				IPanel panel = document.rootVisualElement?.panel;
-				if (panel == null) continue;
-				if (panel != pickedPanel)
-				{
-					pickedPanel = panel;
-					picked = panel.Pick(RuntimePanelUtils.ScreenToPanel(panel, screenTopLeft));
-				}
-
-				if (picked != null && picked != document.rootVisualElement && picked != document.rootVisualElement.parent) return picked;
-			}
-
-			return null;
+			VisualElement picked = panel.Pick(RuntimePanelUtils.ScreenToPanel(panel, screenTopLeft));
+			// The overlay and its sibling documents share one panel. Their roots are clear screen.
+			if (picked == null || picked == root.parent || picked.parent == root.parent) return null;
+			return picked;
 		}
 	}
 }
