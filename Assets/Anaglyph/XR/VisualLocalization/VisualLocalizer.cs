@@ -74,7 +74,11 @@ namespace Anaglyph.XR.VisualLocalization
 		public VisualMap Map { get; private set; }
 		internal int TrackingGeneration { get; private set; }
 
-		public void InvalidateTracking() => TrackingGeneration++;
+		public void InvalidateTracking()
+		{
+			TrackingGeneration++;
+			queue.ForgetImage();
+		}
 
 		/// <summary>The frames behind the map and recent queries, with what became of each.</summary>
 		public VisualFrameLog Frames { get; } = new();
@@ -108,7 +112,11 @@ namespace Anaglyph.XR.VisualLocalization
 		public bool HoldCapture
 		{
 			get => queue.HoldCapture;
-			set => queue.HoldCapture = value;
+			set
+			{
+				queue.HoldCapture = value;
+				if (value) queue.ForgetImage();
+			}
 		}
 
 		public VisualMapQuality Quality => Map.Quality(pnp.rangedFraction);
@@ -273,11 +281,15 @@ namespace Anaglyph.XR.VisualLocalization
 			}
 		}
 
-		internal async Awaitable<bool> ReadFrameAsync(CapturedImage into, float maxAngularSpeed, CancellationToken cancellation)
+		internal async Awaitable<bool> ReadFrameAsync(CapturedImage into, float maxAngularSpeed, float earliest,
+			Func<CapturedImage, Awaitable<bool>> reuse, CancellationToken cancellation)
 		{
-			if (!CanReadBackgroundFrame || !await queue.AcquireExtractor()) return false;
+			if (!CanReadBackgroundFrame || !AppFocus.IsFocused || !await queue.AcquireExtractor()) return false;
 			try
 			{
+				if (queue.ImageTime >= earliest && queue.Image.angularSpeed <= maxAngularSpeed && await reuse(queue.Image))
+					return !queue.Urgent && !queue.HoldCapture && AppFocus.IsFocused;
+
 				return await CapturePixelsAsync(into, maxAngularSpeed, cancellation) && !queue.Urgent;
 			}
 			finally

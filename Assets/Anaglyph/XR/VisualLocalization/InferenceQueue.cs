@@ -77,6 +77,7 @@ namespace Anaglyph.XR.VisualLocalization
 			{
 				trackingReady = value;
 				if (value) return;
+				ForgetImage();
 				lastFailure = float.NegativeInfinity;
 				lastFrameTimestampNs = null;
 				LastFrameBlurred = false;
@@ -123,6 +124,8 @@ namespace Anaglyph.XR.VisualLocalization
 
 		/// <summary>The frame last captured. Whoever holds the extractor may read it; the buffer is reused.</summary>
 		public CapturedImage Image { get; private set; }
+		internal float ImageTime { get; private set; } = float.NegativeInfinity;
+		internal void ForgetImage() => ImageTime = float.NegativeInfinity;
 
 		private int UrgentFrames => questCpu ? settings.questUrgentFramesPerRun : settings.urgentFramesPerRun;
 		// A place probe can finish after a session has started aligning.
@@ -201,11 +204,16 @@ namespace Anaglyph.XR.VisualLocalization
 
 		/// <summary>The current frame into <see cref="Image"/>; hold the extractor first. False when there is none, or the head turns faster than <paramref name="maxAngularSpeed"/>.</summary>
 		// an unfocused headset is off the head or behind the system menu: nothing it sees is worth the networks' time
-		public bool TryCapture(float maxAngularSpeed) =>
-			TrackingReady && !HoldCapture && AppFocus.IsFocused && capture.TryCapture(Image, lastFrameTimestampNs, maxAngularSpeed);
+		public bool TryCapture(float maxAngularSpeed)
+		{
+			ForgetImage();
+			return TrackingReady && !HoldCapture && AppFocus.IsFocused && capture.TryCapture(Image, lastFrameTimestampNs, maxAngularSpeed);
+		}
 
 		internal FrameAcquisition AcquireFrame(CapturedImage into, float maxAngularSpeed, out PassthroughCapture.Exposure exposure)
 		{
+			// Acquisition writes the pose even when the frame is rejected before conversion.
+			if (into == Image) ForgetImage();
 			exposure = default;
 			into.angularSpeed = 0;
 			LastFrameBlurred = false;
@@ -238,10 +246,22 @@ namespace Anaglyph.XR.VisualLocalization
 			cameraDelivered = true;
 			CameraStalled = false;
 			lastUsableImageTime = Time.unscaledTime;
+			if (into == Image) ImageTime = lastUsableImageTime;
 			return true;
 		}
 
-		internal Awaitable FinishPixelsAsync(CancellationToken cancellation) => capture.FinishPixelsAsync(cancellation);
+		internal async Awaitable FinishPixelsAsync(CancellationToken cancellation)
+		{
+			try
+			{
+				await capture.FinishPixelsAsync(cancellation);
+			}
+			catch
+			{
+				ForgetImage();
+				throw;
+			}
+		}
 
 		/// <summary>No frame is taken while this is set: the head is somewhere its image doesn't show yet.</summary>
 		public bool HoldCapture { get; set; }

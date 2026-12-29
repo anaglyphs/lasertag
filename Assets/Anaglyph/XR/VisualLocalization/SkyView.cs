@@ -62,6 +62,7 @@ namespace Anaglyph.XR.VisualLocalization
 		private readonly int[] lookSamples = new int[AzimuthCells * ElevationCells];
 
 		private SkySegmenter segmenter;
+		private Func<CapturedImage, Awaitable<bool>> reuseFrame;
 		private bool looking, hasLooked;
 		private int generation;
 		private float nextLookTime;
@@ -77,6 +78,7 @@ namespace Anaglyph.XR.VisualLocalization
 			try
 			{
 				segmenter = new SkySegmenter(model, backend);
+				reuseFrame = ReuseFrameAsync;
 				Debug.Log($"[{nameof(SkyView)}] {model.name} at {segmenter.Size}×{segmenter.Size}, {segmenter.LayerCount} layers on {backend} over {framesPerLook} frames");
 			}
 			catch (Exception e)
@@ -86,10 +88,11 @@ namespace Anaglyph.XR.VisualLocalization
 			}
 		}
 
+		private void OnEnable() => nextLookTime = Time.unscaledTime;
+
 		private void OnDisable()
 		{
 			generation++;
-			nextLookTime = 0;
 			Array.Clear(seen, 0, seen.Length);
 			hasLooked = false;
 			LookCount = 0;
@@ -123,24 +126,66 @@ namespace Anaglyph.XR.VisualLocalization
 			if (localizer == null || !localizer.CanReadBackgroundFrame || !localizer.CameraDelivers || MainXRRig.Instance == null) return;
 
 			Transform head = MainXRRig.Camera.transform;
-			if (hasLooked && Vector3.Distance(head.position, lastLookCamera.position) < metersWalkedForNewLook &&
-			    Quaternion.Angle(head.rotation, lastLookCamera.rotation) < degreesTurnedForNewLook) return;
+			if (!NewView(head.position, head.rotation)) return;
 
 			LookAsync(localizer, generation).RunUntilCancelled();
+		}
+
+		private bool NewView(Vector3 position, Quaternion rotation) =>
+			!hasLooked || Vector3.Distance(position, lastLookCamera.position) >= metersWalkedForNewLook ||
+			Quaternion.Angle(rotation, lastLookCamera.rotation) >= degreesTurnedForNewLook;
+
+		private async Awaitable<bool> ReuseFrameAsync(CapturedImage source)
+		{
+			Transform space = MainXRRig.TrackingSpace;
+			Pose lens = source.cameraInTrackingSpace;
+			Pose camera = new(space.TransformPoint(lens.position), space.rotation * lens.rotation);
+			if (!NewView(camera.position, camera.rotation)) return false;
+			Transform head = MainXRRig.Camera.transform;
+			if (Vector3.Angle(head.forward, camera.rotation * Vector3.forward) > CellDegrees ||
+			    Vector3.Distance(head.position, camera.position) > 0.25f) return false;
+			Pose trackingSpace = new(space.position, space.rotation);
+			using AndroidTrace.Latency latency = new("SkyView.ReuseFrame latency");
+			JobHandle shrink = segmenter.Shrink(source.pixels, source.Size, source.Size, source.content);
+			try
+			{
+				JobHandle.ScheduleBatchedJobs();
+				while (!shrink.IsCompleted) await Awaitable.NextFrameAsync(destroyCancellationToken);
+			}
+			finally
+			{
+				shrink.Complete();
+			}
+
+			CapturedImage image = segmenter.Image;
+			PinholeCamera k = source.intrinsics;
+			float scale = (float)image.Size / source.Size;
+			image.intrinsics = new PinholeCamera(k.fx * scale, k.fy * scale, (k.cx + 0.5f) * scale - 0.5f, (k.cy + 0.5f) * scale - 0.5f);
+			image.content = source.content * scale;
+			image.cameraInWorld = camera;
+			image.cameraInTrackingSpace = lens;
+			image.trackingSpace = trackingSpace;
+			image.timestampNs = source.timestampNs;
+			image.angularSpeed = source.angularSpeed;
+			image.rendered = source.rendered;
+			return true;
 		}
 
 		private async Awaitable LookAsync(VisualLocalizer localizer, int lookGeneration)
 		{
 			using AndroidTrace.Latency latency = new("SkyView.Look latency");
+			int tracking = localizer.TrackingGeneration;
+			bool Current() => this && generation == lookGeneration && localizer && localizer.isActiveAndEnabled &&
+				localizer.TrackingReady && localizer.TrackingGeneration == tracking;
 			looking = true;
 			try
 			{
 				CapturedImage image = segmenter.Image;
-				if (!await localizer.ReadFrameAsync(image, maxAngularSpeed, destroyCancellationToken)) return;
-				if (!this || !localizer || generation != lookGeneration) return;
+				float earliest = Mathf.Max(nextLookTime, Time.unscaledTime - 0.5f);
+				if (!await localizer.ReadFrameAsync(image, maxAngularSpeed, earliest, reuseFrame, destroyCancellationToken) || !Current()) return;
 
 				using Tensor<float> sky = await segmenter.SegmentAsync(framesPerLook);
-				if (!this || !localizer || generation != lookGeneration) return;
+				if (!Current()) return;
 
 				Gather(sky.AsReadOnlySpan(), sky.shape[3], image.cameraInWorld, image.intrinsics, image.content);
 				lastLookCamera = image.cameraInWorld;
@@ -149,7 +194,7 @@ namespace Anaglyph.XR.VisualLocalization
 
 				if (!segmenter.EstimatesDistance || LookedWithDistance == null) return;
 				using Tensor<float> logNearness = await segmenter.ReadLogNearnessAsync();
-				if (!this || !localizer || generation != lookGeneration) return;
+				if (!Current()) return;
 				LookedWithDistance?.Invoke(sky.AsReadOnlySpan(), logNearness.AsReadOnlySpan(), sky.shape[3],
 					image.cameraInWorld, image.intrinsics, image.content);
 			}
@@ -253,7 +298,12 @@ namespace Anaglyph.XR.VisualLocalization
 		public void SetImage(NativeArray<float> image, int width, int height, float4 content)
 		{
 			using AndroidTrace trace = new("SkySegmenter.SetImage");
-			new ShrinkJob
+			Shrink(image, width, height, content).Complete();
+		}
+
+		internal JobHandle Shrink(NativeArray<float> image, int width, int height, float4 content)
+		{
+			return new ShrinkJob
 			{
 				source = image,
 				sourceWidth = width,
@@ -261,7 +311,7 @@ namespace Anaglyph.XR.VisualLocalization
 				content = content,
 				size = Size,
 				shrunk = Image.pixels,
-			}.Schedule(Size, 8).Complete();
+			}.Schedule(Size, 8);
 		}
 
 		/// <summary>Sky share across the set image, a square map as fine as the network makes it, row 0 on top. The caller disposes it.</summary>
