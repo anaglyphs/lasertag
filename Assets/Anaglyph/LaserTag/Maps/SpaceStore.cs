@@ -26,6 +26,7 @@ namespace Anaglyph.LaserTag.Maps
 
 		public string Directory { get; }
 		internal event Action<string> VisualMapDeletionRequested = delegate { };
+		internal event Action<string> EnvScanDeletionRequested = delegate { };
 
 		public SpaceStore(string directory)
 		{
@@ -163,6 +164,7 @@ namespace Anaglyph.LaserTag.Maps
 		{
 			if (!Space.ValidId(id)) return false;
 			bool success = DeleteVisualMap(id);
+			EnvScanDeletionRequested.Invoke(id);
 			success &= DeleteWithTemps(id, EnvScanExtension);
 			foreach (string path in new[] { SpacePath(id) + BackupSuffix, SpacePath(id), SpacePath(id) + ".tmp", PrivatePath(id), PrivatePath(id) + ".tmp" })
 				success &= TryDelete(path);

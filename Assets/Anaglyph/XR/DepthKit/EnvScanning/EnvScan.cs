@@ -53,6 +53,15 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 
 		public int ChunkCount => chunks.Count;
 
+		public int[] CopyChunkIndices()
+		{
+			int[] indices = new int[chunks.Count];
+			chunks.Keys.CopyTo(indices, 0);
+			return indices;
+		}
+
+		public bool ContainsChunk(int index) => chunks.ContainsKey(index);
+
 		/// <summary>Bytes of coded voxels, all chunks together.</summary>
 		public long CodedBytes
 		{
@@ -141,7 +150,6 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			EnvScanner.ChunkReadbackBuffer[] readbacks = new EnvScanner.ChunkReadbackBuffer[ChunksPerBatch];
 			NativeList<byte>[] coded = new NativeList<byte>[ChunksPerBatch];
 			Awaitable<bool>[] reads = new Awaitable<bool>[ChunksPerBatch];
-			bool[] keep = new bool[ChunksPerBatch];
 			JobHandle coding = default;
 			try
 			{
@@ -164,10 +172,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 					// Drain every dispatched read before releasing any of the batch's buffers.
 					bool failed = false;
 					for (int i = 0; i < n; i++)
-					{
 						if (!await reads[i]) failed = true;
-						keep[i] = !failed && !cleared && !token.IsCancellationRequested && AnyIntegrated(readbacks[i].data);
-					}
 					if (cleared || !scanner || token.IsCancellationRequested) return null;
 					if (failed) throw new InvalidOperationException("chunk readback failed");
 
@@ -175,7 +180,6 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 					int scheduled = 0;
 					for (int i = 0; i < n; i++)
 					{
-						if (!keep[i]) continue;
 						if (scheduled == encodesPerFrame)
 						{
 							do await Awaitable.NextFrameAsync();
@@ -185,7 +189,8 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 							scheduled = 0;
 						}
 
-						coding = JobHandle.CombineDependencies(coding, TsdfChunkCodec.ScheduleEncode(readbacks[i].data, scan.VoxPerChunkDim, coded[i]));
+						JobHandle encode = TsdfChunkCodec.ScheduleEncode(readbacks[i].data, scan.VoxPerChunkDim, coded[i], omitEmpty: true);
+						coding = JobHandle.CombineDependencies(coding, encode);
 						scheduled++;
 					}
 
@@ -194,7 +199,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 
 					if (cleared || !scanner || token.IsCancellationRequested) return null;
 					for (int i = 0; i < n; i++)
-						if (keep[i]) scan.chunks[stored[start + i]] = coded[i].AsArray().ToArray();
+						if (coded[i].Length > 0) scan.chunks[stored[start + i]] = coded[i].AsArray().ToArray();
 				}
 			}
 			finally
@@ -211,13 +216,6 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			return scan;
 		}
 
-		private static bool AnyIntegrated(NativeArray<EnvScanner.Voxel> voxels)
-		{
-			for (int i = 0; i < voxels.Length; i++)
-				if (!voxels[i].IsEmpty) return true;
-			return false;
-		}
-
 		/// <summary>
 		/// Fuses every chunk into the live map a batch per frame, decoding on worker threads.
 		/// Stops when cancelled or when the scanner is cleared, since the scan then belongs to
@@ -231,7 +229,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			void OnCleared() => cleared = true;
 			scanner.Cleared += OnCleared;
 
-			List<int> indices = new(chunks.Keys);
+			int[] indices = CopyChunkIndices();
 			NativeArray<EnvScanner.Voxel>[] voxels = new NativeArray<EnvScanner.Voxel>[ChunksPerBatch];
 			NativeArray<byte>[] encoded = new NativeArray<byte>[ChunksPerBatch];
 			NativeArray<bool> decoded = new(ChunksPerBatch, Allocator.Persistent);
@@ -244,10 +242,10 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 				for (int i = 0; i < ChunksPerBatch; i++)
 					voxels[i] = new NativeArray<EnvScanner.Voxel>(VoxelsPerChunk, Allocator.Persistent);
 
-				for (int start = 0; start < indices.Count; start += ChunksPerBatch)
+				for (int start = 0; start < indices.Length; start += ChunksPerBatch)
 				{
 					if (cleared || token.IsCancellationRequested || !scanner) break;
-					int n = math.min(ChunksPerBatch, indices.Count - start);
+					int n = math.min(ChunksPerBatch, indices.Length - start);
 					for (int i = 0; i < n; i++)
 					{
 						encoded[i] = new NativeArray<byte>(chunks[indices[start + i]], Allocator.Persistent);
@@ -365,17 +363,18 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			}
 		}
 
-		public static EnvScan Load(string pathOrName)
+		public static EnvScan Load(string pathOrName, int expectedChunkDim = 0)
 		{
 			string path = ResolvePath(pathOrName);
 			using FileStream file = File.OpenRead(path);
-			return Read(file, path);
+			return Read(file, path, expectedChunkDim);
 		}
 
 		/// <summary>Reads a scan from <paramref name="stream"/>, of this version or the gzipped raw one. Any thread.</summary>
-		public static EnvScan Read(Stream stream, string name = "scan")
+		public static EnvScan Read(Stream stream, string name = "scan", int expectedChunkDim = 0)
 		{
 			int first = stream.ReadByte(), second = stream.ReadByte();
+			if (second < 0) throw new EndOfStreamException(name);
 			stream.Seek(-2, SeekOrigin.Current);
 			bool gzipped = first == 0x1F && second == 0x8B;
 			using Stream source = gzipped ? new GZipStream(stream, CompressionMode.Decompress, leaveOpen: true) : null;
@@ -398,38 +397,59 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 				Head = ReadPose(r)
 			};
 
+			int dim = scan.VoxPerChunkDim;
+			int3 table = scan.ChunkTableDims;
+			if (dim < 8 || (dim & (dim - 1)) != 0 || (long)dim * dim > int.MaxValue / EnvScanner.Voxel.stride / dim ||
+				math.any(table <= 0) || (long)table.x * table.y > int.MaxValue / table.z ||
+				!math.isfinite(scan.VoxSize) || scan.VoxSize <= 0 ||
+				!math.isfinite(scan.DistanceTruncationBand) || scan.DistanceTruncationBand <= 0 ||
+				!math.all(math.isfinite(scan.OriginOffset)))
+				throw new InvalidDataException($"{name}: invalid scan grid");
+			if (expectedChunkDim != 0 && expectedChunkDim != dim)
+				throw new InvalidDataException($"{name}: chunk size {dim} differs from the scanner's {expectedChunkDim}");
+
 			Matrix4x4 k = default;
 			for (int i = 0; i < 16; i++) k[i] = r.ReadSingle();
 			scan.SensorCorrection = k;
 
-			if (gzipped) scan.ReadRawChunks(r, name);
-			else scan.ReadCodedChunks(r, name);
+			int tableLength = table.x * table.y * table.z;
+			int count = gzipped ? r.ReadInt32() : ReadVarint(r);
+			if (count < 0 || count > tableLength) throw new InvalidDataException($"{name}: invalid chunk count {count}");
+			if (gzipped) scan.ReadRawChunks(r, name, tableLength, count);
+			else scan.ReadCodedChunks(r, name, tableLength, count);
 			return scan;
 		}
 
-		private void ReadCodedChunks(BinaryReader r, string name)
+		private void ReadCodedChunks(BinaryReader r, string name, int tableLength, int count)
 		{
-			int count = ReadVarint(r);
 			int index = -1;
 			for (int c = 0; c < count; c++)
 			{
-				index += ReadVarint(r);
+				int gap = ReadVarint(r);
+				if (gap == 0 || gap > tableLength - 1 - index) throw new InvalidDataException($"{name}: invalid chunk address at {c}");
+				index += gap;
 				int length = ReadVarint(r);
+				if (length < 4 || length > TsdfChunkCodec.MaxEncodedLength(VoxelsPerChunk))
+					throw new InvalidDataException($"{name}: invalid coded length {length} at chunk {c}");
+				if (length > r.BaseStream.Length - r.BaseStream.Position)
+					throw new EndOfStreamException($"{name}: truncated at chunk {c}/{count}");
 				byte[] coded = r.ReadBytes(length);
 				if (coded.Length != length) throw new EndOfStreamException($"{name}: truncated at chunk {c}/{count}");
 				chunks[index] = coded;
 			}
 		}
 
-		private void ReadRawChunks(BinaryReader r, string name)
+		private void ReadRawChunks(BinaryReader r, string name, int tableLength, int count)
 		{
+			if (count == 0) return;
 			int byteCount = VoxelsPerChunk * EnvScanner.Voxel.stride;
 			using NativeArray<EnvScanner.Voxel> voxels = new(VoxelsPerChunk, Allocator.Persistent);
 			using NativeList<byte> coded = new(4096, Allocator.Persistent);
-			int count = r.ReadInt32();
 			for (int c = 0; c < count; c++)
 			{
 				int index = r.ReadInt32();
+				if ((uint)index >= tableLength || chunks.ContainsKey(index))
+					throw new InvalidDataException($"{name}: invalid chunk address {index}");
 				byte[] bytes = r.ReadBytes(byteCount);
 				if (bytes.Length != byteCount) throw new EndOfStreamException($"{name}: truncated at chunk {c}/{count}");
 				voxels.Reinterpret<byte>(EnvScanner.Voxel.stride).CopyFrom(bytes);
@@ -471,6 +491,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			for (int shift = 0; shift < 35; shift += 7)
 			{
 				byte b = r.ReadByte();
+				if (shift == 28 && b > 7) throw new InvalidDataException("scan length exceeds Int32");
 				v |= (uint)(b & 0x7F) << shift;
 				if (b < 0x80) return (int)v;
 			}

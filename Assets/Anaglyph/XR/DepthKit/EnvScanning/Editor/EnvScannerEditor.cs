@@ -111,7 +111,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning.Editor
 		{
 			try
 			{
-				EnvScan scan = EnvScan.Load(name);
+				EnvScan scan = EnvScan.Load(name, scanner.VoxPerChunkDim);
 				string mismatch = scan.Incompatibility(scanner);
 				if (mismatch != null || scan.ChunkCount > scanner.MaxNumChunks)
 				{

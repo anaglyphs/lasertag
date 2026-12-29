@@ -19,8 +19,11 @@ namespace Anaglyph.XR.DepthKit.EnvScanning.Encoding
 		public static void Encode(NativeArray<EnvScanner.Voxel> voxels, int voxPerChunkDim, NativeList<byte> encoded) =>
 			new EncodeJob { Voxels = voxels, Dim = voxPerChunkDim, Encoded = encoded }.Run();
 
-		public static JobHandle ScheduleEncode(NativeArray<EnvScanner.Voxel> voxels, int voxPerChunkDim, NativeList<byte> encoded) =>
-			new EncodeJob { Voxels = voxels, Dim = voxPerChunkDim, Encoded = encoded }.Schedule();
+		public static JobHandle ScheduleEncode(NativeArray<EnvScanner.Voxel> voxels, int voxPerChunkDim, NativeList<byte> encoded, bool omitEmpty = false) =>
+			new EncodeJob { Voxels = voxels, Dim = voxPerChunkDim, Encoded = encoded, OmitEmpty = omitEmpty }.Schedule();
+
+		// Each voxel codes up to three flags and two bytes. Each bit shifts out at most two bytes.
+		internal static long MaxEncodedLength(int voxelCount) => 19L * 2 * voxelCount + 5;
 
 		public static bool Decode(NativeArray<byte> encoded, int voxPerChunkDim, NativeArray<EnvScanner.Voxel> voxels)
 		{
@@ -131,10 +134,17 @@ namespace Anaglyph.XR.DepthKit.EnvScanning.Encoding
 			[ReadOnly] public NativeArray<EnvScanner.Voxel> Voxels;
 			public int Dim;
 			public NativeList<byte> Encoded;
+			public bool OmitEmpty;
 
 			public void Execute()
 			{
 				Encoded.Clear();
+				if (OmitEmpty)
+				{
+					int first = 0;
+					while (first < Voxels.Length && Voxels[first].IsEmpty) first++;
+					if (first == Voxels.Length) return;
+				}
 				NativeArray<ushort> p = NewProbabilities();
 				RangeEncoder rc = RangeEncoder.Create(Encoded);
 
