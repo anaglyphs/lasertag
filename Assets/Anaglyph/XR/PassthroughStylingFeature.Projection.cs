@@ -168,14 +168,14 @@ namespace Anaglyph.XR
 				if (!Succeeded(projectionApi.createGeometry(session, ref geometryInfo, out geometry),
 					"xrCreateGeometryInstanceFB")) return false;
 
-				// Highlight the projected camera image, including dark pixels, without changing coverage.
+				// Additive bias can tint transparent pixels outside the controller mesh on Quest.
 				if (OpenXRRuntime.IsExtensionEnabled("XR_KHR_composition_layer_color_scale_bias"))
 				{
 					LayerColorScaleBias red = new()
 					{
 						type = XrStructureType.CompositionLayerColorScaleBiasKHR,
-						scale = new XrColor(0.6f, 0, 0, 1),
-						bias = new XrColor(0.4f, 0, 0, 0)
+						scale = new XrColor(1, 0, 0, 1),
+						bias = default
 					};
 					projectionTint = Marshal.AllocHGlobal(Marshal.SizeOf<LayerColorScaleBias>());
 					Marshal.StructureToPtr(red, projectionTint, false);
