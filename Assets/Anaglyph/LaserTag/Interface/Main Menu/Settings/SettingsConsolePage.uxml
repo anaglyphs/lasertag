@@ -4,6 +4,7 @@
     <Style src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/Settings/SettingsMenu.uss?fileID=7433441132597879392&amp;guid=53742a5757b3a41aaa72b34510a4d50e&amp;type=3#SettingsMenu"/>
     <ui:VisualElement class="main-menu player-ui back-page settings-panel">
         <Anaglyph.Menu.NavButton class="page-back no-press-flash">
+            <ui:VisualElement class="page-back-icon" picking-mode="Ignore"/>
             <ui:Label class="menu-word" picking-mode="Ignore">
                 <Bindings>
                     <UnityEngine.Localization.LocalizedString property="text" table="SettingsMenu" entry="SettingsConsolePage.navheader-2.title"/>

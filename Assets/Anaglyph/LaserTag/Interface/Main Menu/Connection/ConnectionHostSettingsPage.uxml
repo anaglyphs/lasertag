@@ -4,6 +4,7 @@
     <Style src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/Connection/ConnectionMenu.uss?fileID=7433441132597879392&amp;guid=5f5655591ecfa4454a112726c1337aa8&amp;type=3#ConnectionMenu"/>
     <ui:VisualElement class="main-menu player-ui back-page host-choices">
         <Anaglyph.Menu.NavButton class="page-back no-press-flash">
+            <ui:VisualElement class="page-back-icon" picking-mode="Ignore"/>
             <ui:Label class="menu-word" picking-mode="Ignore">
                 <Bindings>
                     <UnityEngine.Localization.LocalizedString property="text" table="ConnectionMenu" entry="ConnectionHomePage.host-button.text"/>

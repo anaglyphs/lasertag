@@ -19,6 +19,26 @@
 	--disabled: rgb(128, 128, 128);
 }
 
+/* Keep marks and badges together so each group shares a filter texture. */
+.player-ui .detent-field__marks,
+.player-ui .match-object-rows,
+.player-ui .dominance-icons,
+.player-ui .score-display__mode,
+.player-ui .palette-tab-icon,
+.player-ui .palette-item-icon,
+.player-ui .catalog-edit,
+.player-ui .catalog-delete,
+.player-ui .paged-view__chevron-icon,
+.player-ui .throbber,
+.player-ui .page-back-icon,
+.player-ui .lasertag-wordmark,
+.player-ui .icon-shadow,
+.player-ui .join-submit,
+.player-ui .unity-toggle__input:checked > .unity-toggle__checkmark,
+#handheld-camera {
+	filter: drop-shadow(0px 1px 3px rgba(5, 5, 30, 0.8));
+}
+
 .bold {
 	-unity-font-definition: var(--font-bold);
 }

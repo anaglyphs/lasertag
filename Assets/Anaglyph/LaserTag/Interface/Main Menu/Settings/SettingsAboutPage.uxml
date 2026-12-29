@@ -4,7 +4,7 @@
     <Style src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/Settings/SettingsMenu.uss?fileID=7433441132597879392&amp;guid=53742a5757b3a41aaa72b34510a4d50e&amp;type=3#SettingsMenu"/>
     <ui:VisualElement class="main-menu player-ui settings-panel settings-page">
         <ui:ScrollView class="menu-scroll" horizontal-scroller-visibility="Hidden">
-            <ui:VisualElement picking-mode="Ignore" style="height: 58px; width: 100%; background-image: url(&quot;project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/lasertag.svg?fileID=7388822144124034973&amp;guid=2d429af72cf8d4eda97fcb0a0f6b344c&amp;type=3#lasertag&quot;); background-size: contain; background-repeat: no-repeat; background-position: center; flex-shrink: 0;"/>
+            <ui:VisualElement picking-mode="Ignore" class="icon-shadow" style="height: 58px; width: 100%; background-image: url(&quot;project://database/Assets/Anaglyph/LaserTag/Interface/Graphics/lasertag.svg?fileID=7388822144124034973&amp;guid=2d429af72cf8d4eda97fcb0a0f6b344c&amp;type=3#lasertag&quot;); background-size: contain; background-repeat: no-repeat; background-position: center; flex-shrink: 0;"/>
             <ui:Label name="about-version" class="version" style="margin-right: 0; margin-bottom: 18px; margin-left: 0; -unity-text-align: middle-center; white-space: normal;">
                 <Bindings>
                     <UnityEngine.Localization.LocalizedString property="text" table="SettingsMenu" entry="version">
