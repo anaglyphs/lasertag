@@ -27,14 +27,9 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 		[SerializeField] private Material overlayMaterial;
 		[SerializeField, Min(0), Tooltip("Per pellet. Zero uses the full burst from the style.")]
 		private int impactSparkLimit;
-		[SerializeField, Min(0)] private float flashIntensity = 6f;
-		[SerializeField, Min(0)] private float flashRange = 2.5f;
 
 		private ParticleSystemRenderer sparkRenderer;
 		private Material normalMaterial;
-		private float flightIntensity;
-		private float flightRange;
-		private int flashFrame = -1;
 
 		private static readonly int ColorID = Shader.PropertyToID("_Color");
 		private MaterialPropertyBlock propertyBlock;
@@ -46,8 +41,6 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 
 			sparkRenderer = impactEffect.GetComponent<ParticleSystemRenderer>();
 			normalMaterial = sparkRenderer.sharedMaterial;
-			flightIntensity = pointLight.intensity;
-			flightRange = pointLight.range;
 			laserBody.enabled = false;
 			pointLight.enabled = false;
 		}
@@ -57,7 +50,6 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 			LeaveGroupLight();
 			laserBody.enabled = false;
 			pointLight.enabled = false;
-			flashFrame = -1;
 			impactEffect.Stop(false, ParticleSystemStopBehavior.StopEmittingAndClear);
 		}
 
@@ -83,8 +75,6 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 		public void Fire(Bullet bullet)
 		{
 			this.bullet = bullet;
-			pointLight.intensity = flightIntensity;
-			pointLight.range = flightRange;
 			laserBody.enabled = true;
 			hitDistance = float.PositiveInfinity;
 			localFireTime = Time.time;
@@ -119,20 +109,13 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 		{
 			Vector3 point = bullet.transform.position;
 			hitDistance = DistanceAlongShot(point);
-			Color teamColor = pointLight.color;
 			LeaveGroupLight();
-			pointLight.transform.position = point;
-			pointLight.color = Color.white;
-			// A close shotgun blast can land every pellet on the same spot.
-			pointLight.intensity = bullet.Shot.IsGrouped ? flashIntensity / bullet.Shot.groupSize : flashIntensity;
-			pointLight.range = flashRange;
-			pointLight.enabled = true;
-			flashFrame = Time.frameCount;
+			pointLight.enabled = false;
 
 			bool overlay = !surface && shooter;
 			SetSparks(point, surface ? bullet.transform.up : shotDirection, overlay);
 			BulletSparkStyle style = surface ? surfaceSparks : hitSparks;
-			return style.Play(impactEffect, sparkRenderer, overlay ? Color.white : teamColor, impactSparkLimit);
+			return style.Play(impactEffect, sparkRenderer, overlay ? Color.white : pointLight.color, impactSparkLimit);
 		}
 
 		public float ShowDeath(Vector3 point, bool killer)
@@ -151,11 +134,6 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 
 		private void LateUpdate()
 		{
-			if (flashFrame >= 0 && flashFrame != Time.frameCount)
-			{
-				pointLight.enabled = false;
-				flashFrame = -1;
-			}
 			if (!laserBody.enabled) return;
 
 			Vector3 pos = bullet.transform.position;

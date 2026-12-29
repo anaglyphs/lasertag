@@ -110,8 +110,6 @@ MonoBehaviour:
   deathSparks: {fileID: 11400000, guid: 50b7c0d393794ee1a63b7b3d12fb440a, type: 2}
   overlayMaterial: {fileID: 2100000, guid: 23c276fb35fc4ede99191d8bd1fd0d07, type: 2}
   impactSparkLimit: 0
-  flashIntensity: 6
-  flashRange: 2.5
 --- !u!1 &2589594151031219113
 GameObject:
   m_ObjectHideFlags: 0
