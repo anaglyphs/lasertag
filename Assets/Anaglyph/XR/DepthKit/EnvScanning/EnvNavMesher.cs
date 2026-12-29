@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Threading;
+using Unity.Mathematics;
 using UnityEngine;
 using UnityEngine.AI;
 
@@ -49,10 +50,11 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		// The source list has to stay complete and in a stable order between updates for Unity to
 		// work out which parts of the NavMesh changed, so a chunk keeps its slot for its lifetime
 		private readonly List<NavMeshBuildSource> sources = new();
+		private readonly List<Bounds?> sourceGeometry = new();
 		private readonly Dictionary<int, int> chunkSourceIndices = new();
 
-		private readonly HashSet<int> dirtyChunks = new();
-		private readonly List<int> dirtyChunkDrain = new();
+		private readonly Dictionary<int, Bounds> dirtyChunks = new();
+		private readonly List<(int index, Bounds geometry)> bakingChunks = new();
 
 		private NavMeshDataInstance dataInstance;
 		private CancellationTokenSource loopCancelSrc;
@@ -113,12 +115,14 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 
 			// the chunks these point at are about to be destroyed
 			sources.Clear();
+			sourceGeometry.Clear();
 			chunkSourceIndices.Clear();
 			dirtyChunks.Clear();
+			bakingChunks.Clear();
 
 			DestroyData();
 
-			if (!enabled) return;
+			if (!isActiveAndEnabled) return;
 
 			CreateData();
 			StartUpdateLoop();
@@ -148,6 +152,8 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			if (!IsBaking) return;
 
 			NavMeshBuilder.Cancel(Data);
+			foreach ((int index, Bounds geometry) in bakingChunks) QueueGeometry(index, geometry);
+			bakingChunks.Clear();
 			IsBaking = false;
 		}
 
@@ -159,11 +165,15 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		/// </summary>
 		public void MarkChunkDirty(Chunk chunk)
 		{
+			EnvScanner scanner = EnvScanner.Instance;
+			if (!scanner || chunk.chunkIndex < 0 || chunk.chunkIndex >= scanner.ChunkTableLength) return;
+
 			if (!chunkSourceIndices.TryGetValue(chunk.chunkIndex, out int sourceIndex))
 			{
 				sourceIndex = sources.Count;
 				chunkSourceIndices.Add(chunk.chunkIndex, sourceIndex);
 				sources.Add(default);
+				sourceGeometry.Add(null);
 			}
 
 			// a chunk that meshed to nothing keeps its slot, but as a zero-size box: the
@@ -184,7 +194,16 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 					area = navMeshArea
 				};
 
-			dirtyChunks.Add(chunk.chunkIndex);
+			// A removed obstacle can reopen a route on the other side of the seam.
+			if (sourceGeometry[sourceIndex] is { } previous) QueueGeometry(chunk.chunkIndex, previous);
+			sourceGeometry[sourceIndex] = chunk.meshIsPopulated ? chunk.meshRenderer.bounds : null;
+			if (sourceGeometry[sourceIndex] is { } current) QueueGeometry(chunk.chunkIndex, current);
+		}
+
+		private void QueueGeometry(int index, Bounds geometry)
+		{
+			if (dirtyChunks.TryGetValue(index, out Bounds pending)) geometry.Encapsulate(pending);
+			dirtyChunks[index] = geometry;
 		}
 
 		private void StartUpdateLoop()
@@ -232,7 +251,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			}
 			finally
 			{
-				IsBaking = false;
+				if (!ctkn.IsCancellationRequested) IsBaking = false;
 			}
 
 			ctkn.ThrowIfCancellationRequested();
@@ -241,11 +260,8 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		}
 
 		/// <summary>
-		/// Bakes at the resolution the scan was captured at, one tile to a chunk. The builder can
-		/// only resolve what the chunk meshes carry, so a finer voxel buys nothing; sizing a tile
-		/// to a chunk lines Unity's tile grid up with the chunk grid, both being laid out from the
-		/// world origin, and a rescanned chunk then rebuilds the one tile it fills rather than the
-		/// four it would straddle.
+		/// Bakes at the scan resolution. Each tile lines up with one logical chunk when the
+		/// scanner has no horizontal offset.
 		/// </summary>
 		private NavMeshBuildSettings BuildSettings()
 		{
@@ -275,24 +291,15 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		{
 			using AndroidTrace trace = new("EnvNavMesher.CollectDirtyBounds");
 			float tileWorldSize = settings.tileSize * settings.voxelSize;
+			float clearance = settings.agentRadius + settings.voxelSize;
 
 			bounds = default;
-			bool hasBounds = false;
-
-			dirtyChunkDrain.Clear();
-			dirtyChunkDrain.AddRange(dirtyChunks);
-
-			foreach (int chunkIndex in dirtyChunkDrain)
+			bakingChunks.Clear();
+			foreach ((int chunkIndex, Bounds geometry) in dirtyChunks)
 			{
-				if (!EnvMesher.Instance.TryGetChunk(chunkIndex, out Chunk chunk))
-				{
-					dirtyChunks.Remove(chunkIndex);
-					continue;
-				}
+				Bounds chunkBounds = GetDirtyBounds(chunkIndex, geometry, clearance, tileWorldSize);
 
-				Bounds chunkBounds = SnapToTiles(GetChunkBounds(chunk), tileWorldSize);
-
-				if (hasBounds)
+				if (bakingChunks.Count > 0)
 				{
 					Bounds merged = bounds;
 					merged.Encapsulate(chunkBounds);
@@ -303,40 +310,34 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 
 					bounds = merged;
 				}
-				else
-				{
-					bounds = chunkBounds;
-					hasBounds = true;
-				}
+				else bounds = chunkBounds;
 
-				dirtyChunks.Remove(chunkIndex);
+				bakingChunks.Add((chunkIndex, geometry));
 			}
 
-			if (!hasBounds) return false;
+			if (bakingChunks.Count == 0) return false;
+			foreach ((int index, Bounds _) in bakingChunks) dirtyChunks.Remove(index);
 
-			EncapsulateColumnHeights(ref bounds);
-
-			bounds.Expand(boundsPadding * 2f);
+			float padding = Mathf.Max(0f, boundsPadding);
+			EncapsulateColumnHeights(ref bounds, clearance + padding);
+			bounds.Expand(padding * 2f);
 
 			// bounds are local to the NavMeshData, which is never moved off the world origin
 			return true;
 		}
 
-		private static Bounds GetChunkBounds(Chunk chunk)
-		{
-			return new Bounds(chunk.transform.position + EnvMesher.ChunkWorldSizeHalf,
-				EnvMesher.ChunkWorldSize);
-		}
-
 		/// <summary>
-		/// Grows bounds out to whole tiles of the grid Unity lays out from the NavMeshData
-		/// origin. A tile is only rebuilt when it lies entirely within the update bounds, so
-		/// anything short of this leaves the tiles a chunk sits in untouched.
+		/// The transform includes a one-voxel apron. Start at the logical corner and cover
+		/// whole neighbouring tiles only where the mesh or agent clearance reaches them.
 		/// </summary>
-		private static Bounds SnapToTiles(Bounds bounds, float tileWorldSize)
+		private static Bounds GetDirtyBounds(int index, Bounds geometry, float clearance, float tileWorldSize)
 		{
-			Vector3 min = bounds.min;
-			Vector3 max = bounds.max;
+			EnvScanner scanner = EnvScanner.Instance;
+			int3 coord = scanner.ChunkIndexToChunkCoord(index) - scanner.ChunkTableDims / 2;
+			Vector3 corner = (float3)coord * scanner.ChunkWorldSizeDim + scanner.OriginOffset;
+			Vector3 margin = new(clearance, 0, clearance);
+			Vector3 min = Vector3.Min(corner, geometry.min - margin);
+			Vector3 max = Vector3.Max(corner + EnvMesher.ChunkWorldSize, geometry.max + margin);
 
 			min.x = Mathf.Floor(min.x / tileWorldSize) * tileWorldSize;
 			min.z = Mathf.Floor(min.z / tileWorldSize) * tileWorldSize;
@@ -359,20 +360,17 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		/// the full height of the space it covers, so rebuilding one from bounds that reach only
 		/// part of that height drops the navmesh of everything scanned above or below.
 		/// </summary>
-		private void EncapsulateColumnHeights(ref Bounds bounds)
+		private void EncapsulateColumnHeights(ref Bounds bounds, float margin)
 		{
 			Vector3 min = bounds.min;
 			Vector3 max = bounds.max;
 
-			foreach (int chunkIndex in chunkSourceIndices.Keys)
+			foreach (Bounds? geometry in sourceGeometry)
 			{
-				if (!EnvMesher.Instance.TryGetChunk(chunkIndex, out Chunk chunk))
-					continue;
+				if (geometry is not { } chunkBounds) continue;
 
-				Bounds chunkBounds = GetChunkBounds(chunk);
-
-				if (chunkBounds.max.x <= min.x || chunkBounds.min.x >= max.x) continue;
-				if (chunkBounds.max.z <= min.z || chunkBounds.min.z >= max.z) continue;
+				if (chunkBounds.max.x < min.x - margin || chunkBounds.min.x > max.x + margin) continue;
+				if (chunkBounds.max.z < min.z - margin || chunkBounds.min.z > max.z + margin) continue;
 
 				min.y = Mathf.Min(min.y, chunkBounds.min.y);
 				max.y = Mathf.Max(max.y, chunkBounds.max.y);
