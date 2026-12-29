@@ -113,7 +113,8 @@ namespace Anaglyph.XR.PassthroughCamera
 					return AndroidJNI.CallBooleanMethod(rawSource, isRunningMethod, emptyArgs);
 			}
 
-			if (Time.unscaledTime < nextStartTime || !HasCameraPermission()) return false;
+			// A new stream can change the addresses and dimensions exposed by existing CPU images.
+			if (api.HasImages || Time.unscaledTime < nextStartTime || !HasCameraPermission()) return false;
 			nextStartTime = Time.unscaledTime + RetryIntervalSeconds;
 
 			if (cameraId == null &&
@@ -181,6 +182,8 @@ namespace Anaglyph.XR.PassthroughCamera
 		{
 			private readonly Dictionary<int, int> bufferByHandle = new();
 			private int nextHandle = 1;
+
+			public bool HasImages => bufferByHandle.Count != 0;
 
 			public int Hold(int bufferIndex)
 			{

@@ -47,10 +47,9 @@ public final class Camera2FrameSource {
     private boolean timestampsAreBoottime;
     private String description = "";
 
-    private volatile boolean opening;
     private volatile boolean running;
 
-    private HandlerThread thread;
+    private volatile HandlerThread thread;
     private Handler handler;
     private CameraDevice device;
     private CameraCaptureSession session;
@@ -58,7 +57,8 @@ public final class Camera2FrameSource {
 
     /** Opens the camera at the widest YUV size no wider than maxWidth. False when it can't even try. */
     public boolean start(Context context, String cameraId, int maxWidth) {
-        stop();
+        if (thread != null) return false;
+        HandlerThread starting = new HandlerThread(TAG);
         try {
             CameraManager manager = (CameraManager) context.getSystemService(Context.CAMERA_SERVICE);
             CameraCharacteristics characteristics = manager.getCameraCharacteristics(cameraId);
@@ -93,49 +93,46 @@ public final class Camera2FrameSource {
                     ", intrinsics " + (intrinsics == null ? "none" :
                     intrinsics[0] + " " + intrinsics[1] + " " + intrinsics[2] + " " + intrinsics[3]);
 
-            thread = new HandlerThread(TAG);
-            thread.start();
-            handler = new Handler(thread.getLooper());
+            starting.start();
+            handler = new Handler(starting.getLooper());
+            thread = starting;
 
             reader = ImageReader.newInstance(width, height, ImageFormat.YUV_420_888, 3);
             reader.setOnImageAvailableListener(this::onImageAvailable, handler);
 
-            opening = true;
             manager.openCamera(cameraId, deviceCallback, handler);
             return true;
         } catch (Exception e) {
             Log.e(TAG, "could not open camera " + cameraId, e);
-            stop();
+            if (thread == null) starting.quitSafely();
+            else stop();
             return false;
         }
     }
 
     public void stop() {
-        opening = false;
-        running = false;
         final HandlerThread stopping;
         final Handler callbacks;
         synchronized (lock) {
+            running = false;
             latest = -1;
             stopping = thread;
             callbacks = handler;
-            thread = null;
+            if (stopping == null || callbacks == null) return;
             handler = null;
         }
-        if (stopping == null) return;
 
-        // camera callbacks run on that thread: closing there never pulls the camera out from under one
-        if (Thread.currentThread() == stopping) {
+        // Close behind any active callback. The next stream waits for cleanup without blocking Unity.
+        callbacks.post(() -> {
             closeCamera();
             stopping.quitSafely();
-            return;
-        }
-        callbacks.post(this::closeCamera);
-        stopping.quitSafely();
-        try {
-            stopping.join(1000);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
+            thread = null;
+        });
+    }
+
+    private Handler currentHandler() {
+        synchronized (lock) {
+            return Thread.currentThread() == thread ? handler : null;
         }
     }
 
@@ -148,8 +145,7 @@ public final class Camera2FrameSource {
         reader = null;
     }
 
-    /** Opening or streaming: no need to start again. */
-    public boolean isActive() { return opening || running; }
+    public boolean isActive() { return thread != null; }
 
     public boolean isRunning() { return running; }
 
@@ -247,13 +243,8 @@ public final class Camera2FrameSource {
     private final CameraDevice.StateCallback deviceCallback = new CameraDevice.StateCallback() {
         @Override
         public void onOpened(CameraDevice camera) {
-            if (!opening || reader == null) {
-                camera.close();
-                return;
-            }
-            Handler h;
-            synchronized (lock) { h = handler; }
-            if (h == null) {
+            Handler h = currentHandler();
+            if (h == null || reader == null) {
                 camera.close();
                 return;
             }
@@ -276,29 +267,23 @@ public final class Camera2FrameSource {
         public void onDisconnected(CameraDevice camera) {
             Log.w(TAG, "camera disconnected");
             camera.close();
-            if (device == camera) device = null;
-            opening = false;
-            running = false;
+            if (currentHandler() != null) stop();
         }
 
         @Override
         public void onError(CameraDevice camera, int error) {
             Log.e(TAG, "camera error " + error);
             camera.close();
-            if (device == camera) device = null;
-            opening = false;
-            running = false;
+            if (currentHandler() != null) stop();
         }
     };
 
     private final CameraCaptureSession.StateCallback sessionCallback = new CameraCaptureSession.StateCallback() {
         @Override
         public void onConfigured(CameraCaptureSession configured) {
-            Handler h;
-            synchronized (lock) { h = handler; }
-            if (!opening || device == null || reader == null || h == null) {
+            Handler h = currentHandler();
+            if (h == null || device == null || reader == null) {
                 try { configured.close(); } catch (Exception ignored) { }
-                opening = false;
                 return;
             }
             session = configured;
@@ -306,20 +291,21 @@ public final class Camera2FrameSource {
                 CaptureRequest.Builder request = device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
                 request.addTarget(reader.getSurface());
                 configured.setRepeatingRequest(request.build(), null, h);
-                running = true;
+                synchronized (lock) {
+                    if (handler != h) return;
+                    running = true;
+                }
                 Log.i(TAG, "streaming " + description);
             } catch (Exception e) {
                 Log.e(TAG, "could not start repeating request", e);
                 stop();
-            } finally {
-                opening = false;
             }
         }
 
         @Override
         public void onConfigureFailed(CameraCaptureSession failed) {
             Log.e(TAG, "capture session configuration failed");
-            stop();
+            if (currentHandler() != null) stop();
         }
     };
 
