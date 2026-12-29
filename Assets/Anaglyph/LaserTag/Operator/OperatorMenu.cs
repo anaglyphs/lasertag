@@ -64,6 +64,7 @@ namespace Anaglyph.LaserTag.Operator
 
 		private MultiColumnListView clientList;
 		private readonly List<OperatorHost.ConnectedClient> clients = new();
+		private readonly List<ClientRow> displayedClients = new();
 		private ulong? followedClientId;
 		private HeadsetConfiguration headsetConfiguration;
 		private Toggle requireMenuPasswordToggle;
@@ -437,7 +438,6 @@ namespace Anaglyph.LaserTag.Operator
 			SetDisplayed(disconnectButton, hosting);
 
 			matchSettings.StartButton.SetEnabled(state == NetcodeState.Connected);
-			Refresh();
 		}
 
 		/// <summary>
@@ -566,9 +566,8 @@ namespace Anaglyph.LaserTag.Operator
 			CancellationToken token = refreshCancellation.Token;
 			while (true)
 			{
+				await Awaitable.WaitForSecondsAsync(refreshIntervalSeconds, token);
 				Refresh();
-				await Awaitable.WaitForSecondsAsync(
-					refreshIntervalSeconds, token);
 			}
 		}
 
@@ -585,37 +584,37 @@ namespace Anaglyph.LaserTag.Operator
 				NetcodeManagement.State == NetcodeState.Connecting ? "session.starting" :
 				NetcodeManagement.State == NetcodeState.Connected ? "session.hosting" : "session.stopped");
 			RefreshConfigurationMessage();
-			Refresh();
+			Refresh(refreshAllRows: true);
 		}
 
-		private void Refresh()
+		private void Refresh(bool refreshAllRows = false)
 		{
 			// The IP is what an operator reads out to the room, so it is shown whether or
 			// not the session is up.
+			string address = OperatorHost.LocalAddress;
+			string sessionAddress = OperatorHost.GetSessionAddress(address);
 			if (pinHeadsetsToHostToggle != null)
 			{
-				string address = OperatorHost.LocalAddress;
 				pinHeadsetsToHostToggle.text = string.IsNullOrEmpty(address)
 					? MenuCopy.Get("OperatorMenu", "pin-headsets-to-host-toggle.label")
 					: MenuCopy.Format("OperatorMenu", "pin-headsets-to-host-toggle.with-address", address);
 			}
 
-			sessionAddressLabel.text = hostError?.GetLocalizedString() ?? OperatorHost.SessionAddress;
-			RefreshQrPopupState();
-
-			RefreshClientList();
+			sessionAddressLabel.text = hostError?.GetLocalizedString() ?? sessionAddress;
+			RefreshQrPopupState(address, sessionAddress);
+			RefreshClientList(refreshAllRows);
 		}
 
 		private void ShowQrPopup()
 		{
-			string payload = OperatorQRCode.GetCurrentOperatorPayload();
+			string address = OperatorHost.LocalAddress;
+			string payload = OperatorQRCode.GetCurrentOperatorPayload(address);
 			if (string.IsNullOrEmpty(payload))
 				return;
 
 			UpdateQrTexture(payload);
-			qrPopupAddress.text = string.IsNullOrEmpty(OperatorHost.SessionAddress)
-				? OperatorHost.LocalAddress ?? ""
-				: OperatorHost.SessionAddress;
+			string sessionAddress = OperatorHost.GetSessionAddress(address);
+			qrPopupAddress.text = string.IsNullOrEmpty(sessionAddress) ? address ?? "" : sessionAddress;
 			qrPopupVisible = true;
 			qrPopupShownFrame = Time.frameCount;
 			SetDisplayed(qrPopupBackdrop, true);
@@ -632,9 +631,9 @@ namespace Anaglyph.LaserTag.Operator
 				SetDisplayed(qrPopupBackdrop, false);
 		}
 
-		private void RefreshQrPopupState()
+		private void RefreshQrPopupState(string address, string sessionAddress)
 		{
-			string payload = OperatorQRCode.GetCurrentOperatorPayload();
+			string payload = OperatorQRCode.GetCurrentOperatorPayload(address);
 			bool hasPayload = !string.IsNullOrEmpty(payload);
 			showQrButton?.SetEnabled(hasPayload);
 
@@ -648,12 +647,7 @@ namespace Anaglyph.LaserTag.Operator
 			}
 
 			UpdateQrTexture(payload);
-			if (qrPopupAddress != null)
-			{
-				qrPopupAddress.text = string.IsNullOrEmpty(OperatorHost.SessionAddress)
-					? OperatorHost.LocalAddress ?? ""
-					: OperatorHost.SessionAddress;
-			}
+			qrPopupAddress.text = string.IsNullOrEmpty(sessionAddress) ? address ?? "" : sessionAddress;
 		}
 
 		private void UpdateQrTexture(string payload)
@@ -733,23 +727,53 @@ namespace Anaglyph.LaserTag.Operator
 			clientList?.SetSelectionWithoutNotify(Array.Empty<int>());
 		}
 
-		private void RefreshClientList()
+		/// <summary>The last values shown for an avatar, which can change without the client list changing.</summary>
+		private readonly struct ClientRow
 		{
-			clients.Clear();
+			public readonly ulong id;
+			private readonly bool? alive;
+			private readonly byte team;
+			private readonly int score;
+			private readonly HeadsetTelemetry telemetry;
 
-			if (OperatorHost.IsHosting)
+			public ClientRow(OperatorHost.ConnectedClient client)
 			{
-				foreach (OperatorHost.ConnectedClient client in OperatorHost.GetConnectedClients())
-				{
-					if (client.isThisServer)
-						continue;
-
-					clients.Add(client);
-				}
+				id = client.clientId;
+				PlayerAvatar avatar = client.avatar;
+				alive = avatar == null ? null : avatar.IsAlive;
+				team = avatar == null ? default : avatar.Team;
+				score = avatar == null ? default : avatar.Score;
+				telemetry = avatar == null ? default : avatar.Telemetry;
 			}
 
-			clientList.RefreshItems();
-			SyncFollowedClientSelection();
+			public bool HasSameValues(ClientRow other) =>
+				alive == other.alive && team == other.team && score == other.score && telemetry.Equals(other.telemetry);
+		}
+
+		private void RefreshClientList(bool refreshAll)
+		{
+			OperatorHost.GetConnectedClients(clients);
+			clients.RemoveAll(client => client.isThisServer);
+			refreshAll |= clients.Count != displayedClients.Count;
+			for (int i = 0; !refreshAll && i < clients.Count; i++)
+				refreshAll = displayedClients[i].id != clients[i].clientId;
+
+			if (refreshAll)
+			{
+				displayedClients.Clear();
+				foreach (OperatorHost.ConnectedClient client in clients) displayedClients.Add(new ClientRow(client));
+				clientList.RefreshItems();
+				SyncFollowedClientSelection();
+				return;
+			}
+
+			for (int i = 0; i < clients.Count; i++)
+			{
+				ClientRow current = new(clients[i]);
+				if (current.HasSameValues(displayedClients[i])) continue;
+				displayedClients[i] = current;
+				clientList.RefreshItem(i);
+			}
 		}
 
 		private void SyncFollowedClientSelection()

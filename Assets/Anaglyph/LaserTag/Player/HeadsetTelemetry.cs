@@ -1,3 +1,4 @@
+using System;
 using Anaglyph.XR;
 using Anaglyph.XR.Input;
 using Unity.Collections;
@@ -19,7 +20,7 @@ namespace Anaglyph.LaserTag.Player
 	/// their battery: OpenXR exposes no battery at all, and Meta deprecated the OVRInput reads
 	/// that used to.
 	/// </summary>
-	public struct HeadsetTelemetry : INetworkSerializable
+	public struct HeadsetTelemetry : INetworkSerializable, IEquatable<HeadsetTelemetry>
 	{
 		/// <summary>Stands in for a platform with no battery to read - desktop, editor.</summary>
 		public const byte UnknownBatteryPercent = 255;
@@ -55,6 +56,13 @@ namespace Anaglyph.LaserTag.Player
 		};
 
 		public bool BatteryIsKnown => batteryPercent != UnknownBatteryPercent;
+
+		public readonly bool Equals(HeadsetTelemetry other) =>
+			batteryPercent == other.batteryPercent && isCharging == other.isCharging &&
+			alignment == other.alignment && constraintCount == other.constraintCount &&
+			agreeingConstraintCount == other.agreeingConstraintCount &&
+			leftHandTracking == other.leftHandTracking && rightHandTracking == other.rightHandTracking &&
+			formFactor == other.formFactor && deviceModel.Equals(other.deviceModel);
 
 		public static HeadsetTelemetry Sample()
 		{
