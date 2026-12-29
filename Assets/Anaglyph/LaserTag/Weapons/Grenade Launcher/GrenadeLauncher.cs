@@ -35,51 +35,54 @@ namespace Anaglyph.LaserTag.Weapons.Grenades
 		private bool fireRequested;
 		private MuzzleWallCheck muzzleCheck;
 
-		private int rounds;
-		public int Rounds
-		{
-			get => rounds;
-			private set
-			{
-				rounds = value;
-				for (int i = 0; i < roundIndicators.Length; i++)
-					if (roundIndicators[i] != null)
-						roundIndicators[i].SetActive(i < rounds);
-			}
-		}
+		private MainPlayer player;
+
+		public int Rounds => infiniteGrenadesSetting.Value
+			? roundsPerLife
+			: Mathf.Max(0, roundsPerLife - player.GrenadesSpent(hand.Current.Handedness));
 
 		private void Awake()
 		{
 			TryGetComponent(out hand);
 			muzzleCheck = new MuzzleWallCheck(muzzle);
-			Rounds = roundsPerLife;
-			MainPlayer.Respawned += Refill;
-			MainPlayer.FriendlyBaseChanged += OnFriendlyBaseChanged;
 		}
 
-		private void OnDestroy()
+		private void Start()
 		{
-			MainPlayer.Respawned -= Refill;
-			MainPlayer.FriendlyBaseChanged -= OnFriendlyBaseChanged;
+			player = MainPlayer.Instance;
+			Subscribe();
+		}
+
+		private void Subscribe()
+		{
+			player.GrenadesRefilled += ShowRounds;
+			infiniteGrenadesSetting.Changed += HandleInfiniteGrenadesChanged;
+			ShowRounds();
 		}
 
 		private void OnEnable()
 		{
 			hand.Bind(nameof(OnFire), OnFire);
+			if (didStart) Subscribe();
 		}
 
 		private void OnDisable()
 		{
 			hand.Unbind(nameof(OnFire), OnFire);
 			fireRequested = false;
+			if (!didStart) return;
+			player.GrenadesRefilled -= ShowRounds;
+			infiniteGrenadesSetting.Changed -= HandleInfiniteGrenadesChanged;
 		}
 
-		private void Refill() => Rounds = roundsPerLife;
+		private void HandleInfiniteGrenadesChanged(bool infinite) => ShowRounds();
 
-		private void OnFriendlyBaseChanged(bool inFriendlyBase)
+		private void ShowRounds()
 		{
-			if (inFriendlyBase)
-				Rounds = roundsPerLife;
+			int rounds = Rounds;
+			for (int i = 0; i < roundIndicators.Length; i++)
+				if (roundIndicators[i] != null)
+					roundIndicators[i].SetActive(i < rounds);
 		}
 
 		public void OnFire(InputAction.CallbackContext context)
@@ -107,8 +110,7 @@ namespace Anaglyph.LaserTag.Weapons.Grenades
 
 		public void Fire()
 		{
-			bool infiniteGrenades = infiniteGrenadesSetting.Value;
-			if ((Rounds <= 0 && !infiniteGrenades) || !MainPlayer.Instance.CanFire || muzzleCheck.IsBlocked)
+			if (Rounds <= 0 || !player.CanFire || muzzleCheck.IsBlocked)
 				return;
 
 			NetworkObject n = NetworkObjectPool.Instance.GetNetworkObject(
@@ -116,7 +118,8 @@ namespace Anaglyph.LaserTag.Weapons.Grenades
 
 			n.SpawnWithOwnership(NetworkManager.Singleton.LocalClientId);
 
-			Rounds = infiniteGrenades ? roundsPerLife : Rounds - 1;
+			if (!infiniteGrenadesSetting.Value) player.SpendGrenade(hand.Current.Handedness);
+			ShowRounds();
 			visual.PlayFire();
 			onFire.Invoke();
 		}

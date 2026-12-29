@@ -1,6 +1,7 @@
 using System;
 using Anaglyph.LaserTag.Matches;
 using Anaglyph.XR;
+using Anaglyph.XR.Input;
 using UnityEngine;
 
 namespace Anaglyph.LaserTag.Player
@@ -172,10 +173,22 @@ namespace Anaglyph.LaserTag.Player
 			ClearPassthroughEffects();
 		}
 
+		private readonly int[] grenadesSpent = new int[2];
+		public int GrenadesSpent(Handedness hand) => grenadesSpent[(int)hand];
+		public void SpendGrenade(Handedness hand) => grenadesSpent[(int)hand]++;
+		public event Action GrenadesRefilled = delegate { };
+
+		private void RefillGrenades()
+		{
+			Array.Clear(grenadesSpent, 0, grenadesSpent.Length);
+			GrenadesRefilled.Invoke();
+		}
+
 		public void SetInFriendlyBase(bool inFriendlyBase)
 		{
 			if (IsInFriendlyBase == inFriendlyBase) return;
 			IsInFriendlyBase = inFriendlyBase;
+			if (inFriendlyBase) RefillGrenades();
 			FriendlyBaseChanged.Invoke(inFriendlyBase);
 		}
 
@@ -214,6 +227,7 @@ namespace Anaglyph.LaserTag.Player
 		public void Respawn()
 		{
 			Health = MaxHealth;
+			RefillGrenades();
 			ClearPassthroughEffects();
 			if (IsAlive) return;
 
