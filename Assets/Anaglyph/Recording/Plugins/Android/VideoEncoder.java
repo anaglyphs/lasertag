@@ -68,8 +68,8 @@ public final class VideoEncoder {
     private Handler handler;
     private String name;
     private Uri item;
-    private boolean finishRequested;
-    private volatile int activeAudio;
+    private volatile boolean finalizing;
+    private volatile int activeAudio, heardAudio;
     private long firstPacketAt;
     private int heldBytes;
     private final AtomicInteger queuedAudioBytes = new AtomicInteger();
@@ -82,7 +82,7 @@ public final class VideoEncoder {
     private final int[] sampleRates = new int[STREAMS], channelCounts = new int[STREAMS];
     private Surface surface;
     private MediaMuxer muxer;
-    private boolean muxing;
+    private boolean muxing, videoWritten;
     private final ArrayList<Packet> heldUntilMuxing = new ArrayList<>();
     private final ArrayDeque<Long> drawnFrameMicros = new ArrayDeque<>();
     private Bitmap frame;
@@ -93,7 +93,7 @@ public final class VideoEncoder {
         this.context = context.getApplicationContext();
     }
 
-    public int getState() { return state; }
+    public int getState() { return finalizing ? FINISHING : state; }
     public String getError() { return error; }
 
     public boolean begin(String path, int width, int height, int framesPerSecond, int sampleRate, int channels,
@@ -212,6 +212,7 @@ public final class VideoEncoder {
             byte[] copy = new byte[byteCount];
             samples.rewind();
             samples.get(copy);
+            heardAudio |= 1 << stream;
             queuedAudioBytes.addAndGet(byteCount);
             if (!handler.post(() -> {
                 try {
@@ -260,36 +261,50 @@ public final class VideoEncoder {
 
     // Close admission now. Work accepted before this point drains in handler order.
     public synchronized void finish() {
-        if (finishRequested || handler == null) return;
-        finishRequested = true;
+        if (finalizing || handler == null) return;
+        finalizing = true;
         if (state == RECORDING) state = FINISHING;
-        if (!handler.post(this::finishOnWorker)) fail(new IllegalStateException("The recorder stopped"));
+        if (!handler.post(this::finishOnWorker)) {
+            fail(new IllegalStateException("The recorder stopped"));
+            finalizing = false;
+        }
     }
 
     private void finishOnWorker() {
         try {
-            finishMovie();
-            if (state == FAILED) return;
-            publish();
-            state = SAVED;
+            if (finishMovie()) publish();
         } catch (Exception e) {
             fail(e);
         } finally {
             thread.quitSafely();
+            handler = null;
+            finalizing = false;
         }
     }
 
-    private void finishMovie() throws Exception {
+    private boolean finishMovie() throws Exception {
         boolean completed = false;
         try {
-            if (state == FAILED) return;
-            codecs[VIDEO].signalEndOfInputStream();
-            drain(VIDEO, true);
-            endAudio(GAME_AUDIO);
-            endAudio(MICROPHONE);
-            if (!muxing) startMuxing();
+            if (state != FAILED) {
+                for (int stream = VIDEO; stream < STREAMS; stream++) {
+                    try {
+                        if (stream == VIDEO) {
+                            codecs[VIDEO].signalEndOfInputStream();
+                            drain(VIDEO, true);
+                        } else endAudio(stream);
+                    } catch (Exception e) {
+                        fail(e);
+                        if (!muxing) break;
+                    }
+                }
+                if (!muxing && state != FAILED) startMuxing();
+            }
+            // A codec can fail after the muxer has enough to finalize a shorter clip.
+            if (!muxing) return false;
             muxer.stop();
-            completed = true;
+            completed = videoWritten;
+            if (!completed) fail(new IllegalStateException("No video frames were recorded"));
+            return completed;
         } finally {
             release();
             if (!completed) discardIncomplete();
@@ -330,6 +345,7 @@ public final class VideoEncoder {
                     }
                     info.presentationTimeUs = Math.max(info.presentationTimeUs, lastMicros[stream] + 1);
                     lastMicros[stream] = info.presentationTimeUs;
+                    if (formats[stream] == null) formats[stream] = codec.getOutputFormat(index);
                     ByteBuffer data = codec.getOutputBuffer(index);
                     data.position(info.offset);
                     data.limit(info.offset + info.size);
@@ -348,12 +364,12 @@ public final class VideoEncoder {
             long now = SystemClock.elapsedRealtime();
             if (heldUntilMuxing.isEmpty()) firstPacketAt = now;
             boolean full = info.size > MAX_HELD_BYTES - heldBytes;
-            boolean timedOut = state == RECORDING && now - firstPacketAt >= TRACK_WAIT_MS;
+            boolean timedOut = state == RECORDING && now - firstPacketAt >= TRACK_WAIT_MS && !waitingForFirstInput();
             if (readyToMux() || full || timedOut) startMuxing();
         }
 
         if (muxing) {
-            if (tracks[stream] >= 0) muxer.writeSampleData(tracks[stream], data, info);
+            writeSample(stream, data, info);
             return;
         }
         Packet packet = new Packet();
@@ -365,6 +381,19 @@ public final class VideoEncoder {
         packet.info.set(0, info.size, info.presentationTimeUs, info.flags);
         heldUntilMuxing.add(packet);
         heldBytes += info.size;
+    }
+
+    private void writeSample(int stream, ByteBuffer data, MediaCodec.BufferInfo info) {
+        if (tracks[stream] < 0) return;
+        muxer.writeSampleData(tracks[stream], data, info);
+        if (stream == VIDEO) videoWritten = true;
+    }
+
+    private boolean waitingForFirstInput() {
+        // A delayed draw can reach the deadline just ahead of the first queued PCM.
+        for (int stream = GAME_AUDIO; stream < STREAMS; stream++)
+            if (!submitted[stream] && (heardAudio & (1 << stream)) != 0) return true;
+        return false;
     }
 
     private boolean readyToMux() {
@@ -385,10 +414,7 @@ public final class VideoEncoder {
         }
         muxer.start();
         muxing = true;
-        for (Packet packet : heldUntilMuxing) {
-            int track = tracks[packet.stream];
-            if (track >= 0) muxer.writeSampleData(track, packet.data, packet.info);
-        }
+        for (Packet packet : heldUntilMuxing) writeSample(packet.stream, packet.data, packet.info);
         heldUntilMuxing.clear();
         heldBytes = 0;
     }
@@ -423,8 +449,13 @@ public final class VideoEncoder {
         String key = item.toString();
         if (!pending.edit().putString(key, name).commit())
             Log.w(TAG, "Could not persist the pending movie " + key);
+        if (state == FAILED) {
+            error += "\nReopen camera mode to add the partial video to Movies.";
+            return;
+        }
         if (!publish(context, pending, key))
             throw new IllegalStateException("Movies did not confirm the save. Reopen camera mode to retry.");
+        state = SAVED;
     }
 
     private static boolean publish(Context context, SharedPreferences pending, String key) {
