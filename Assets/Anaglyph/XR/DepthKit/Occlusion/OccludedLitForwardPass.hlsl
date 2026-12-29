@@ -135,7 +135,7 @@ void InitializeInputData(Varyings input, half3 normalTS, out InputData inputData
 void InitializeBakedGIData(Varyings input, inout InputData inputData)
 {
 	#if defined(_SCREEN_SPACE_IRRADIANCE)
-	inputData.bakedGI = SAMPLE_GI(_ScreenSpaceIrradiance, input.positionCS.xy);
+	inputData.bakedGI = SAMPLE_GI(_ScreenSpaceIrradiance, input.positionCS.xy, inputData.normalWS);
 	#elif defined(DYNAMICLIGHTMAP_ON)
 	inputData.bakedGI = SAMPLE_GI(input.staticLightmapUV, input.dynamicLightmapUV, input.vertexSH, inputData.normalWS);
 	inputData.shadowMask = SAMPLE_SHADOWMASK(input.staticLightmapUV);
@@ -257,7 +257,22 @@ void LitPassFragment(
 	LODFadeCrossFade(input.positionCS);
 	#endif
 
+	#ifdef _WRITE_RENDERING_LAYERS
+	outRenderingLayers = EncodeMeshRenderingLayer();
+	#endif
+
+	// Keep implicit texture derivatives and cutouts ahead of divergent visibility.
+	// Plain opaque lighting needs only interpolated position to test occlusion.
+	#if !defined(_SURFACE_TYPE_TRANSPARENT) && !defined(_ALPHATEST_ON) && !defined(_PARALLAXMAP) && \
+	    !defined(_DBUFFER) && !defined(DEBUG_DISPLAY) && !defined(_SCREEN_SPACE_IRRADIANCE) && \
+	    !defined(LIGHTMAP_ON) && !defined(DYNAMICLIGHTMAP_ON) && !defined(PROBE_VOLUMES_L1) && !defined(PROBE_VOLUMES_L2)
+	#define AG_DEFER_LIGHTING_INPUTS
+	#endif
+
 	InputData inputData;
+	#if defined(AG_DEFER_LIGHTING_INPUTS)
+	float visibility = agSoftEnvOcclusion(input.positionWS, unity_StereoEyeIndex);
+	#else
 	InitializeInputData(input, surfaceData.normalTS, inputData);
 	SETUP_DEBUG_TEXTURE_DATA(inputData, UNDO_TRANSFORM_TEX(input.uv, _BaseMap));
 
@@ -266,22 +281,25 @@ void LitPassFragment(
 	#endif
 
 	InitializeBakedGIData(input, inputData);
-
-	#ifdef _WRITE_RENDERING_LAYERS
-	outRenderingLayers = EncodeMeshRenderingLayer();
+	float visibility = agSoftEnvOcclusion(inputData.positionWS, unity_StereoEyeIndex);
 	#endif
 
 	// Fully occluded surfaces still write depth and transparent black for passthrough.
-	float visibility = agSoftEnvOcclusion(inputData.positionWS, unity_StereoEyeIndex);
 	UNITY_BRANCH if (visibility == 0)
 	{
 		outColor = 0;
 		return;
 	}
 
+	#if defined(AG_DEFER_LIGHTING_INPUTS)
+	InitializeInputData(input, surfaceData.normalTS, inputData);
+	InitializeBakedGIData(input, inputData);
+	#undef AG_DEFER_LIGHTING_INPUTS
+	#endif
+
 	half4 color = UniversalFragmentPBR(inputData, surfaceData);
 	color.rgb = MixFog(color.rgb, inputData.fogCoord);
-	color.a = OutputAlpha(color.a, IsSurfaceTypeTransparent(_Surface));
+	color.a = OutputAlpha(color.a, IsSurfaceTypeTransparent());
 	outColor = color * visibility;
 }
 
