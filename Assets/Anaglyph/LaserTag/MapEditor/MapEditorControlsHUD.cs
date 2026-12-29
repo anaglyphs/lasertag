@@ -54,7 +54,8 @@ namespace Anaglyph.LaserTag.MapEditor
 		private Color? projectionTint;
 		private Label projectionDepth;
 		private double? comparisonStart;
-		private Mesh[] comparisonMeshes;
+		private OVRPassthroughComparison comparison;
+		private (Mesh mesh, bool split)[] comparisonCases;
 		private int comparisonStep = -1;
 		private string comparisonLabel;
 		private string inactiveLabel;
@@ -125,17 +126,18 @@ namespace Anaglyph.LaserTag.MapEditor
 
 		private void OnDestroy()
 		{
-			if (comparisonMeshes == null) return;
-			foreach (Mesh mesh in comparisonMeshes) Destroy(mesh);
+			if (comparisonCases == null) return;
+			foreach ((Mesh mesh, bool _) in comparisonCases) Destroy(mesh);
 		}
 
 		private void StopDepthComparison()
 		{
-			if (!comparisonStart.HasValue) return;
+			if (comparison == null) return;
+			comparison.Dispose();
+			comparison = null;
 			comparisonStart = null;
 			comparisonStep = -1;
 			HUDElement.SetDisplayed(projectionDepth, false);
-			PassthroughStylingFeature.ClearProjectedSurface();
 		}
 
 		private void SetMode(MapEditorTool.Mode mode)
@@ -186,7 +188,7 @@ namespace Anaglyph.LaserTag.MapEditor
 			HUDElement.SetDisplayed(controls, false);
 			if (projectionTint.HasValue && controller.primaryButton.isPressed)
 			{
-				if (!comparisonStart.HasValue) projection?.Release();
+				if (comparison == null) projection?.Release();
 				ShowDepthComparison();
 				return;
 			}
@@ -201,40 +203,45 @@ namespace Anaglyph.LaserTag.MapEditor
 		private void ShowDepthComparison()
 		{
 			// The last two grids straddle the Touch Plus model's 4,281 vertices.
-			comparisonMeshes ??= new Mesh[]
+			comparisonCases ??= new (Mesh, bool)[]
 			{
-				CreateTriangle(false), CreateGrid(1), CreateTriangle(true),
-				CreateGrid(4), CreateGrid(16), CreateGrid(64), CreateGrid(65)
+				(CreateTriangle(false), false), (CreateGrid(1), false),
+				(CreateTriangle(true), false), (CreateTriangle(true), true),
+				(CreateGrid(4), false), (CreateGrid(16), false), (CreateGrid(64), false), (CreateGrid(65), false)
 			};
-			const double secondsPerDepth = 2.0;
-			comparisonStart ??= Time.unscaledTimeAsDouble;
-			double elapsed = Time.unscaledTimeAsDouble - comparisonStart.Value;
-			int step = (int)(elapsed / secondsPerDepth) % (comparisonMeshes.Length * 2);
-			Mesh mesh = comparisonMeshes[step / 2];
-			bool near = step % 2 == 0;
-			if (step != comparisonStep)
-			{
-				// A rejected mesh must not disable the next surface.
-				if (comparisonStep < 0 || step / 2 != comparisonStep / 2)
-					PassthroughStylingFeature.ClearProjectedSurface();
-				comparisonStep = step;
-				string depth = near ? "30 cm" : "2 m";
-				uint triangles = mesh.GetIndexCount(0) / 3;
-				comparisonLabel = triangles == 1 ? $"{depth}   1 tri" : $"{depth}   {triangles} tris";
-				inactiveLabel = comparisonLabel + "\nSPP inactive";
-			}
-
-			float distance = near ? 0.3f : 2f;
 			Transform head = MainXRRig.Camera.transform;
-			Pose plane = new(head.localPosition + head.localRotation * Vector3.forward * distance, head.localRotation);
-			bool submitted = PassthroughStylingFeature.ProjectSurface(mesh,
-				Matrix4x4.Scale(new Vector3(0.8f, 0.4f, 1f)), plane, distance, projectionTint);
-
 			HUDElement.SetDisplayed(callouts, false);
 			HUDElement.SetDisplayed(projectionDepth, true);
 			transform.SetPositionAndRotation(head.TransformPoint(0, 0.21f, 0.8f), head.rotation);
-			// The first submission result arrives on the render thread after the mesh changes.
-			projectionDepth.text = submitted || elapsed % (2 * secondsPerDepth) < 0.15 ? comparisonLabel : inactiveLabel;
+			comparison ??= new OVRPassthroughComparison();
+			if (!comparison.TryPrepareLayer())
+			{
+				projectionDepth.text = comparison.Status;
+				return;
+			}
+
+			const double secondsPerDepth = 2.0;
+			comparisonStart ??= Time.unscaledTimeAsDouble;
+			double elapsed = Time.unscaledTimeAsDouble - comparisonStart.Value;
+			int step = (int)(elapsed / secondsPerDepth) % (comparisonCases.Length * 2);
+			(Mesh mesh, bool split) = comparisonCases[step / 2];
+			bool near = step % 2 == 0;
+			float distance = near ? 0.3f : 2f;
+			Vector3 center = head.localPosition + head.localRotation * Vector3.forward * distance;
+			Matrix4x4 trackingFromMesh = Matrix4x4.TRS(center, head.localRotation, new Vector3(0.8f, 0.4f, 1) * distance);
+			if (step != comparisonStep)
+			{
+				if (comparisonStep < 0 || step / 2 != comparisonStep / 2)
+					comparison.SetGeometry(mesh, split, trackingFromMesh);
+				comparisonStep = step;
+				string depth = near ? "30 cm" : "2 m";
+				uint triangles = mesh.GetIndexCount(0) / 3;
+				string count = split ? $"{triangles} x 1 tri" : triangles == 1 ? "1 tri" : $"{triangles} tris";
+				comparisonLabel = $"{depth}   {count}";
+				inactiveLabel = comparisonLabel + "\nSPP inactive";
+			}
+
+			projectionDepth.text = comparison.Submit(trackingFromMesh, projectionTint.Value) ? comparisonLabel : inactiveLabel;
 		}
 
 		private static Mesh CreateTriangle(bool folded)
