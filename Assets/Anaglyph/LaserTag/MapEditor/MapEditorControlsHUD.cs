@@ -192,7 +192,7 @@ namespace Anaglyph.LaserTag.MapEditor
 			Matrix4x4 gripToWorld = Matrix4x4.TRS(transform.position, gripRotation, Vector3.one);
 			Mesh model = left ? leftController : rightController;
 			Material surface = projectCameraFrames
-				? projection.Prepare(left, gripToWorld, ModelToGrip)
+				? projection.Prepare(left, gripToWorld, ModelToGrip, model.bounds)
 				: controllerOccluder;
 			indicators ??= new IndicatorRenderer();
 			indicators.DrawMesh(camera, model, surface,

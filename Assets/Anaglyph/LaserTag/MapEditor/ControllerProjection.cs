@@ -11,6 +11,8 @@ namespace Anaglyph.LaserTag.MapEditor
 	internal sealed class ControllerProjection
 	{
 		private const long MaxCaptureAgeNs = 120_000_000;
+		private const long MaxSnapshotHoldNs = 500_000_000;
+		private const float VisibilityPadding = 0.05f;
 
 		private static readonly int CameraLeft = Shader.PropertyToID("_CameraLeft");
 		private static readonly int CameraRight = Shader.PropertyToID("_CameraRight");
@@ -28,11 +30,15 @@ namespace Anaglyph.LaserTag.MapEditor
 		private readonly Matrix4x4[] modelToLens = new Matrix4x4[2];
 		private readonly Vector4[] intrinsics = new Vector4[2];
 		private readonly (long time, Pose grip)[] samples = new (long, Pose)[24];
+		private readonly Plane[] frustum = new Plane[6];
+		private readonly LensCalibration[] calibration = new LensCalibration[2];
+		private Bounds controllerBounds;
 		private int count;
 		private bool leftHand;
 		private int preparedFrame = -1;
 		private long retryAfter;
 		private long snapshotExposure;
+		private long snapshotAccepted;
 		private bool hasSnapshot;
 		private Matrix4x4 modelToGrip;
 		private Material projected;
@@ -77,7 +83,7 @@ namespace Anaglyph.LaserTag.MapEditor
 			}
 		}
 
-		public Material Prepare(bool left, Matrix4x4 gripToWorld, Matrix4x4 modelToGrip)
+		public Material Prepare(bool left, Matrix4x4 gripToWorld, Matrix4x4 modelToGrip, Bounds modelBounds)
 		{
 			if (Application.platform != RuntimePlatform.Android || !manager || !manager.isActiveAndEnabled ||
 			    PassthroughFrames.ForceCamera2 || !MetaPassthroughCamera.IsActive(manager) ||
@@ -97,6 +103,10 @@ namespace Anaglyph.LaserTag.MapEditor
 			if (leftHand != left) Clear();
 			leftHand = left;
 			this.modelToGrip = modelToGrip;
+			// Both controller models have uniform scale. Allow for motion between input and rendering.
+			Vector3 center = (gripToWorld * modelToGrip).MultiplyPoint3x4(modelBounds.center);
+			float radius = modelBounds.extents.magnitude * modelToGrip.MultiplyVector(Vector3.right).magnitude;
+			controllerBounds = new Bounds(center, Vector3.one * (2 * (radius + VisibilityPadding)));
 			Matrix4x4 grip = MainXRRig.TrackingSpace.worldToLocalMatrix * gripToWorld;
 			samples[count++ % samples.Length] = (HeadPoseHistory.MonotonicNs(), new Pose(grip.GetPosition(), grip.rotation));
 			preparedFrame = Time.frameCount;
@@ -108,7 +118,9 @@ namespace Anaglyph.LaserTag.MapEditor
 			if (preparedFrame != Time.frameCount || camera != MainXRRig.Camera || !camera.stereoEnabled) return;
 			ReleasePair();
 			long now = HeadPoseHistory.MonotonicNs();
-			if (hasSnapshot && (!snapshots[0].IsCreated() || !snapshots[1].IsCreated())) InvalidateSnapshot();
+			if (hasSnapshot && (now - snapshotAccepted > MaxSnapshotHoldNs ||
+			    !snapshots[0].IsCreated() || !snapshots[1].IsCreated())) InvalidateSnapshot();
+			if (!VisibleTo(camera, Camera.StereoscopicEye.Left) && !VisibleTo(camera, Camera.StereoscopicEye.Right)) return;
 			if (now < retryAfter || !pair.TryAcquire(manager, out MetaPassthroughCamera.GpuFrame left,
 				    out MetaPassthroughCamera.GpuFrame right)) return;
 
@@ -149,12 +161,20 @@ namespace Anaglyph.LaserTag.MapEditor
 				RenderTexture.active = previous;
 			}
 			snapshotExposure = exposure;
+			snapshotAccepted = now;
 			hasSnapshot = true;
 			projected.SetMatrixArray(ModelToLens, modelToLens);
 			projected.SetVectorArray(Intrinsics, intrinsics);
 			projected.SetTexture(CameraLeft, snapshots[0]);
 			projected.SetTexture(CameraRight, snapshots[1]);
 			projected.SetFloat(HasPair, 1);
+		}
+
+		private bool VisibleTo(Camera camera, Camera.StereoscopicEye eye)
+		{
+			Matrix4x4 viewProjection = camera.GetStereoProjectionMatrix(eye) * camera.GetStereoViewMatrix(eye);
+			GeometryUtility.CalculateFrustumPlanes(viewProjection, frustum);
+			return GeometryUtility.TestPlanesAABB(frustum, controllerBounds);
 		}
 
 		private bool PrepareEye(int eye, MetaPassthroughCamera.GpuFrame frame, LensPosition lens, Matrix4x4 modelToHead)
@@ -164,8 +184,7 @@ namespace Anaglyph.LaserTag.MapEditor
 			if (!texture || texture.width != image.width || texture.height != image.height || texture.format != image.format)
 			{
 				Vector2Int size = new(image.width, image.height);
-				if (!AndroidCamExtrinsicsHelper.TryFindCameraExtrinsics(manager.currentFacingDirection,
-					    size, lens, out Pose pose, out _)) return false;
+				if (!calibration[eye].TryGet(manager, size, lens, out Pose pose)) return false;
 				headToLens[eye] = Matrix4x4.TRS(pose.position, pose.rotation, Vector3.one).inverse;
 				if (texture) Object.Destroy(texture);
 				cameraImages[eye] = Texture2D.CreateExternalTexture(image.width, image.height, image.format,
