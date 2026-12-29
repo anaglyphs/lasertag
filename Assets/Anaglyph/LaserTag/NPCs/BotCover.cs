@@ -32,6 +32,7 @@ namespace Anaglyph.LaserTag.NPCs
 		private const int Samples = 14;
 		private readonly Position[] shortlist = new Position[3];
 		private readonly Vector3[] corners = new Vector3[12];
+		private Vector3[] objectiveCorners;
 		private readonly RaycastHit[] surfaces = new RaycastHit[8];
 		private static int scanMask, wallMask;
 		public static int ObstacleMask => scanMask | wallMask;
@@ -907,17 +908,36 @@ namespace Anaglyph.LaserTag.NPCs
 
 		private bool AtStop(Position candidate) => Vector3.Distance(origin, candidate.stop) <= 0.09f;
 
+		public bool CanStep(Vector3 feet, Vector3 next, float radius) =>
+			squad.ClearOfPlayers(self, feet, Vector3.MoveTowards(feet, next, 2), radius, true) &&
+			CanTraverse(feet, Vector3.MoveTowards(feet, next, 0.55f));
+
+		public bool SetObjectiveRoute(NavMeshAgent agent, NavMeshPath route)
+		{
+			if (route.status != NavMeshPathStatus.PathComplete) return false;
+			// An objective can be across the entire map, beyond the local cover search.
+			objectiveCorners ??= corners;
+			int length = route.GetCornersNonAlloc(objectiveCorners);
+			while (length == objectiveCorners.Length)
+			{
+				objectiveCorners = new Vector3[length * 2];
+				length = route.GetCornersNonAlloc(objectiveCorners);
+			}
+			return length >= 2 && CanStep(objectiveCorners[0], objectiveCorners[1], 1.35f) &&
+			       RouteClear(objectiveCorners, length, 1.35f) && agent.SetPath(route);
+		}
+
 		public bool SetRoute(NavMeshAgent agent, NavMeshPath route) =>
 			route.status == NavMeshPathStatus.PathComplete &&
-			RouteClear(route.GetCornersNonAlloc(corners), 1.35f) && agent.SetPath(route);
+			RouteClear(corners, route.GetCornersNonAlloc(corners), 1.35f) && agent.SetPath(route);
 
-		private bool RouteClear(int length, float radius)
+		private bool RouteClear(Vector3[] points, int length, float radius)
 		{
-			if (length < 2 || length >= corners.Length) return false;
+			if (length < 2 || length >= points.Length) return false;
 			// A wall collider can change before its cut reaches the NavMesh.
 			for (int i = 1; i < length; i++)
-				if (!squad.ClearOfPlayers(self, corners[i - 1], corners[i], radius) ||
-				    CrossesWall(corners[i - 1], corners[i], StandingHeight * scale)) return false;
+				if (!squad.ClearOfPlayers(self, points[i - 1], points[i], radius) ||
+				    CrossesWall(points[i - 1], points[i], StandingHeight * scale)) return false;
 			return true;
 		}
 
@@ -927,7 +947,7 @@ namespace Anaglyph.LaserTag.NPCs
 			length = 0;
 			if (!agent.CalculatePath(stop, path) || path.status != NavMeshPathStatus.PathComplete) return false;
 			length = path.GetCornersNonAlloc(corners);
-			if (!RouteClear(length, radius)) return false;
+			if (!RouteClear(corners, length, radius)) return false;
 			for (int i = 1; i < length; i++) distance += Vector3.Distance(corners[i - 1], corners[i]);
 			return true;
 		}

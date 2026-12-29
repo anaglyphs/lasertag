@@ -1,4 +1,6 @@
 using Anaglyph.LaserTag.Matches;
+using Anaglyph.LaserTag.Objects.Gameplay.Base;
+using Anaglyph.LaserTag.Objects.Gameplay.Flag;
 using Anaglyph.LaserTag.Player;
 using Anaglyph.LaserTag.Player.Teams;
 using Anaglyph.LaserTag.Weapons;
@@ -16,7 +18,7 @@ namespace Anaglyph.LaserTag.NPCs
 	[RequireComponent(typeof(NavMeshAgent), typeof(TeamOwner))]
 	public sealed class Bot : NetworkBehaviour, IDamageable, IProjectileDamageReceiver
 	{
-		private enum Action { Search, FindGuard, Guard, Plan, Move, Flank, Hide, Peek, Fire, Return, Pinned, Evade }
+		private enum Action { Search, FindGuard, Guard, Plan, Move, Flank, Hide, Peek, Fire, Return, Pinned, Evade, RunFlag }
 
 		[FormerlySerializedAs("hitbox")]
 		[SerializeField] private Transform stance;
@@ -33,6 +35,9 @@ namespace Anaglyph.LaserTag.NPCs
 		private readonly NetworkVariable<Vector3> leftReach = new();
 		private readonly NetworkVariable<Vector3> aimPoint = new();
 		public PlayerAvatar Target => target;
+		public byte Team => teamOwner.Team;
+		public Vector3 Eye => pose.Eyes;
+		public bool IsInFriendlyBase => InFriendlyBase(Eye);
 		public bool IsFlanking => action == Action.Flank;
 		public bool IsCrossing => IsFlanking && plan.hasCover;
 		public bool RecentlyFired => lastFiredAt == target && Time.time - lastFired < 0.35f;
@@ -53,12 +58,13 @@ namespace Anaglyph.LaserTag.NPCs
 		public Vector3 Chest => stance.TransformPoint(0, BotCover.ChestHeight - lowering * 0.7f, 0);
 		public BotCover.Position? Reserved => action switch
 		{
-			Action.Plan or Action.Pinned or Action.FindGuard => null,
+			Action.Plan or Action.Pinned or Action.FindGuard or Action.RunFlag => null,
 			Action.Search => searchGoal,
 			_ => plan
 		};
 		public float Health => health.Value;
 		public float MaxHealth => StartingHealth;
+		public static event System.Action<Bot> Spawned = delegate { };
 		public event System.Action<Bot> Despawned = delegate { };
 
 		public const float CoverSpeed = 4.5f;
@@ -69,6 +75,10 @@ namespace Anaglyph.LaserTag.NPCs
 		private Vector3 enemyBase;
 		private NavMeshAgent agent;
 		private BotSquad squad;
+		private Flag objective;
+		private bool returningFlag;
+		private float nextFlagProbe;
+		private int flagProbe;
 		private BotLearning Learning => squad.Memory.Learning;
 		private BotLearning.Tactic tactic;
 		private Vector3 tacticStart;
@@ -94,8 +104,9 @@ namespace Anaglyph.LaserTag.NPCs
 		private bool waitingToRetryShot;
 		private bool hitPending;
 		private Vector3 hitPosition;
-		private float escapeRemaining, progressUntil;
+		private float previousRemaining, progressUntil;
 		private bool Evading => hitPending || action == Action.Evade;
+		private bool CommittedToRoute => Evading || action == Action.RunFlag;
 		private bool visible, close;
 		private int scanIndex, shotsLeft;
 		private Action action;
@@ -107,8 +118,10 @@ namespace Anaglyph.LaserTag.NPCs
 		private float lowering;
 		private Vector3 currentLean;
 		private readonly RaycastHit[] sightHits = new RaycastHit[24];
-		private Vector3 Eye => pose.Eyes;
 		private Vector3 Gun => stance.TransformPoint(0, BotCover.ShoulderHeight(lowering), 0);
+
+		[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+		private static void Init() => Spawned = delegate { };
 
 		private void Awake()
 		{
@@ -173,6 +186,7 @@ namespace Anaglyph.LaserTag.NPCs
 			pose.enabled = true;
 			renderers = GetComponentsInChildren<Renderer>();
 			renderersShown = null;
+			Spawned.Invoke(this);
 		}
 
 		private void Start()
@@ -279,7 +293,8 @@ namespace Anaglyph.LaserTag.NPCs
 				return;
 			}
 
-			if (squad.WaitingForRespawn && !Evading)
+			if (!Evading && MatchReferee.Settings.pointsPerFlagCapture > 0) PursueFlag();
+			if (squad.WaitingForRespawn && !CommittedToRoute)
 			{
 				if (watching || action is not (Action.FindGuard or Action.Guard)) BeginGuard();
 				if (Time.time >= nextSight)
@@ -311,11 +326,11 @@ namespace Anaglyph.LaserTag.NPCs
 						return;
 					}
 				}
-				else ReactToPlayers();
+				else if (action != Action.RunFlag) ReactToPlayers();
 				AimWeapon();
 			}
 			waitingToRetryShot = false;
-			if (Evading) return;
+			if (CommittedToRoute) return;
 
 			if (action is Action.FindGuard or Action.Guard)
 			{
@@ -549,13 +564,7 @@ namespace Anaglyph.LaserTag.NPCs
 			if (plan.retreatOnly && !arrived)
 			{
 				float remaining = agent.remainingDistance;
-				if (remaining > 0 && remaining < escapeRemaining - 0.08f)
-				{
-					escapeRemaining = remaining;
-					progressUntil = Time.time + 0.55f;
-				}
-				if (Time.time < progressUntil && agent.hasPath && !agent.isPathStale &&
-				    agent.pathStatus == NavMeshPathStatus.PathComplete && NextStepClear())
+				if (MakingProgress(remaining, 0.55f) && NextStepClear())
 				{
 					if (remaining > 0 && remaining < 0.2f && plan.hasCover) crouchDepth.Value = BotCover.Duck;
 					return;
@@ -587,7 +596,7 @@ namespace Anaglyph.LaserTag.NPCs
 		{
 			ChooseTactic(BotLearning.Tactic.Withdraw);
 			ChooseTravelStance(plan.stop, BotCover.Duck, true);
-			escapeRemaining = float.PositiveInfinity;
+			previousRemaining = float.PositiveInfinity;
 			progressUntil = Time.time + 0.55f;
 		}
 
@@ -640,16 +649,135 @@ namespace Anaglyph.LaserTag.NPCs
 			deadline = Time.time + 1.8f;
 		}
 
-		private bool NextStepClear()
-		{
-			Vector3 feet = transform.position;
-			Vector3 next = agent.steeringTarget;
-			return squad.ClearOfPlayers(this, feet, Vector3.MoveTowards(feet, next, 2), IsFlanking ? 1.8f : 1.35f, true) &&
-			       cover.CanTraverse(feet, Vector3.MoveTowards(feet, next, 0.55f));
-		}
+		private bool NextStepClear() =>
+			cover.CanStep(transform.position, agent.steeringTarget, IsFlanking ? 1.8f : 1.35f);
 
 		private bool MoveTo(Vector3 point) =>
 			agent.CalculatePath(point, path) && cover.SetRoute(agent, path);
+
+		private bool MoveToObjective(Vector3 point) =>
+			agent.CalculatePath(point, path) && cover.SetObjectiveRoute(agent, path);
+
+		private bool InFriendlyBase(Vector3 eye)
+		{
+			foreach (Base home in Base.AllBases)
+				if (home && home.isActiveAndEnabled && home.Team == Team && home.Contains(eye)) return true;
+			return false;
+		}
+
+		public bool CanReachFlag(Flag flag) => CanReachFlag(flag, Chest, Eye);
+
+		private bool CanReachFlag(Flag flag, Vector3 chest, Vector3 eye)
+		{
+			if (!flag.Contains(chest) || InFriendlyBase(eye)) return false;
+			Vector3 pole = flag.transform.position;
+			pole.y = chest.y;
+			return cover.Clear(chest, pole);
+		}
+
+		public bool IsRunnerFor(Flag flag) => IsSpawned && IsOwner && objective == flag && squad.FlagRunner == this;
+
+		private void PursueFlag()
+		{
+			if (squad.FlagRunner && squad.FlagRunner != this) return;
+
+			bool carrying = objective && objective.BotHolder == this;
+			bool approaching = objective && !returningFlag && objective.AvailableTo(Team);
+			if ((carrying && IsInFriendlyBase) || (approaching && objective.TryTake(this)))
+			{
+				if (agent.hasPath) agent.ResetPath();
+				return;
+			}
+
+			if (action == Action.RunFlag)
+			{
+				if ((approaching || carrying && returningFlag) && MakingProgress(agent.remainingDistance, 1) &&
+				    (Time.time < nextSight || NextStepClear())) return;
+				agent.ResetPath();
+				action = Action.Search;
+				deadline = 0;
+			}
+			if (carrying && !returningFlag)
+			{
+				flagProbe = 0;
+				nextFlagProbe = 0;
+			}
+			returningFlag = carrying;
+			if (!carrying && squad.FlagRunner == this)
+			{
+				objective = null;
+				squad.FlagRunner = null;
+			}
+
+			// Try the center, then alternate approaches if the scan or another player blocks it.
+			if (Time.time < nextFlagProbe) return;
+			nextFlagProbe = Time.time + 0.5f;
+			int probe = flagProbe++ % 9;
+			Vector3 offset = probe == 0 ? Vector3.zero : Quaternion.Euler(0, 45 * probe, 0) * Vector3.forward;
+			if (carrying)
+			{
+				foreach (Base home in Base.AllBases)
+				{
+					if (!home || !home.isActiveAndEnabled || home.Team != Team ||
+					    !TryObjectiveFloor(home.transform.position + offset * 0.8f, out Vector3 floor) ||
+					    !home.Contains(floor + Vector3.up * (BotCover.EyeHeight * BodyScale)) || !MoveToObjective(floor)) continue;
+					BeginFlagRun(objective);
+					return;
+				}
+				return;
+			}
+
+			foreach (Flag flag in Flag.AllFlags)
+			{
+				if (!flag.AvailableTo(Team)) continue;
+				if (CanReachFlag(flag))
+				{
+					agent.ResetPath();
+					BeginFlagRun(flag);
+					return;
+				}
+				if (!TryObjectiveFloor(flag.transform.position + offset * 0.38f, out Vector3 floor) ||
+				    !CanReachFlag(flag, floor + Vector3.up * (BotCover.ChestHeight * BodyScale),
+					    floor + Vector3.up * (BotCover.EyeHeight * BodyScale)) || !MoveToObjective(floor)) continue;
+				BeginFlagRun(flag);
+				return;
+			}
+		}
+
+		private bool TryObjectiveFloor(Vector3 point, out Vector3 floor)
+		{
+			if (!BotCover.TryFloorBelow(point + Vector3.up, out floor))
+			{
+				if (!NavMesh.SamplePosition(point, out NavMeshHit hit, 1.25f, NavMesh.AllAreas)) return false;
+				floor = hit.position;
+			}
+			return cover.CanStand(floor);
+		}
+
+		private void BeginFlagRun(Flag flag)
+		{
+			if (IsCrossing) squad.EndCrossing(this, false);
+			ResetStance();
+			ChooseTactic(BotLearning.Tactic.Approach);
+			plan = default;
+			searchGoal = null;
+			action = Action.RunFlag;
+			objective = flag;
+			squad.FlagRunner = this;
+			previousRemaining = float.PositiveInfinity;
+			progressUntil = Time.time + 1;
+		}
+
+		private bool MakingProgress(float remaining, float timeout)
+		{
+			if (remaining > 0 && remaining < previousRemaining - 0.08f)
+			{
+				previousRemaining = remaining;
+				progressUntil = Time.time + timeout;
+			}
+			return Time.time < progressUntil && agent.hasPath && !agent.isPathStale &&
+			       agent.pathStatus == NavMeshPathStatus.PathComplete;
+		}
 
 		private void BeginGuard()
 		{
@@ -920,7 +1048,7 @@ namespace Anaglyph.LaserTag.NPCs
 					peeks = ChoosePeeks();
 					Step(Action.Peek, plan.peek);
 				}
-				else if ((switched || (!visible && action == Action.Search) || (close && IsFlanking)) && !Evading) Plan();
+				else if ((switched || (!visible && action == Action.Search) || (close && IsFlanking)) && !CommittedToRoute) Plan();
 				visible = true;
 			}
 			else if (nearby)
@@ -931,7 +1059,7 @@ namespace Anaglyph.LaserTag.NPCs
 				visible = false;
 				aim = forecastHead = nearby.HeadCenter;
 				prediction.Remember(aim, Time.time);
-				if (replan && !Evading) Plan();
+				if (replan && !CommittedToRoute) Plan();
 			}
 			else
 			{
@@ -939,7 +1067,7 @@ namespace Anaglyph.LaserTag.NPCs
 				    !target.IsRoundParticipant || target.Team == teamOwner.Team || prediction.Age >= BotPrediction.MemorySeconds))
 				{
 					target = null;
-					if (Evading)
+					if (CommittedToRoute)
 					{
 						visible = false;
 						return;
@@ -957,7 +1085,7 @@ namespace Anaglyph.LaserTag.NPCs
 				}
 				visible = false;
 
-				if (!Evading) TakeReport();
+				if (!CommittedToRoute) TakeReport();
 			}
 		}
 

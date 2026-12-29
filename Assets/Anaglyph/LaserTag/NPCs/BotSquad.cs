@@ -46,6 +46,7 @@ namespace Anaglyph.LaserTag.NPCs
 		private float nextSample;
 		public BotMemory Memory { get; } = new();
 		public bool WaitingForRespawn { get; private set; }
+		public Bot FlagRunner { get; set; }
 
 		public BotSquad(List<Bot> bots) => this.bots = bots;
 
@@ -54,6 +55,7 @@ namespace Anaglyph.LaserTag.NPCs
 			Memory.Learning.ClearShots();
 			tracks.Clear();
 			WaitingForRespawn = false;
+			FlagRunner = null;
 			nextSample = 0;
 		}
 
@@ -74,6 +76,7 @@ namespace Anaglyph.LaserTag.NPCs
 
 		public void ForgetObserver(Bot observer)
 		{
+			if (FlagRunner == observer) FlagRunner = null;
 			foreach (Track track in tracks.Values) track.personal.Remove(observer);
 		}
 

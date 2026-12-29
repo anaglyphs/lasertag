@@ -14,34 +14,26 @@ namespace Anaglyph.LaserTag.Objects.Gameplay.Flag
 
 		private void OnEnable()
 		{
-			flag.Taken += OnTaken;
-			flag.Captured += OnCaptured;
+			flag.Taken += HandleTake;
+			flag.Captured += HandleCapture;
 		}
 
 		private void OnDisable()
 		{
-			flag.Taken -= OnTaken;
-			flag.Captured -= OnCaptured;
+			flag.Taken -= HandleTake;
+			flag.Captured -= HandleCapture;
 		}
 
-		private void OnTaken(PlayerAvatar holder)
+		private void HandleTake(byte team, Vector3 position)
 		{
-			if (PlayerAvatar.Local?.Team != holder.Team)
-			{
-				Vector3 pos = holder.HeadTransform.position;
-				AudioPool.Play(enemyStoleFlag, pos, priority: SoundPriority.Important);
-			}
+			if (PlayerAvatar.Local?.Team != team)
+				AudioPool.Play(enemyStoleFlag, position, priority: SoundPriority.Important);
 		}
 
-		private void OnCaptured(PlayerAvatar holder)
+		private void HandleCapture(byte team, Vector3 position)
 		{
-			Vector3 pos = holder.HeadTransform.position;
-			AudioClip sfx = scored;
-
-			if (PlayerAvatar.Local && PlayerAvatar.Local?.Team != holder.Team)
-				sfx = enemyCapturedFlag;
-
-			AudioPool.Play(sfx, pos, priority: SoundPriority.Important);
+			AudioClip clip = PlayerAvatar.Local && PlayerAvatar.Local.Team != team ? enemyCapturedFlag : scored;
+			AudioPool.Play(clip, position, priority: SoundPriority.Important);
 		}
 	}
 }
