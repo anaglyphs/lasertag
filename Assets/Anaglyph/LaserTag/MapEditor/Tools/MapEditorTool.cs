@@ -50,15 +50,19 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 
 		private static readonly List<MapEditorTool> tools = new();
 
-		/// <summary>The tool in the player's dominant hand; the other hand's tool only grabs and deletes.</summary>
+		/// <summary>Prefer the dominant hand when tracked. Finish a drag or wall with the hand that started it.</summary>
 		public static MapEditorTool DominantHand
 		{
 			get
 			{
+				MapEditorTool selected = null;
 				foreach (MapEditorTool tool in tools)
-					if (tool.Hand != null && tool.Hand.Handedness == Dominance.Hand)
-						return tool;
-				return null;
+				{
+					if (!tool.isActiveAndEnabled || !tool.handSubject.IsTracking) continue;
+					if (tool.triggerIsHeld || tool.wallTip != 0) return tool;
+					if (selected == null || tool.Hand.Handedness == Dominance.Hand) selected = tool;
+				}
+				return selected;
 			}
 		}
 
@@ -125,6 +129,7 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 		private const float ScreenWidthsPerFullTurn = 1;
 		// a finger that travels farther than this is swiping, not tapping
 		private const float TapTravelInches = 0.08f;
+		private bool wasTracking;
 		private bool triggerIsHeld;
 		private bool carryingWithTrigger;
 		private float fingerTravelPixels;
@@ -186,6 +191,7 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 
 		private void OnEnable()
 		{
+			lineRenderer.enabled = false;
 			Dominance.Changed += OnDominanceChanged;
 			SpaceManager.MapChanged += ForgetWallWork;
 		}
@@ -194,13 +200,19 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 		{
 			Dominance.Changed -= OnDominanceChanged;
 			SpaceManager.MapChanged -= ForgetWallWork;
+			StopEditing();
+			WallsView.Instance?.HidePreview();
+		}
+
+		private void StopEditing()
+		{
+			wasTracking = false;
 			triggerIsHeld = false;
 			carryingWithTrigger = false;
 			StopWall();
 			TryLetGo();
-			WallsView.Instance?.HidePreview();
 			WallsView.Instance?.SetHover(this, 0);
-
+			lineRenderer.enabled = false;
 			preview?.Root.SetActive(false);
 		}
 
@@ -514,9 +526,19 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 
 		private void LateUpdate()
 		{
-			if (triggerIsHeld && HandIsTheScreen) TurnWithFingerSwipe();
-
 			Trigger = TriggerAction.None;
+			if (!handSubject.IsTracking)
+			{
+				if (wasTracking || triggerIsHeld || IsGrabbing)
+				{
+					StopEditing();
+					if (DominantHand == null) WallsView.Instance?.HidePreview();
+				}
+				return;
+			}
+
+			wasTracking = true;
+			if (triggerIsHeld && HandIsTheScreen) TurnWithFingerSwipe();
 			if (IsGrabbing) Carry();
 			RaycastHit hit = default;
 			bool didHit = !IsGrabbing && Raycast(out hit);
@@ -644,7 +666,7 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 
 		private void OnBackInput(InputAction.CallbackContext context)
 		{
-			if (!isActiveAndEnabled || !context.performed) return;
+			if (!isActiveAndEnabled || !context.performed || !handSubject.IsTracking) return;
 			TryDelete();
 		}
 
@@ -653,7 +675,7 @@ namespace Anaglyph.LaserTag.MapEditor.Tools
 			if (!isActiveAndEnabled || triggerIsHeld)
 				return;
 
-			if (context.performed)
+			if (context.performed && handSubject.IsTracking)
 				TryGrab();
 			else if (context.canceled && IsGrabbing)
 				TryLetGo();
