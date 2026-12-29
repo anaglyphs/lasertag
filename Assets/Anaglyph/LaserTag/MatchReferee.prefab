@@ -187,12 +187,14 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 6746f6a803c834296b1f430ccde42a7d, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Anaglyph.Lasertag::Anaglyph.LaserTag.Weapons.HitSounds
+  m_EditorClassIdentifier: Anaglyph.Lasertag::Anaglyph.Lasertag.HitSounds
   hitClips:
-  - {fileID: 8300000, guid: d1883b2aabe84dd9ac6d5fe2dfabad9c, type: 3}
-  killClip: {fileID: 8300000, guid: 1a64add41be2467daa466ec3bbf43fac, type: 3}
-  pitchAtFullHealth: 1.15
-  pitchAtNoHealth: 0.9
+  - {fileID: 8300000, guid: ff0f4269cb98148eb973dae24357cc29, type: 3}
+  - {fileID: 8300000, guid: 0b6c8d45cf5304d7f931cdf41c454b64, type: 3}
+  - {fileID: 8300000, guid: b9e5928cf77d743f4890564fb5774074, type: 3}
+  - {fileID: 8300000, guid: ac4db73af2d5b4c08a58bc1cd5ce93f7, type: 3}
+  pitchAtFullHealth: 5
+  pitchAtNoHealth: 1
   audioSource: {fileID: 1857034540609150071}
 --- !u!82 &1857034540609150071
 AudioSource:
@@ -206,7 +208,7 @@ AudioSource:
   OutputAudioMixerGroup: {fileID: 0}
   m_audioClip: {fileID: 0}
   m_Resource: {fileID: 0}
-  m_PlayOnAwake: 0
+  m_PlayOnAwake: 1
   m_Volume: 1
   m_Pitch: 1
   Loop: 0

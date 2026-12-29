@@ -1,41 +1,39 @@
-using Anaglyph.LaserTag.Weapons.Bullets;
 using UnityEngine;
 
 namespace Anaglyph.LaserTag.Weapons
 {
-	/// <summary>Plays shooter-only hit and kill confirmations with the local marker.</summary>
+	// Plays a hit confirmation for the local player's own shots, pitched by how much health
+	// the target has left. Nobody else hears it.
 	[RequireComponent(typeof(AudioSource))]
 	public class HitSounds : MonoBehaviour
 	{
 		[SerializeField] private AudioClip[] hitClips;
-		[SerializeField] private AudioClip killClip;
-		[SerializeField] private float pitchAtFullHealth = 1.15f;
-		[SerializeField] private float pitchAtNoHealth = 0.9f;
+
+		[Tooltip("Pitch when the target still has full health.")]
+		[SerializeField] private float pitchAtFullHealth = 0.8f;
+
+		[Tooltip("Pitch when the shot leaves the target with nothing left.")]
+		[SerializeField] private float pitchAtNoHealth = 1.6f;
+
 		[SerializeField] private AudioSource audioSource;
 
-		private HitMarker marker;
+		private void OnEnable() => IDamageable.DamageDealt += OnDamageDealt;
 
-		private void Start()
-		{
-			marker = BulletPool.Instance.HitMarker;
-			marker.Shown += HandleMarker;
-		}
+		private void OnDisable() => IDamageable.DamageDealt -= OnDamageDealt;
 
-		private void OnEnable()
+		private void OnDamageDealt(Vector3 position, IDamageable target, IDamageable.Data data)
 		{
-			if (didStart) marker.Shown += HandleMarker;
-		}
+			float normalizedHealth = target.Health / target.MaxHealth;
+			
+			// already reflects this hit - the avatar drops its health locally before this fires
+			// pitch lives on the source, so this retunes shots that are still ringing out
+			audioSource.pitch = Mathf.Lerp(pitchAtNoHealth, pitchAtFullHealth, normalizedHealth);
+			
+			int i = Random.Range(0, hitClips.Length);
+			
+			AudioClip clip = hitClips[i];
 
-		private void OnDisable()
-		{
-			if (didStart) marker.Shown -= HandleMarker;
-		}
-
-		private void HandleMarker(bool killed, float healthFraction)
-		{
-			audioSource.pitch = killed ? 1 : Mathf.Lerp(pitchAtNoHealth, pitchAtFullHealth, healthFraction);
-			audioSource.clip = killed ? killClip : hitClips[Random.Range(0, hitClips.Length)];
-			audioSource.Play();
+			audioSource.PlayOneShot(clip);
 		}
 	}
 }
