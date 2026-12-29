@@ -222,7 +222,12 @@ namespace Anaglyph.XR.SharedSpaces
 		public event System.Action PlaceUnfamiliar = delegate { };
 
 		/// <summary>The current frame is still in use. Keep looking even in an unfamiliar place.</summary>
-		public bool KeepFrame { get; set; }
+		public bool KeepFrame
+		{
+			get => alignment.KeepFrame;
+			set => alignment.KeepFrame = value;
+		}
+
 		public VisualLocalizationResult LastResult { get; private set; }
 		public string LastOutcome => log.LastOutcome;
 
@@ -804,6 +809,12 @@ namespace Anaglyph.XR.SharedSpaces
 				// with no views to find it by, what an earlier founding left here is in a frame no one holds
 				if (startsOver && localizer.Map.Count == 0)
 				{
+					if (KeepFrame)
+					{
+						standIn.Withdraw();
+						return;
+					}
+
 					ClearMap();
 					ClearScan();
 				}
@@ -815,7 +826,7 @@ namespace Anaglyph.XR.SharedSpaces
 			FrameStandIn.Assignment named = standIn.Current;
 			bool nothingToAlignTo = TrackingReady && standIn.IsThisHeadset && alignment.CurrentPhase == Phase.Searching && SeesByCamera &&
 			                        mapSync.HasHostMap && mapSync.HostEpoch == named.mapEpoch && localizer.Map.Count == 0;
-			if (!nothingToAlignTo) return;
+			if (!nothingToAlignTo || KeepFrame) return;
 			if (foundedMapEpoch != named.mapEpoch) FoundFrame(named.mapEpoch);
 			else if (Time.unscaledTime >= nextFrameLostReport)
 			{

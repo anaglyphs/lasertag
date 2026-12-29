@@ -54,6 +54,7 @@ namespace Anaglyph.XR.SharedSpaces
 			{
 				if (currentPhase == value) return;
 				currentPhase = value;
+				if (value != Phase.Relocalizing) waitingForMap = false;
 				PhaseChanged.Invoke(value);
 			}
 		}
@@ -72,6 +73,8 @@ namespace Anaglyph.XR.SharedSpaces
 
 		public bool IsRunning => CurrentPhase != Phase.Stopped;
 
+		internal bool KeepFrame { get; set; }
+		private bool waitingForMap;
 		private bool alignmentApplied;
 
 		// where the alignment says the tracking space belongs. Identical for the authority
@@ -223,10 +226,12 @@ namespace Anaglyph.XR.SharedSpaces
 			// with a timeout. A recenter without a usable map has no such deadline.
 			if (!waitForCamera && !canRelocalize())
 			{
-				Debug.Log($"{logTag} {why} with no map to relocalize against: {(SyncBus.IsAuthority ? "re-anchoring" : "searching again")}");
-				FrameAbandoned.Invoke();
-				EnterRole();
-				return false;
+				if (!SyncBus.IsAuthority || !KeepFrame)
+				{
+					AbandonAlignment($"{why} with no map to relocalize against");
+					return false;
+				}
+				waitingForMap = true;
 			}
 
 			CurrentPhase = Phase.Relocalizing;
@@ -254,6 +259,16 @@ namespace Anaglyph.XR.SharedSpaces
 		/// <summary>Call every frame: relocalizes once the colocator loses an alignment this produced.</summary>
 		public void Update()
 		{
+			if (waitingForMap && !KeepFrame)
+			{
+				waitingForMap = false;
+				if (!canRelocalize())
+				{
+					FrameAbandoned.Invoke();
+					EnterRole();
+				}
+			}
+
 			// the colocator reports Lost until its next fit applies a fresh alignment,
 			// so a loss only counts once the alignment we last produced was in use
 			if (Colocator.Instance == null) return;
