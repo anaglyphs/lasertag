@@ -219,7 +219,7 @@ namespace Anaglyph.LaserTag.Interface
 			bindings.Navigation(sessionNavigation, HandlePaletteNavigation);
 			bindings.Navigation(gameNavigation, HandlePaletteNavigation);
 			NavView matchNavigation = Require<NavView>(matchPage, "match-nav");
-			mapTransition = new MapPaletteTransition(matchPage, matchNavigation);
+			mapTransition = new MapPaletteTransition(gameNavigation, matchNavigation);
 			bindings.Navigation(matchNavigation, page =>
 			{
 				if (SessionVisible && MatchSelected) mapTransition.Begin(page, OnScreen);

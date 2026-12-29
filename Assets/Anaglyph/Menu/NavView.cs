@@ -41,6 +41,7 @@ namespace Anaglyph.Menu
 		private readonly IVisualElementScheduledItem transitionTick;
 		private readonly List<VisualElement> suspendedFocus = new();
 		private readonly HashSet<int> pointersOver = new();
+		private bool inputSuspended;
 		private NavPage outgoingPage;
 		private Vector2 incomingStart;
 		private Vector2 outgoingEnd;
@@ -639,7 +640,18 @@ namespace Anaglyph.Menu
 				SuspendFocus(element.hierarchy[i]);
 		}
 
-		private void ReleasePagePointers(NavPage page)
+		public void SetInputSuspended(bool suspended)
+		{
+			if (inputSuspended == suspended) return;
+			inputSuspended = suspended;
+			if (!suspended || panel == null) return;
+
+			ReleasePagePointers(this);
+			if (focusController?.focusedElement is VisualElement focused && (focused == this || Contains(focused)))
+				focused.Blur();
+		}
+
+		private void ReleasePagePointers(VisualElement page)
 		{
 			for (int id = 0; id < PointerId.maxPointers; id++)
 				if (panel.GetCapturingElement(id) is VisualElement captured &&
@@ -655,22 +667,27 @@ namespace Anaglyph.Menu
 			return false;
 		}
 
+		private bool BlocksInput(IEventHandler target) =>
+			inputSuspended || panel?.contextType == ContextType.Player && TargetsInactivePage(target);
+
 		private void FilterPageInput(EventBase evt)
 		{
-			if (panel?.contextType != ContextType.Player || !TargetsInactivePage(evt.target)) return;
+			if (!BlocksInput(evt.target)) return;
 			focusController?.IgnoreEvent(evt);
 			evt.StopImmediatePropagation();
 		}
 
 		private void OnPointerCaptured(PointerCaptureEvent evt)
 		{
-			if (panel?.contextType == ContextType.Player && TargetsInactivePage(evt.target))
+			if (BlocksInput(evt.target))
 				evt.target.ReleasePointer(evt.pointerId);
 		}
 
 		private void OnPageFocused(FocusInEvent evt)
 		{
-			if (panel?.contextType == ContextType.Player && TargetsInactivePage(evt.target))
+			if (inputSuspended && evt.target is VisualElement focused)
+				focused.Blur();
+			else if (panel?.contextType == ContextType.Player && TargetsInactivePage(evt.target))
 				CurrentPage?.Focus();
 		}
 

@@ -294,11 +294,6 @@
 	--nav-transition-duration-ms: 120;
 }
 
-/* Input is suspended while Map moves. The animation controls the fade. */
-.main-menu #match-session-page.unity-disabled {
-	opacity: 1;
-}
-
 .main-menu.back-page {
 	padding-left: var(--back-gutter);
 	padding-right: var(--back-gutter);

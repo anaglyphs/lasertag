@@ -8,7 +8,7 @@ namespace Anaglyph.LaserTag.Interface
 	/// <summary>Crossfades the two pages while the document travels to or from the hand.</summary>
 	internal sealed class MapPaletteTransition
 	{
-		private readonly NavPage session;
+		private readonly NavView gameNavigation;
 		private readonly NavView navigation;
 		private readonly NavPage match;
 		private readonly NavPage palette;
@@ -18,9 +18,9 @@ namespace Anaglyph.LaserTag.Interface
 		private float startOpacity;
 		private float elapsed;
 
-		public MapPaletteTransition(NavPage session, NavView navigation)
+		public MapPaletteTransition(NavView gameNavigation, NavView navigation)
 		{
-			this.session = session;
+			this.gameNavigation = gameNavigation;
 			this.navigation = navigation;
 			match = navigation.GetPage(navigation.FirstPageName);
 			palette = navigation.GetPage(MatchObjectsBinder.PageName);
@@ -33,10 +33,10 @@ namespace Anaglyph.LaserTag.Interface
 			NavPage previous = opening ? match : palette;
 			startOpacity = outgoing != null ? palette.style.opacity.value : opening ? 0 : 1;
 			Finish();
-			if ((!opening && next != match) || !session.enabledSelf || !(previous.layout.width > 0)) return;
+			if ((!opening && next != match) || !gameNavigation.enabledInHierarchy || !(previous.layout.width > 0)) return;
 
 			outgoing = previous;
-			session.SetEnabled(false);
+			gameNavigation.SetInputSuspended(true);
 			// Navigation hides Back as soon as the history entry is popped.
 			if (!opening) back.style.display = DisplayStyle.Flex;
 			if (onScreen)
@@ -47,7 +47,8 @@ namespace Anaglyph.LaserTag.Interface
 				outgoing.style.width = phoneBounds.width;
 				outgoing.style.height = phoneBounds.height;
 			}
-			outgoing.AddToClassList("map-fade-out");
+			outgoing.style.position = Position.Absolute;
+			outgoing.style.left = outgoing.style.right = outgoing.style.top = outgoing.style.bottom = 0;
 			outgoing.style.display = DisplayStyle.Flex;
 			elapsed = 0;
 			ApplyOpacity(startOpacity);
@@ -79,9 +80,9 @@ namespace Anaglyph.LaserTag.Interface
 		{
 			if (outgoing == null) return;
 			navigation.UnregisterCallback<GeometryChangedEvent>(KeepPhoneBounds);
-			outgoing.style.left = outgoing.style.top = StyleKeyword.Null;
+			outgoing.style.position = StyleKeyword.Null;
+			outgoing.style.left = outgoing.style.right = outgoing.style.top = outgoing.style.bottom = StyleKeyword.Null;
 			outgoing.style.width = outgoing.style.height = StyleKeyword.Null;
-			outgoing.RemoveFromClassList("map-fade-out");
 			if (navigation.CurrentPage != outgoing)
 			{
 				outgoing.style.display = DisplayStyle.None;
@@ -89,7 +90,7 @@ namespace Anaglyph.LaserTag.Interface
 			}
 			match.style.opacity = palette.style.opacity = StyleKeyword.Null;
 			MapEditor.MapEditor.SetScanFade(null);
-			session.SetEnabled(true);
+			gameNavigation.SetInputSuspended(false);
 			outgoing = null;
 		}
 	}

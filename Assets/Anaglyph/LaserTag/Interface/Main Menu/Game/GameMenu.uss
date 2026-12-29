@@ -2,14 +2,6 @@
 	--nav-transition-duration-ms: 0;
 }
 
-.map-fade-out {
-	position: absolute;
-	left: 0;
-	right: 0;
-	top: 0;
-	bottom: 0;
-}
-
 .main-menu.player-match {
 	margin: var(--heading-overlap) 49px 0;
 	padding-bottom: 0;
