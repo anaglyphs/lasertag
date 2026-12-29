@@ -22,10 +22,46 @@ namespace Anaglyph.LaserTag.Maps
 		private const string PrivateSuffix = ".private.json";
 		private const string VisualMapExtension = ".vmap";
 		private const string EnvScanExtension = ".envscan";
+		private const string BackupSuffix = ".replace-backup";
 
 		public string Directory { get; }
 
-		public SpaceStore(string directory) => Directory = directory ?? throw new ArgumentNullException(nameof(directory));
+		public SpaceStore(string directory)
+		{
+			Directory = directory ?? throw new ArgumentNullException(nameof(directory));
+			RecoverInterruptedReplacements();
+		}
+
+		private void RecoverInterruptedReplacements()
+		{
+			if (!System.IO.Directory.Exists(Directory)) return;
+			string[] backups;
+			try
+			{
+				backups = System.IO.Directory.GetFiles(Directory, "*" + BackupSuffix);
+			}
+			catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+			{
+				Debug.LogException(e);
+				return;
+			}
+			foreach (string backup in backups)
+			{
+				string path = backup.Substring(0, backup.Length - BackupSuffix.Length);
+				if (Path.GetFileName(path) != VocabularyFile &&
+					(!Space.ValidId(Path.GetFileNameWithoutExtension(path)) ||
+					 Path.GetExtension(path) is not (".json" or VisualMapExtension or EnvScanExtension))) continue;
+				try
+				{
+					if (!File.Exists(path)) File.Move(backup, path);
+					else File.Delete(backup);
+				}
+				catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+				{
+					Debug.LogException(e);
+				}
+			}
+		}
 
 		/// <summary>Every space is kept, whatever is in it: for simulation, whose spaces are only ever visual maps.</summary>
 		public bool KeepsEverySpace { get; set; }
@@ -123,7 +159,7 @@ namespace Anaglyph.LaserTag.Maps
 			if (!Space.ValidId(id)) return false;
 			bool success = DeleteVisualMap(id);
 			success &= DeleteWithTemps(id, EnvScanExtension);
-			foreach (string path in new[] { SpacePath(id), SpacePath(id) + ".tmp", PrivatePath(id), PrivatePath(id) + ".tmp" })
+			foreach (string path in new[] { SpacePath(id) + BackupSuffix, SpacePath(id), SpacePath(id) + ".tmp", PrivatePath(id), PrivatePath(id) + ".tmp" })
 				success &= TryDelete(path);
 			return success;
 		}
@@ -151,7 +187,9 @@ namespace Anaglyph.LaserTag.Maps
 
 		private bool DeleteWithTemps(string id, string extension)
 		{
-			bool success = TryDelete(Path.Combine(Directory, id + extension));
+			string path = Path.Combine(Directory, id + extension);
+			bool success = TryDelete(path + BackupSuffix);
+			success &= TryDelete(path);
 			if (!System.IO.Directory.Exists(Directory)) return success;
 			try
 			{
@@ -202,10 +240,22 @@ namespace Anaglyph.LaserTag.Maps
 				File.Replace(temp, path, null);
 				return;
 			}
-			catch (Exception e) when (e is PlatformNotSupportedException or NotSupportedException ||
-				e is IOException && File.Exists(temp) && File.Exists(path)) { }
-			File.Delete(path);
-			File.Move(temp, path);
+			catch (NotSupportedException)
+			{
+				// Both renames stay on the same volume. A restart between them restores the old file.
+				string backup = path + BackupSuffix;
+				File.Move(path, backup);
+				try
+				{
+					File.Move(temp, path);
+				}
+				catch
+				{
+					if (!File.Exists(path)) File.Move(backup, path);
+					throw;
+				}
+				TryDelete(backup);
+			}
 		}
 	}
 }
