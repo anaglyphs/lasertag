@@ -50,6 +50,8 @@ namespace Anaglyph.LaserTag.MapEditor
 		private IndicatorRenderer indicators;
 		private bool projectionRequested;
 		private Color? projectionTint;
+		private Label projectionDepth;
+		private double? comparisonStart;
 
 		private void Awake()
 		{
@@ -79,6 +81,7 @@ namespace Anaglyph.LaserTag.MapEditor
 			deleteLabel = HUDElement.Require<Label>(this, "delete-callout");
 			triggerLabel = HUDElement.Require<Label>(this, "trigger-callout");
 			gripLabel = HUDElement.Require<Label>(this, "grip-callout");
+			projectionDepth = HUDElement.Require<Label>(this, "projection-depth");
 
 			HUDElement.SetDisplayed(controls, false);
 			HUDElement.SetDisplayed(callouts, false);
@@ -100,6 +103,7 @@ namespace Anaglyph.LaserTag.MapEditor
 
 		private void StopProjection()
 		{
+			EndDepthComparison();
 			if (!projectionRequested) return;
 			PassthroughStylingFeature.ClearProjectedSurface();
 			projectionRequested = false;
@@ -148,18 +152,54 @@ namespace Anaglyph.LaserTag.MapEditor
 			}
 
 			HUDElement.SetDisplayed(controls, false);
+			bool left = hand.Handedness == Handedness.Left;
+			Mesh controllerMesh = left ? leftController : rightController;
+			if (projectionTint.HasValue && controller.primaryButton.isPressed)
+			{
+				ShowDepthComparison(controllerMesh);
+				return;
+			}
+
+			EndDepthComparison();
 			HUDElement.SetDisplayed(callouts, true);
 			Pose panel = HandHUDPositioner.PoseBesideHand(hand, 0);
 			transform.SetPositionAndRotation(panel.position, panel.rotation);
-			DrawControls(hand, controller);
+			DrawControls(hand, controller, controllerMesh, left);
 		}
 
-		private void DrawControls(HandInput hand, TouchPlus controller)
+		private void ShowDepthComparison(Mesh controllerMesh)
+		{
+			comparisonStart ??= Time.unscaledTimeAsDouble;
+			bool near = (Time.unscaledTimeAsDouble - comparisonStart.Value) % 4.0 < 2.0;
+			float distance = near ? 0.3f : 2f;
+			float scale = distance / 0.3f;
+			Transform head = MainXRRig.Camera.transform;
+
+			// Scale about the viewer so every vertex stays on the same center-eye ray.
+			Quaternion rotation = head.localRotation * Quaternion.Euler(-90, 0, 0);
+			Vector3 center = head.localPosition + head.localRotation * Vector3.forward * distance;
+			Vector3 grip = center - rotation * ModelToGrip.MultiplyPoint3x4(controllerMesh.bounds.center) * scale;
+			projectionRequested = true;
+			bool submitted = PassthroughStylingFeature.ProjectSurface(controllerMesh, ModelToGrip,
+				new Pose(grip, rotation), scale, projectionTint);
+
+			HUDElement.SetDisplayed(callouts, false);
+			HUDElement.SetDisplayed(projectionDepth, true);
+			transform.SetPositionAndRotation(head.TransformPoint(0, 0.21f, 0.8f), head.rotation);
+			projectionDepth.text = !submitted ? "SPP inactive" : near ? "30 cm" : "2 m";
+		}
+
+		private void EndDepthComparison()
+		{
+			if (!comparisonStart.HasValue) return;
+			comparisonStart = null;
+			HUDElement.SetDisplayed(projectionDepth, false);
+		}
+
+		private void DrawControls(HandInput hand, TouchPlus controller, Mesh controllerMesh, bool left)
 		{
 			Camera camera = MainXRRig.Camera;
 			Quaternion gripRotation = camera.transform.parent.rotation * hand.Rotation;
-			bool left = hand.Handedness == Handedness.Left;
-			Mesh controllerMesh = left ? leftController : rightController;
 			if (PassthroughStylingFeature.SupportsProjection)
 			{
 				projectionRequested = true;

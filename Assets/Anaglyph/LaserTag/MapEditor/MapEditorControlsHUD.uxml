@@ -1,6 +1,7 @@
 <ui:UXML xmlns:ui="UnityEngine.UIElements" editor-extension-mode="False">
     <Style src="project://database/Assets/Anaglyph/LaserTag/Interface/LaserTagStyle.uss?fileID=7433441132597879392&amp;guid=9bde092a3b54b4999a5046033ab19531&amp;type=3#LaserTagStyle"/>
     <Style src="project://database/Assets/Anaglyph/LaserTag/Interface/Main%20Menu/MainMenu.uss?fileID=7433441132597879392&amp;guid=c1815c0a509a844d382b6283cc18494d&amp;type=3#MainMenu"/>
+    <ui:Label name="projection-depth" picking-mode="Ignore" class="player-ui" style="display: none; position: absolute; top: 50%; translate: 0 -50%; width: 100%; -unity-text-align: middle-center; color: white; font-size: 40px; -unity-text-outline: 2px #05051a;"/>
     <ui:VisualElement name="editor-controls-panel" picking-mode="Ignore" class="panel-content player-ui" style="top: 50%; translate: 0 -50%; flex-grow: 0; color: white; text-shadow: 0 1px 5px #090624; -unity-text-outline: 0.8px #05051a;">
         <ui:Label name="controls-title" picking-mode="Ignore" text="title" class="title" style="font-size: 30px;"/>
         <ui:Label name="controls-bindings" picking-mode="Ignore" text="controls"/>
