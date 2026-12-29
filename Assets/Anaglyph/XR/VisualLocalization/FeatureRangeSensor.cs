@@ -21,6 +21,9 @@ namespace Anaglyph.XR.VisualLocalization
 	/// </summary>
 	public interface IFeatureRangeSensor
 	{
+		// One mapping frame at a time. Its rays are only known after extraction.
+		bool TryCapture(out long timestampNs);
+
 		/// <summary>One range per ray, in order, or null with no depth to read. Rays are unit, in the camera's Unity axes.</summary>
 		Awaitable<SensedRange[]> SenseAsync(Pose cameraInTrackingSpace, IReadOnlyList<float3> raysInCamera);
 	}

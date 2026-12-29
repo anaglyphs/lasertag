@@ -18,6 +18,7 @@ namespace Anaglyph.XR.VisualLocalization
 		/// <summary>"map" (a keyframe candidate) or "query".</summary>
 		public string purpose;
 		public long timestampNs;
+		public long depthTimestampNs;
 		public float realtime;
 		public PinholeCamera intrinsics;
 		public Pose camera;
@@ -182,6 +183,7 @@ namespace Anaglyph.XR.VisualLocalization
 				j.Field("sequence", r.sequence);
 				j.Field("purpose", r.purpose);
 				j.Field("timestampNs", r.timestampNs);
+				if (r.depthTimestampNs > 0) j.Field("depthTimestampNs", r.depthTimestampNs);
 				j.Field("realtime", r.realtime);
 				j.Field("pinned", r.pinned);
 				j.Field("intrinsics", r.intrinsics);

@@ -223,6 +223,18 @@ namespace Anaglyph.XR.VisualLocalization
 					!queue.HoldCapture && AppFocus.IsFocused && Map.Generation == mapGeneration &&
 					owner.TrackingGeneration == trackingGeneration && Anchoring == anchoring;
 
+				IFeatureRangeSensor sensor = owner.RangeSensor;
+				long depthTimestampNs = 0;
+				try
+				{
+					if (sensor != null && !sensor.TryCapture(out depthTimestampNs)) sensor = null;
+				}
+				catch (Exception e)
+				{
+					Debug.LogException(e, owner);
+					sensor = null;
+				}
+
 				await queue.FinishPixelsAsync(owner.destroyCancellationToken);
 				if (!Current())
 				{
@@ -235,6 +247,7 @@ namespace Anaglyph.XR.VisualLocalization
 				Pose cameraInTrackingSpace = image.cameraInTrackingSpace;
 				long timestampNs = image.timestampNs;
 				VisualFrameRecord record = Frames.Begin("map", image, node, cameraInNode);
+				if (record != null && sensor != null) record.depthTimestampNs = depthTimestampNs;
 				int frame = record?.sequence ?? 0;
 
 				float extractStart = Time.realtimeSinceStartup;
@@ -257,7 +270,7 @@ namespace Anaglyph.XR.VisualLocalization
 					return;
 				}
 
-				SensedRange[] sensedRanges = await SenseRanges(cameraInTrackingSpace, intrinsics, features);
+				SensedRange[] sensedRanges = await SenseRanges(sensor, cameraInTrackingSpace, intrinsics, features);
 				if (!Current())
 				{
 					Mapping.stale++;
@@ -298,11 +311,10 @@ namespace Anaglyph.XR.VisualLocalization
 			}
 		}
 
-		// the scene's distance along each feature's ray, read while the depth frame still shows what the image did
-		private async Awaitable<SensedRange[]> SenseRanges(Pose cameraInTrackingSpace, PinholeCamera intrinsics, FeatureSet features)
+		private async Awaitable<SensedRange[]> SenseRanges(IFeatureRangeSensor sensor, Pose cameraInTrackingSpace,
+			PinholeCamera intrinsics, FeatureSet features)
 		{
-			IFeatureRangeSensor sensor = owner.RangeSensor;
-			if (sensor == null) return null;
+			if (sensor == null || sensor != owner.RangeSensor) return null;
 			float3[] rays = new float3[features.Count];
 			for (int i = 0; i < rays.Length; i++) rays[i] = intrinsics.Ray(features.keypoints[i]);
 			try

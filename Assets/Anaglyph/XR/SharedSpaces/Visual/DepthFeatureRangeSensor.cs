@@ -61,20 +61,20 @@ namespace Anaglyph.XR.SharedSpaces
 			_ => settings.stereoHeadset,
 		};
 
+		public bool TryCapture(out long timestampNs) => caster.TryCaptureTrackingFrame(out timestampNs);
+
 		public async Awaitable<SensedRange[]> SenseAsync(Pose cameraInTrackingSpace, IReadOnlyList<float3> raysInCamera)
 		{
 			using AndroidTrace.Latency latency = new("DepthFeatureRangeSensor.Sense latency");
-			Transform trackingSpace = MainXRRig.TrackingSpace;
-			if (!DepthRayCaster.CanCast || trackingSpace == null) return null;
-
 			DepthSensorError error = Error;
-			Vector3 origin = trackingSpace.TransformPoint(cameraInTrackingSpace.position);
-			Quaternion rotation = trackingSpace.rotation * cameraInTrackingSpace.rotation;
+			Vector3 origin = cameraInTrackingSpace.position;
+			Quaternion rotation = cameraInTrackingSpace.rotation;
 			rays.Clear();
-			foreach (float3 ray in raysInCamera) rays.Add(new Ray(origin, rotation * ray));
+			for (int i = 0; i < raysInCamera.Count; i++)
+				rays.Add(new Ray(origin, rotation * raysInCamera[i]));
 
 			caster.RayRange = new Vector2(settings.minMeters, error.maxMeters);
-			Vector4[] hits = await caster.CastAsync(rays);
+			Vector4[] hits = await caster.CastCapturedAsync(rays);
 			if (hits == null) return null;
 
 			SensedRange[] ranges = new SensedRange[raysInCamera.Count];

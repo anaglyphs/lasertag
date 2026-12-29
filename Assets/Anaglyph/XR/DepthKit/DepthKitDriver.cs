@@ -99,7 +99,8 @@ namespace Anaglyph.XR.DepthKit
 		public RenderTexture NormTex => normTex;
 		private int normalEyes;
 		private double receivedAt;
-		private long lastTimestampNs;
+		internal long FrameTimestampNs { get; private set; }
+		internal Matrix4x4 TrackingToWorld { get; private set; }
 		private string lastFailure;
 		private HeadPoseHistory history;
 		public ulong FrameRevision { get; private set; }
@@ -194,7 +195,7 @@ namespace Anaglyph.XR.DepthKit
 			}
 
 			long timestampNs = args.TryGetTimestamp(out long timestamp) && timestamp > 0 ? timestamp : 0;
-			if (timestampNs > 0 && timestampNs == lastTimestampNs) return;
+			if (timestampNs > 0 && timestampNs == FrameTimestampNs) return;
 			Texture rawDepth = extTextures[0].texture;
 
 			DepthFormatScenario depthFormat = DepthFormatScenario.Unknown;
@@ -306,7 +307,9 @@ namespace Anaglyph.XR.DepthKit
 			Shader.SetGlobalTexture(depthTexID, depthTex);
 
 			lastFailure = null;
-			lastTimestampNs = timestampNs;
+			Transform trackingSpace = MainXRRig.TrackingSpace;
+			TrackingToWorld = trackingSpace ? trackingSpace.localToWorldMatrix : Matrix4x4.identity;
+			FrameTimestampNs = timestampNs;
 			receivedAt = Time.realtimeSinceStartupAsDouble;
 			normalEyes = 0;
 			FrameRevision++;

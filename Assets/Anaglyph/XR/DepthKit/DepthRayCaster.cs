@@ -7,7 +7,7 @@ using UnityEngine.Rendering;
 namespace Anaglyph.XR.DepthKit
 {
 	/// <summary>
-	/// Finds where world-space rays first meet the surface in the current depth frame. Rays the
+	/// Finds where rays first meet the surface in a live or captured depth frame. Rays the
 	/// depth sensor does not see, or that only slip behind an object's edge, find nothing.
 	/// </summary>
 	public sealed class DepthRayCaster : IDisposable
@@ -24,6 +24,12 @@ namespace Anaglyph.XR.DepthKit
 		private readonly int capacity;
 		private readonly ComputeBuffer origins, directions, hits;
 		private readonly Vector4[] originData, directionData;
+		private readonly Matrix4x4[] capturedProjection = new Matrix4x4[2];
+		private readonly Matrix4x4[] capturedTrackingView = new Matrix4x4[2];
+		private RenderTexture capturedDepth;
+		private bool captured;
+		private bool casting;
+		private bool disposed;
 
 		/// <summary>Meters along each ray searched: nearest, farthest.</summary>
 		public Vector2 RayRange { get; set; } = new(0.2f, 8f);
@@ -45,13 +51,52 @@ namespace Anaglyph.XR.DepthKit
 
 		public static bool CanCast => DepthKitDriver.DepthAvailable && DepthKitDriver.Instance != null && DepthKitDriver.Instance.DepthTex != null;
 
+		public bool TryCaptureTrackingFrame(out long timestampNs)
+		{
+			captured = false;
+			timestampNs = 0;
+			if (disposed || casting || !CanCast || (SystemInfo.copyTextureSupport & CopyTextureSupport.Basic) == 0)
+				return false;
+
+			DepthKitDriver depth = DepthKitDriver.Instance;
+			if (depth.DepthTex is not RenderTexture source || !source.IsCreated() || !MainXRRig.TrackingSpace)
+				return false;
+			if (!capturedDepth || capturedDepth.width != source.width || capturedDepth.height != source.height)
+			{
+				if (capturedDepth) UnityEngine.Object.Destroy(capturedDepth);
+				capturedDepth = new RenderTexture(source.descriptor) { name = "DepthKit Captured Depth" };
+			}
+			if (!capturedDepth.IsCreated() && !capturedDepth.Create()) return false;
+
+			// A depth-only texture needs a full copy. The rig may move before the rays are ready.
+			Graphics.CopyTexture(source, capturedDepth);
+			for (int eye = 0; eye < 2; eye++)
+			{
+				capturedProjection[eye] = depth.Proj[eye];
+				capturedTrackingView[eye] = depth.View[eye] * depth.TrackingToWorld;
+			}
+			timestampNs = depth.FrameTimestampNs;
+			captured = true;
+			return true;
+		}
+
+		public Awaitable<Vector4[]> CastCapturedAsync(IReadOnlyList<Ray> trackingRays) => CastAsync(trackingRays, true);
+
 		/// <summary>
 		/// One world-space hit per ray, at most <c>capacity</c> rays, w = 1 where it met a surface.
 		/// Null when there is no depth frame to cast against.
 		/// </summary>
-		public async Awaitable<Vector4[]> CastAsync(IReadOnlyList<Ray> rays)
+		public Awaitable<Vector4[]> CastAsync(IReadOnlyList<Ray> rays) => CastAsync(rays, false);
+
+		private async Awaitable<Vector4[]> CastAsync(IReadOnlyList<Ray> rays, bool useCapture)
 		{
-			if (!CanCast || origins == null || !origins.IsValid()) return null;
+			if (disposed || casting || !origins.IsValid()) return null;
+			if (useCapture)
+			{
+				if (!captured || !capturedDepth || !capturedDepth.IsCreated()) return null;
+				captured = false;
+			}
+			else if (!CanCast) return null;
 
 			int count = Mathf.Min(rays.Count, capacity);
 			if (count == 0) return Array.Empty<Vector4>();
@@ -67,21 +112,38 @@ namespace Anaglyph.XR.DepthKit
 			compute.SetInt(rayCountID, count);
 			compute.SetVector(rayRangeID, RayRange);
 			compute.SetVector(surfaceToleranceID, SurfaceTolerance);
-			compute.SetMatrixArray(DepthKitDriver.projID, depth.Proj);
-			compute.SetMatrixArray(DepthKitDriver.viewID, depth.View);
-			castKernel.Bind(DepthKitDriver.depthTexID, depth.DepthTex);
+			compute.SetMatrixArray(DepthKitDriver.projID, useCapture ? capturedProjection : depth.Proj);
+			compute.SetMatrixArray(DepthKitDriver.viewID, useCapture ? capturedTrackingView : depth.View);
+			castKernel.Bind(DepthKitDriver.depthTexID, useCapture ? capturedDepth : depth.DepthTex);
 			castKernel.Bind(rayOriginsID, origins);
 			castKernel.Bind(rayDirectionsID, directions);
 			castKernel.Bind(rayHitsID, hits);
 			castKernel.DispatchFit(count, 1);
 
-			AsyncGPUReadbackRequest readback = await AsyncGPUReadback.RequestAsync(hits, count * sizeof(float) * 4, 0);
-			if (readback.hasError || !hits.IsValid()) return null;
-			return readback.GetData<Vector4>().ToArray();
+			casting = true;
+			try
+			{
+				AsyncGPUReadbackRequest readback = await AsyncGPUReadback.RequestAsync(hits, count * sizeof(float) * 4, 0);
+				if (disposed || readback.hasError || !hits.IsValid()) return null;
+				return readback.GetData<Vector4>().ToArray();
+			}
+			finally
+			{
+				casting = false;
+				if (disposed) Release();
+			}
 		}
 
 		public void Dispose()
 		{
+			if (disposed) return;
+			disposed = true;
+			if (!casting) Release();
+		}
+
+		private void Release()
+		{
+			if (capturedDepth) UnityEngine.Object.Destroy(capturedDepth);
 			origins?.Release();
 			directions?.Release();
 			hits?.Release();
