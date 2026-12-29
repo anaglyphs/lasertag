@@ -37,38 +37,42 @@ namespace Anaglyph.XR
 		protected override void OnSessionDestroy(ulong xrSession) => ClearProjectedSurface();
 		protected override void OnAppSpaceChange(ulong xrSpace) => ClearProjectedSurface();
 
-		public static void ProjectSurface(Mesh mesh, Matrix4x4 meshToLocal, Pose trackingPose)
+		// The mesh transform and color are fixed at creation. Pose and uniform scale update together each frame.
+		public static bool ProjectSurface(Mesh mesh, Matrix4x4 meshToLocal, Pose trackingPose,
+			float scale = 1f, Color? colorScale = null)
 		{
-			if (!SupportsProjection) return;
+			if (!SupportsProjection) return false;
 			lock (sync)
 			{
 				if (projectionFailed)
 				{
 					ReleaseSurface();
-					return;
+					return false;
 				}
 				if (surface != null && surface.source != mesh) ClearProjectedSurface();
 				if (surface != null)
 				{
-					surface.pose = new XrPosef(trackingPose);
-					return;
+					surface.transform.pose = new XrPosef(trackingPose);
+					surface.transform.scale = Vector3.one * scale;
+					return surface.submitted;
 				}
 
 				ulong space = GetCurrentAppSpace();
-				if (space == 0) return;
+				if (space == 0) return false;
 				foreach ((ulong handle, LayerState state) in layers)
 				{
 					if (!state.reconstruction) continue;
-					ProjectedSurface candidate = new(mesh, handle, state.session, space, trackingPose);
-					if (candidate.Create(meshToLocal, state.passthrough))
+					ProjectedSurface candidate = new(mesh, handle, state.session, space, trackingPose, scale);
+					if (candidate.Create(meshToLocal, state.passthrough, colorScale))
 						surface = candidate;
 					else
 					{
 						candidate.Dispose();
 						projectionFailed = true;
 					}
-					return;
+					break;
 				}
+				return false;
 			}
 		}
 
@@ -96,14 +100,15 @@ namespace Anaglyph.XR
 			ProjectedSurface current = surface;
 			if (current != null && current.session == session && frame.layerCount > 0)
 			{
-				XrPosef pose;
-				lock (sync) pose = current.pose;
+				GeometryTransform transform;
+				lock (sync) transform = current.transform;
 				lock (current)
 				{
 					FrameEndInfo augmented = frame;
-					if (current == surface && !projectionFailed && current.InsertAfterBackground(ref augmented, pose))
+					if (current == surface && !projectionFailed && current.InsertAfterBackground(ref augmented, transform))
 					{
 						XrResult result = originalEndFrame(session, ref augmented);
+						current.submitted = (int)result >= 0;
 						if ((int)result < 0)
 						{
 							projectionFailed = true;
@@ -111,6 +116,7 @@ namespace Anaglyph.XR
 						}
 						return result;
 					}
+					current.submitted = false;
 				}
 			}
 			return originalEndFrame(session, ref frame);
@@ -122,8 +128,8 @@ namespace Anaglyph.XR
 			public readonly Mesh source;
 			public readonly ulong background;
 			public readonly ulong session;
-			public XrPosef pose;
-			private readonly ulong space;
+			public GeometryTransform transform;
+			public volatile bool submitted;
 			private ulong layer;
 			private ulong mesh;
 			private ulong geometry;
@@ -134,16 +140,21 @@ namespace Anaglyph.XR
 			private static readonly int LayerOffset = Marshal.OffsetOf<PassthroughComposition>(
 				nameof(PassthroughComposition.layer)).ToInt32();
 
-			public ProjectedSurface(Mesh source, ulong background, ulong session, ulong space, Pose trackingPose)
+			public ProjectedSurface(Mesh source, ulong background, ulong session, ulong space, Pose trackingPose, float scale)
 			{
 				this.source = source;
 				this.background = background;
 				this.session = session;
-				this.space = space;
-				pose = new XrPosef(trackingPose);
+				transform = new GeometryTransform
+				{
+					type = XrStructureType.GeometryInstanceTransformFB,
+					baseSpace = space,
+					pose = new XrPosef(trackingPose),
+					scale = Vector3.one * scale
+				};
 			}
 
-			public bool Create(Matrix4x4 meshToLocal, ulong passthrough)
+			public bool Create(Matrix4x4 meshToLocal, ulong passthrough, Color? colorScale)
 			{
 				if (!UploadMesh(meshToLocal)) return false;
 				XrPassthroughLayerCreateInfo info = new()
@@ -161,27 +172,26 @@ namespace Anaglyph.XR
 					type = XrStructureType.GeometryInstanceCreateInfoFB,
 					layer = layer,
 					mesh = mesh,
-					baseSpace = space,
-					pose = pose,
-					scale = Vector3.one
+					baseSpace = transform.baseSpace,
+					pose = transform.pose,
+					scale = transform.scale
 				};
 				if (!Succeeded(projectionApi.createGeometry(session, ref geometryInfo, out geometry),
 					"xrCreateGeometryInstanceFB")) return false;
 
-				// Additive bias can tint transparent pixels outside the controller mesh on Quest.
-				if (OpenXRRuntime.IsExtensionEnabled("XR_KHR_composition_layer_color_scale_bias"))
+				if (colorScale.HasValue && OpenXRRuntime.IsExtensionEnabled("XR_KHR_composition_layer_color_scale_bias"))
 				{
-					LayerColorScaleBias red = new()
+					LayerColorScaleBias tint = new()
 					{
 						type = XrStructureType.CompositionLayerColorScaleBiasKHR,
-						scale = new XrColor(1, 0, 0, 1),
+						scale = new XrColor(colorScale.Value),
 						bias = default
 					};
 					projectionTint = Marshal.AllocHGlobal(Marshal.SizeOf<LayerColorScaleBias>());
-					Marshal.StructureToPtr(red, projectionTint, false);
+					Marshal.StructureToPtr(tint, projectionTint, false);
 				}
-				else
-					Debug.LogWarning("Projected passthrough is running without the red tint. Layer color scaling is unavailable.");
+				else if (colorScale.HasValue)
+					Debug.LogWarning("Projected passthrough is running without tint. Layer color scaling is unavailable.");
 
 				PassthroughComposition projected = new()
 				{
@@ -228,7 +238,7 @@ namespace Anaglyph.XR
 				}
 			}
 
-			public bool InsertAfterBackground(ref FrameEndInfo frame, XrPosef framePose)
+			public bool InsertAfterBackground(ref FrameEndInfo frame, GeometryTransform transform)
 			{
 				// OpenXR owns the incoming array. Preserve all layers and extension chains in order.
 				if (frame.layerCount >= MaxLayers) return false;
@@ -246,14 +256,7 @@ namespace Anaglyph.XR
 				}
 				if (!inserted) return false;
 
-				GeometryTransform transform = new()
-				{
-					type = XrStructureType.GeometryInstanceTransformFB,
-					baseSpace = space,
-					time = frame.displayTime,
-					pose = framePose,
-					scale = Vector3.one
-				};
+				transform.time = frame.displayTime;
 				if (!Succeeded(projectionApi.setTransform(geometry, ref transform), "xrGeometryInstanceSetTransformFB"))
 				{
 					projectionFailed = true;
