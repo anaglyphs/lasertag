@@ -60,11 +60,13 @@ namespace Anaglyph.LaserTag
 			if (SimulatedNoDepthInEditor) return false;
 #endif
 			XRLoader loader = XRGeneralSettings.Instance?.Manager?.activeLoader;
-			if (loader == null || loader.GetLoadedSubsystem<XROcclusionSubsystem>() == null)
+			XROcclusionSubsystem occlusion = loader?.GetLoadedSubsystem<XROcclusionSubsystem>();
+			if (occlusion == null)
 				return false;
 
 			// a phone's AR runtime asks for its camera itself; a Quest's depth needs the scene permission
-			if (Anaglyph.XR.HandheldAR.IsActive) return true;
+			if (Anaglyph.XR.HandheldAR.IsActive)
+				return occlusion.subsystemDescriptor.environmentDepthImageSupported != Supported.Unsupported;
 
 			PermissionAuthorization authorization = MetaPermissionChecks.CheckScene().authorization;
 

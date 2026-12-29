@@ -20,20 +20,26 @@ namespace Anaglyph.XR
 		private HandheldAR.Provider runtime;
 		private bool checkedRuntime;
 		private bool loggedComparison;
+		private readonly HandheldSensorPose poseReader = new();
 
-		private void OnEnable()
+		private void Start()
 		{
 			if (cameraManager == null) cameraManager = FindAnyObjectByType<ARCameraManager>();
 			if (session == null) session = FindAnyObjectByType<ARSession>();
-			if (cameraManager != null) cameraManager.frameReceived += OnFrameReceived;
+			if (cameraManager != null) cameraManager.frameReceived += HandleFrameReceived;
+		}
+
+		private void OnEnable()
+		{
+			if (didStart && cameraManager != null) cameraManager.frameReceived += HandleFrameReceived;
 		}
 
 		private void OnDisable()
 		{
-			if (cameraManager != null) cameraManager.frameReceived -= OnFrameReceived;
+			if (cameraManager != null) cameraManager.frameReceived -= HandleFrameReceived;
 		}
 
-		private void OnFrameReceived(ARCameraFrameEventArgs args)
+		private void HandleFrameReceived(ARCameraFrameEventArgs args)
 		{
 			XRCameraSubsystem camera = cameraManager.subsystem;
 			if (camera == null || HeadPoseHistory.Instance == null || MainXRRig.Instance == null) return;
@@ -63,7 +69,7 @@ namespace Anaglyph.XR
 			if (!camera.TryGetLatestFrame(cameraParams, out XRCameraFrame frame) || !frame.TryGetTimestamp(out long timestampNs)) return;
 
 			IntPtr sessionPtr = session != null && session.subsystem != null ? session.subsystem.nativePtr : IntPtr.Zero;
-			if (!HandheldSensorPose.TryGet(runtime, frame.nativePtr, sessionPtr, out Pose sensorPose, out Pose displayPose)) return;
+			if (!poseReader.TryGet(runtime, frame.nativePtr, sessionPtr, !loggedComparison, out Pose sensorPose, out Pose displayPose)) return;
 
 			HeadPoseHistory.Instance.AddCameraFrameSample(timestampNs, sensorPose);
 			if (!loggedComparison) LogComparison(sensorPose, displayPose, xrCamera.transform);
@@ -84,7 +90,7 @@ namespace Anaglyph.XR
 	}
 
 	/// <summary>The camera pose of an ARKit or ARCore frame, in the runtime's session space converted to Unity's axes.</summary>
-	internal static class HandheldSensorPose
+	internal sealed class HandheldSensorPose
 	{
 		// AR Foundation's native pointers lead with a version number, then the runtime's own object
 		[StructLayout(LayoutKind.Sequential)]
@@ -102,7 +108,8 @@ namespace Anaglyph.XR
 		/// and intrinsics share. <paramref name="display"/>: the same camera turned to the screen, as
 		/// AR Foundation drives the Unity camera. Both in session space, Unity axes (z forward).
 		/// </summary>
-		public static bool TryGet(HandheldAR.Provider runtime, IntPtr frameNativePtr, IntPtr sessionNativePtr, out Pose sensor, out Pose display)
+		public bool TryGet(HandheldAR.Provider runtime, IntPtr frameNativePtr, IntPtr sessionNativePtr, bool compareDisplay,
+			out Pose sensor, out Pose display)
 		{
 			sensor = display = default;
 			IntPtr frame = Unwrap(frameNativePtr);
@@ -113,10 +120,9 @@ namespace Anaglyph.XR
 #if UNITY_IOS && !UNITY_EDITOR
 				case HandheldAR.Provider.ARKit:
 				{
-					float[] sensorMatrix = new float[16], displayMatrix = new float[16];
-					if (!AnaglyphARKitCameraTransforms(frame, (int)Screen.orientation, sensorMatrix, displayMatrix)) return false;
+					if (!AnaglyphARKitCameraTransforms(frame, (int)Screen.orientation, sensorMatrix, compareDisplay ? displayMatrix : null)) return false;
 					sensor = FromRightHanded(sensorMatrix);
-					display = FromRightHanded(displayMatrix);
+					if (compareDisplay) display = FromRightHanded(displayMatrix);
 					return true;
 				}
 #endif
@@ -132,7 +138,7 @@ namespace Anaglyph.XR
 						ArCamera_getTrackingState(arSession, arCamera, out int trackingState);
 						if (trackingState != ArTrackingStateTracking) return false;
 						sensor = ArCorePose(arSession, arCamera, false);
-						display = ArCorePose(arSession, arCamera, true);
+						if (compareDisplay) display = ArCorePose(arSession, arCamera, true);
 						return true;
 					}
 					finally
@@ -160,23 +166,25 @@ namespace Anaglyph.XR
 		}
 
 #if UNITY_IOS && !UNITY_EDITOR
+		private readonly float[] sensorMatrix = new float[16], displayMatrix = new float[16];
+
 		[DllImport("__Internal")]
-		private static extern bool AnaglyphARKitCameraTransforms(IntPtr arFrame, int screenOrientation, float[] sensorColumnMajor, float[] displayColumnMajor);
+		private static extern bool AnaglyphARKitCameraTransforms(IntPtr arFrame, int screenOrientation, [Out] float[] sensorColumnMajor, [Out] float[] displayColumnMajor);
 #endif
 
 #if UNITY_ANDROID && !UNITY_EDITOR
 		private const string ArCoreLibrary = "arcore_sdk_c";
 		private const int ArTrackingStateTracking = 0;
+		private readonly float[] raw = new float[7];
 
 		// raw ARCore poses are qx qy qz qw tx ty tz, right-handed, y up, -z forward
-		private static Pose ArCorePose(IntPtr arSession, IntPtr arCamera, bool displayOriented)
+		private Pose ArCorePose(IntPtr arSession, IntPtr arCamera, bool displayOriented)
 		{
 			ArPose_create(arSession, null, out IntPtr arPose);
 			try
 			{
 				if (displayOriented) ArCamera_getDisplayOrientedPose(arSession, arCamera, arPose);
 				else ArCamera_getPose(arSession, arCamera, arPose);
-				float[] raw = new float[7];
 				ArPose_getPoseRaw(arSession, arPose, raw);
 				return new Pose(new Vector3(raw[4], raw[5], -raw[6]), new Quaternion(-raw[0], -raw[1], raw[2], raw[3]));
 			}
@@ -192,7 +200,7 @@ namespace Anaglyph.XR
 		[DllImport(ArCoreLibrary)] private static extern void ArCamera_getPose(IntPtr session, IntPtr camera, IntPtr pose);
 		[DllImport(ArCoreLibrary)] private static extern void ArCamera_getDisplayOrientedPose(IntPtr session, IntPtr camera, IntPtr pose);
 		[DllImport(ArCoreLibrary)] private static extern void ArPose_create(IntPtr session, float[] poseRaw, out IntPtr pose);
-		[DllImport(ArCoreLibrary)] private static extern void ArPose_getPoseRaw(IntPtr session, IntPtr pose, float[] poseRaw);
+		[DllImport(ArCoreLibrary)] private static extern void ArPose_getPoseRaw(IntPtr session, IntPtr pose, [Out] float[] poseRaw);
 		[DllImport(ArCoreLibrary)] private static extern void ArPose_destroy(IntPtr pose);
 #endif
 	}

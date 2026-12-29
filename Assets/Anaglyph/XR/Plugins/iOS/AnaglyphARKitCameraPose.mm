@@ -13,6 +13,7 @@ extern "C" bool AnaglyphARKitCameraTransforms(void* arFrame, int screenOrientati
 
     simd_float4x4 sensor = camera.transform;
     memcpy(sensorColumnMajor, &sensor, sizeof(float) * 16);
+    if (displayColumnMajor == NULL) return true;
 
     UIInterfaceOrientation orientation = (UIInterfaceOrientation)screenOrientation;
     if (orientation < UIInterfaceOrientationPortrait || orientation > UIInterfaceOrientationLandscapeLeft)

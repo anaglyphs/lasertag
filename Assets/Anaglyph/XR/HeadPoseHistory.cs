@@ -51,12 +51,15 @@ namespace Anaglyph.XR
 		private bool trackingReady = true;
 		private bool awaitingSample;
 		private long validFrom = long.MinValue;
+		public bool TrackingReady => trackingReady;
+		public event System.Action HistoryCleared = delegate { };
 
 		public void SetTrackingReady(bool ready)
 		{
 			trackingReady = ready;
 			count = 0;
 			awaitingSample = true;
+			HistoryCleared();
 		}
 
 		/// <summary>A head moving further than this in one frame, meters, was a recenter or a teleport, not a walk.</summary>
@@ -74,6 +77,7 @@ namespace Anaglyph.XR
 		/// of its frames, stamped on the camera's clock, rather than the head sampled before rendering.
 		/// </summary>
 		public bool SamplesAreCameraFrames { get; private set; }
+		public double LastCameraFrameTime { get; private set; } = double.NegativeInfinity;
 
 		// how far past the newest camera frame a lookup may land and still get it: image timestamps
 		// round-trip through seconds
@@ -111,6 +115,7 @@ namespace Anaglyph.XR
 
 			if (count > 0 && timestampNs <= ring[(count - 1) % ring.Length].tNs) return;
 
+			LastCameraFrameTime = Time.realtimeSinceStartupAsDouble;
 			Matrix4x4 parentToLocal = CameraParentToTrackingSpace();
 			Append(timestampNs, parentToLocal.MultiplyPoint(inCameraParent.position), parentToLocal.rotation * inCameraParent.rotation);
 		}
