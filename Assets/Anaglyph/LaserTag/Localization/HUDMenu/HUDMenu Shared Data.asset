@@ -15,6 +15,18 @@ MonoBehaviour:
   m_TableCollectionName: HUDMenu
   m_TableCollectionNameGuidString: 2cb10e2673f844566a9e0da797152e49
   m_Entries:
+  - m_Id: 30587429126660101
+    m_Key: bots.blocked
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30587429126660102
+    m_Key: bots.clear-base
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30587429126660103
+    m_Key: bots.warning
+    m_Metadata:
+      m_Items: []
   - m_Id: 30587429126660098
     m_Key: results.red-wins
     m_Metadata:

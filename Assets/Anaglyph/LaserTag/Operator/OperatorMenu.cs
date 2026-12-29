@@ -122,11 +122,7 @@ namespace Anaglyph.LaserTag.Operator
 			hostButton = Require<Button>(networkNav, "host-button");
 			disconnectButton = Require<Button>(networkNav, "disconnect-button");
 			showQrButton = Require<Button>(networkNav, "show-qr-button");
-			if (didStart)
-			{
-				staticCopy.Bind(root);
-				BindInstallers(root);
-			}
+			if (didStart) BindSessionControls(root);
 
 			qrPopupBackdrop = Require<VisualElement>(root, "qr-popup-backdrop");
 			qrPopupImage = Require<Image>(qrPopupBackdrop, "qr-popup-image");
@@ -224,6 +220,7 @@ namespace Anaglyph.LaserTag.Operator
 			MenuCopy.Changed -= RefreshLocalizedCopy;
 			NetcodeManagement.StateChanged -= OnNetcodeStateChanged;
 			MatchReferee.StateChanged -= OnMatchStateChanged;
+			MatchReferee.BotSpawnBlockedChanged -= HandleBotSpawnBlocked;
 			if (hostSettingsPage != null)
 			{
 				hostSettingsPage.NavigatingAway -= RefreshHeadsetConfigurationControls;
@@ -321,10 +318,20 @@ namespace Anaglyph.LaserTag.Operator
 		{
 			matchSettings.BindToSpace();
 			VisualElement root = GetComponent<UIDocument>().rootVisualElement;
-			staticCopy.Bind(root);
-			BindInstallers(root);
+			BindSessionControls(root);
 			StartSession().RunUntilCancelled();
 		}
+
+		private void BindSessionControls(VisualElement root)
+		{
+			staticCopy.Bind(root);
+			BindInstallers(root);
+			MatchReferee.BotSpawnBlockedChanged += HandleBotSpawnBlocked;
+			HandleBotSpawnBlocked(false, MatchReferee.BotSpawnBlocked);
+		}
+
+		private void HandleBotSpawnBlocked(bool previous, bool blocked) =>
+			Require<Label>(playingPage, "bot-spawn-warning").style.display = blocked ? DisplayStyle.Flex : DisplayStyle.None;
 
 		private void BindInstallers(VisualElement root)
 		{

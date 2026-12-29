@@ -19,6 +19,18 @@ MonoBehaviour:
     m_Items:
     - rid: 533178725424169071
   m_TableData:
+  - m_Id: 30587429126660101
+    m_Localized: BOTS CAN’T SPAWN
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30587429126660102
+    m_Localized: Clear the enemy base and scan the floor
+    m_Metadata:
+      m_Items: []
+  - m_Id: 30587429126660103
+    m_Localized: Bots can’t spawn. Clear their base and scan the floor.
+    m_Metadata:
+      m_Items: []
   - m_Id: 30587429126660098
     m_Localized: RED WINS
     m_Metadata:

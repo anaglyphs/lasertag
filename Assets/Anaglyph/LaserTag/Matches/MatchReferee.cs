@@ -157,6 +157,7 @@ namespace Anaglyph.LaserTag.Matches
 
 		private static readonly SyncVariable<float> startTimeSync = new("match.startTime");
 		private static readonly SyncVariable<int> roundsPlayedSync = new("match.roundsPlayed");
+		private static readonly SyncVariable<bool> botSpawnBlockedSync = new("match.botSpawnBlocked");
 		private static readonly SyncList<int> teamScoresSync = new("match.scores", new int[Teams.NumTeams]);
 		private static readonly SyncList<int> roundWinsSync = new("match.roundWins", new int[Teams.NumTeams]);
 		private static readonly SyncEvent<ScoreMsg> scoreEvent = new("match.score", EventRoute.ToAuthority);
@@ -167,6 +168,17 @@ namespace Anaglyph.LaserTag.Matches
 		public static MatchSettings Settings => settingsSync.Value;
 		public static float TimeRoundStarted => startTimeSync.Value;
 		public static int RoundsPlayed => roundsPlayedSync.Value;
+		public static bool BotSpawnBlocked
+		{
+			get => botSpawnBlockedSync.Value;
+			internal set => botSpawnBlockedSync.Value = value;
+		}
+
+		public static event Action<bool, bool> BotSpawnBlockedChanged
+		{
+			add => botSpawnBlockedSync.Changed += value;
+			remove => botSpawnBlockedSync.Changed -= value;
+		}
 
 		// 1-based round number for display; a finite match clamps so its final
 		// round reads e.g. "3/3" while the results show, not "4/3"
@@ -227,6 +239,7 @@ namespace Anaglyph.LaserTag.Matches
 			settingsSync.Register();
 			startTimeSync.Register();
 			roundsPlayedSync.Register();
+			botSpawnBlockedSync.Register();
 			teamScoresSync.Register();
 			roundWinsSync.Register();
 			stateSync.Register();
@@ -283,6 +296,7 @@ namespace Anaglyph.LaserTag.Matches
 			stateSync.Unregister();
 			roundWinsSync.Unregister();
 			teamScoresSync.Unregister();
+			botSpawnBlockedSync.Unregister();
 			roundsPlayedSync.Unregister();
 			startTimeSync.Unregister();
 			settingsSync.Unregister();

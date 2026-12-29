@@ -14,6 +14,7 @@ namespace Anaglyph.LaserTag.NPCs
 	public sealed class BotSpawner : MonoBehaviour
 	{
 		[SerializeField] private Bot prefab;
+		[SerializeField, Min(0)] private float blockedSpawnWarningSeconds = 5;
 
 		private readonly List<Bot> bots = new();
 		private readonly Queue<float> respawns = new();
@@ -26,6 +27,7 @@ namespace Anaglyph.LaserTag.NPCs
 		private byte team;
 		private int rosterSize, eliminated, nextBot;
 		private float nextSpawn;
+		private float? blockedSince;
 		private float spawnSpacing;
 
 		private int ReadyToSpawn => rosterSize - bots.Count - eliminated - respawns.Count;
@@ -112,6 +114,8 @@ namespace Anaglyph.LaserTag.NPCs
 
 		private void Clear()
 		{
+			blockedSince = null;
+			if (SyncBus.IsAuthority && MatchReferee.BotSpawnBlocked) MatchReferee.BotSpawnBlocked = false;
 			spawnBases.Clear();
 			lastSpawnBase = null;
 			if (didStart) squad.Clear();
@@ -150,6 +154,9 @@ namespace Anaglyph.LaserTag.NPCs
 			if (ReadyToSpawn > 0 && Time.time >= nextSpawn)
 			{
 				SpawnWave(ReadyToSpawn);
+				if (bots.Count > 0) blockedSince = null;
+				else blockedSince ??= Time.time;
+				MatchReferee.BotSpawnBlocked = blockedSince.HasValue && Time.time - blockedSince.Value >= blockedSpawnWarningSeconds;
 				nextSpawn = ReadyToSpawn > 0 ? Time.time + 0.25f : 0;
 			}
 

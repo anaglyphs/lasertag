@@ -7,6 +7,11 @@
         </Bindings>
     </Anaglyph.Menu.NavHeader>
     <ui:VisualElement class="panel-content">
+        <ui:Label name="bot-spawn-warning" picking-mode="Ignore" class="warning" style="display: none; white-space: normal;">
+            <Bindings>
+                <UnityEngine.Localization.LocalizedString property="text" table="HUDMenu" entry="bots.warning"/>
+            </Bindings>
+        </ui:Label>
         <Anaglyph.LaserTag.Interface.HUD.ScoreDisplay style="flex-grow: 1; width: auto; height: auto;"/>
         <ui:Button name="stop-button" class="destructive">
             <Bindings>
