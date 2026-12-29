@@ -27,7 +27,7 @@
                     </ui:Button>
                 </ui:VisualElement>
             </ui:VisualElement>
-            <ui:VisualElement class="join-method">
+            <ui:VisualElement class="join-method" style="display: none;">
                 <ui:Label class="join-label">
                     <Bindings>
                         <UnityEngine.Localization.LocalizedString property="text" table="ConnectionMenu" entry="ConnectionManualConnectPage.label-8.text"/>
