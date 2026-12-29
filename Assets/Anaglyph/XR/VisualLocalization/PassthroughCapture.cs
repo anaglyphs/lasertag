@@ -210,6 +210,7 @@ namespace Anaglyph.XR.VisualLocalization
 			using AndroidTrace trace = new("PassthroughCapture.TryCapture");
 			exposure = default;
 			into.angularSpeed = 0;
+			into.timestampNs = 0;
 			if (HeadPoseHistory.Instance == null || MainXRRig.Instance == null) return FrameAcquisition.NoPose;
 
 			if (!TryAcquireCalibratedImage(out PassthroughFrame frame, out Pose lensPose, out bool generic)) return FrameAcquisition.NoFrame;
@@ -240,6 +241,7 @@ namespace Anaglyph.XR.VisualLocalization
 #endif
 				}
 
+				into.timestampNs = timestampNs;
 				if (!HeadPoseHistory.Instance.TryGetLocalPose(timestampNs, out Pose head)) return FrameAcquisition.NoPose;
 
 				// motion blur: how far the head turned over the 30 ms before capture
@@ -254,7 +256,6 @@ namespace Anaglyph.XR.VisualLocalization
 				Quaternion sensorRotation = head.rotation * lensPose.rotation;
 				int quarterTurns = QuarterTurnsToUpright(sensorRotation);
 
-				into.timestampNs = timestampNs;
 				into.cameraInTrackingSpace = new Pose(head.position + head.rotation * lensPose.position,
 					sensorRotation * Quaternion.AngleAxis(90 * quarterTurns, Vector3.forward));
 

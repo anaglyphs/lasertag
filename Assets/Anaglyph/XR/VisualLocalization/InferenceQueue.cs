@@ -66,8 +66,9 @@ namespace Anaglyph.XR.VisualLocalization
 		private float nextCameraProbe;
 		private const float CameraStallSeconds = 3f;
 		private float failureBegan, lastFailure = float.NegativeInfinity;
-		private float lastImageTime = float.NegativeInfinity;
-		private long? lastImageStamp;
+		private float lastUsableImageTime = float.NegativeInfinity;
+		private float exposureChangedAt;
+		private long? exposureTimestamp;
 		private bool trackingReady = true;
 		public bool TrackingReady
 		{
@@ -88,19 +89,17 @@ namespace Anaglyph.XR.VisualLocalization
 		{
 			float now = Time.unscaledTime;
 			// Idle cameras get no requests. Count only consecutive unsuccessful attempts.
-			if (now - lastFailure > CameraStallSeconds) failureBegan = now;
+			if (now - lastFailure > CameraStallSeconds || lastUsableImageTime >= lastFailure) failureBegan = now;
 			lastFailure = now;
 			if (now - failureBegan >= CameraStallSeconds) CameraStalled = true;
 		}
 
-		private void NoteUsableFrame(CapturedImage image)
+		private bool FrozenExposure(long timestampNs)
 		{
-			cameraDelivered = true;
-			CameraStalled = false;
-			lastFailure = float.NegativeInfinity;
-			if (lastImageStamp == image.timestampNs) return;
-			lastImageStamp = image.timestampNs;
-			lastImageTime = Time.unscaledTime;
+			if (timestampNs == exposureTimestamp) return Time.unscaledTime - exposureChangedAt >= CameraProbeSeconds;
+			exposureTimestamp = timestampNs;
+			exposureChangedAt = Time.unscaledTime;
+			return false;
 		}
 
 		/// <summary>
@@ -212,14 +211,14 @@ namespace Anaglyph.XR.VisualLocalization
 			LastFrameBlurred = false;
 			if (!TrackingReady || HoldCapture || !AppFocus.IsFocused) return FrameAcquisition.NoFrame;
 			FrameAcquisition result = capture.Acquire(into, lastFrameTimestampNs, maxAngularSpeed, out exposure);
-			if (result == FrameAcquisition.Captured)
+			// A provider can keep returning its last image, even one taken during a turn.
+			if ((result is FrameAcquisition.Captured or FrameAcquisition.Blurred) && FrozenExposure(into.timestampNs))
 			{
-				// A provider may keep returning its last image after the stream stops.
-				if (into.timestampNs != lastImageStamp || Time.unscaledTime - lastImageTime < CameraProbeSeconds) return result;
-				exposure.Dispose();
+				if (result == FrameAcquisition.Captured) exposure.Dispose();
 				exposure = default;
 				result = FrameAcquisition.NoFrame;
 			}
+			if (result == FrameAcquisition.Captured) return result;
 			if (result == FrameAcquisition.Blurred)
 			{
 				LastFrameBlurred = true;
@@ -236,7 +235,9 @@ namespace Anaglyph.XR.VisualLocalization
 				NoteFrameFailure();
 				return false;
 			}
-			NoteUsableFrame(into);
+			cameraDelivered = true;
+			CameraStalled = false;
+			lastUsableImageTime = Time.unscaledTime;
 			return true;
 		}
 
