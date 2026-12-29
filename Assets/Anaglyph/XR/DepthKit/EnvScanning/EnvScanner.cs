@@ -84,9 +84,6 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 
 		public EnvVolume LiveVolume => live;
 
-		private ComputeBuffer dirtyChunksCount;
-		private ComputeBuffer dirtyChunksReadback;
-		private ComputeBuffer dirtyChangeSumsReadback;
 		private ComputeBuffer integrateBlocks;
 		private ComputeBuffer integrateBlockDispatchDims;
 
@@ -132,7 +129,6 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		private ComputeKernel markKernel;
 		private ComputeKernel cullBlocksKernel;
 		private ComputeKernel integrateKernel;
-		private ComputeKernel collectDirtyChunksKernel;
 		private ComputeKernel dataReadbackKernel;
 		private ComputeKernel reserveKernel;
 		private ComputeKernel uploadKernel;
@@ -160,7 +156,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		/// </summary>
 		public event Action<CapturedFrame> FrameCaptured = NoFrameListeners;
 
-		/// <summary>A whole chunk was fused in through <see cref="UploadChunk"/>.</summary>
+		/// <summary>A whole chunk was fused in through <see cref="UploadChunkAsync"/>.</summary>
 		public event Action<int> ChunkUploaded = delegate { };
 
 		/// <summary>A saved scan finished fusing into the live map: peers that never saw it may want it.</summary>
@@ -184,59 +180,68 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			}
 		}
 
-		public struct ChunkReadbackBuffer : IDisposable
+		/// <summary>One worker's owned buffer for voxels and their change counter.</summary>
+		public sealed class ChunkReadbackBuffer : IDisposable
 		{
-			public ComputeBuffer gpuBuffer { get; private set; }
-			public NativeArray<Voxel> data { get; private set; }
+			internal readonly ComputeBuffer gpuBuffer;
+			private NativeArray<uint> words;
+			private bool reading, disposed;
 			public readonly int voxPerChunkDim;
+			public NativeArray<Voxel> data => words.GetSubArray(0, words.Length - 2).Reinterpret<Voxel>(sizeof(uint));
+			public uint ChangeSum => words[words.Length - 2];
 
-			// shared by every copy of the struct, so a readback's sum reaches whoever holds one
-			private NativeArray<uint> changeSum;
-
-			/// <summary>
-			/// The chunk's change odometer as it stood when <see cref="data"/> was read: the
-			/// change the data already holds
-			/// </summary>
-			public uint ChangeSum
+			internal ChunkReadbackBuffer(int side)
 			{
-				get => changeSum[0];
-				internal set => changeSum[0] = value;
+				voxPerChunkDim = side;
+				int length = side * side * side / 2 + 2;
+				gpuBuffer = new ComputeBuffer(length, sizeof(uint));
+				words = new NativeArray<uint>(length, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
 			}
 
-			public ChunkReadbackBuffer(ComputeBuffer gpuBuffer, NativeArray<Voxel> data, int voxPerChunkDim)
+			internal bool Available => !reading && !disposed;
+
+			internal async Awaitable<bool> ReadAsync()
 			{
-				this.gpuBuffer = gpuBuffer;
-				this.data = data;
-				this.voxPerChunkDim = voxPerChunkDim;
-				changeSum = new NativeArray<uint>(1, Allocator.Persistent);
+				reading = true;
+				try
+				{
+					AsyncGPUReadbackRequest request = await AsyncGPUReadback.RequestIntoNativeArrayAsync(ref words, gpuBuffer);
+					return !disposed && !request.hasError && words[words.Length - 1] != 0;
+				}
+				finally
+				{
+					reading = false;
+					if (disposed) Release();
+				}
 			}
 
 			public void Dispose()
 			{
-				gpuBuffer?.Dispose();
-				data.Dispose();
-				if (changeSum.IsCreated) changeSum.Dispose();
+				if (disposed) return;
+				disposed = true;
+				if (!reading) Release();
+			}
+
+			private void Release()
+			{
+				gpuBuffer.Dispose();
+				words.Dispose();
 			}
 		}
 
-		/// <summary>
-		/// Readback result from environment scanner.
-		/// `chunks` and `changeSums` MUST be used FRAME OF READBACK!
-		/// TODO: enforce this somehow
-		/// </summary>
-		public struct ChangedChunksReadbackResult
+		/// <summary>Atlas slots and their cumulative changes, valid only in the readback callback.</summary>
+		internal readonly struct ChunkStates
 		{
-			public int count { get; private set; }
-			public NativeArray<int> chunks { get; private set; }
-			public NativeArray<uint> changeSums { get; private set; }
-			public bool valid { get; private set; }
+			public readonly int count;
+			public readonly NativeArray<int> chunks;
+			public readonly NativeArray<uint> changeSums;
+			public bool Valid => chunks.IsCreated;
 
-			public ChangedChunksReadbackResult(int count, NativeArray<int> chunks, NativeArray<uint> changeSums)
+			public ChunkStates(NativeArray<uint> words, int capacity)
 			{
-				this.count = count;
-				this.chunks = chunks;
-				this.changeSums = changeSums;
-				valid = true;
+				count = (int)math.min(words[0], (uint)capacity);
+				chunks = words.GetSubArray(1, capacity).Reinterpret<int>();
+				changeSums = words.GetSubArray(1 + capacity, capacity);
 			}
 		}
 
@@ -298,11 +303,6 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			maskMat = new Material(maskShader);
 			maskCmd = new CommandBuffer { name = "EnvScanner Mask" };
 
-			// buffers shared by every volume: transient, read back in the frame they are written
-			dirtyChunksCount = new ComputeBuffer(1, sizeof(uint));
-			// only chunks holding data change, and the atlas holds at most maxNumChunks of them
-			dirtyChunksReadback = new ComputeBuffer(maxNumChunks, sizeof(int));
-			dirtyChangeSumsReadback = new ComputeBuffer(maxNumChunks, sizeof(uint));
 			int3 ctd = chunkTableDims;
 			frameChange = new ComputeBuffer(1, sizeof(uint));
 			uploadBuffer = new ComputeBuffer(voxPerChunkDim / 2 * voxPerChunkDim * voxPerChunkDim, sizeof(uint));
@@ -358,10 +358,6 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			reserveKernel = new ComputeKernel(compute, "ChunkReserve");
 			uploadKernel = new ComputeKernel(compute, "ChunkDataUpload");
 			uploadKernel.Bind(uploadBufferID, uploadBuffer);
-			collectDirtyChunksKernel = new ComputeKernel(compute, "CollectDirtyChunks");
-			collectDirtyChunksKernel.Bind(nameof(dirtyChunksCount), dirtyChunksCount);
-			collectDirtyChunksKernel.Bind(nameof(dirtyChunksReadback), dirtyChunksReadback);
-			collectDirtyChunksKernel.Bind(nameof(dirtyChangeSumsReadback), dirtyChangeSumsReadback);
 
 			// sized for 16-bit containers; 8-bit frames use the first half
 			localPacked = new ComputeBuffer(frameSize.x * frameSize.y / 2, sizeof(uint));
@@ -373,10 +369,6 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			live.Clear();
 		}
 
-		/// <summary>
-		/// Binds a volume's table, atlas, counters and visible list to every kernel that
-		/// touches a volume. The kernels are shared by every volume
-		/// </summary>
 		private void Use(EnvVolume volume)
 		{
 			if (bound == volume) return;
@@ -385,34 +377,13 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			int3 chunkDataDimsLog2 = math.tzcnt(volume.DataDims);
 			compute.SetInts(nameof(chunkDataDimsLog2), chunkDataDimsLog2.x, chunkDataDimsLog2.y, chunkDataDimsLog2.z);
 			compute.SetInt(nameof(maxNumChunks), volume.MaxNumChunks);
-			compute.SetInt("dirtyWordsCount", volume.DirtyChunkBits.count);
 
-			foreach (ComputeKernel kernel in new[] { markSensorKernel, markKernel })
-			{
-				kernel.Bind("reservedChunkCounter", volume.ReservedChunkCounter);
+			foreach (ComputeKernel kernel in new[] { markSensorKernel, markKernel, reserveKernel, uploadKernel, dataReadbackKernel, cullBlocksSensorKernel, cullBlocksKernel })
 				kernel.Bind("chunkTable", volume.ChunkTable);
-			}
-
-			foreach (ComputeKernel kernel in new[] { integrateSensorKernel, integrateKernel, collectDirtyChunksKernel })
-				kernel.Bind("dirtyChunkBits", volume.DirtyChunkBits);
-
-			foreach (ComputeKernel kernel in new[] { integrateSensorKernel, integrateKernel, uploadKernel })
-			{
-				kernel.Bind("chunkTable", volume.ChunkTable);
+			foreach (ComputeKernel kernel in new[] { markSensorKernel, markKernel, reserveKernel, uploadKernel, dataReadbackKernel, integrateSensorKernel, integrateKernel })
+				kernel.Bind("chunkStates", volume.ChunkStates);
+			foreach (ComputeKernel kernel in new[] { clearKernel, uploadKernel, dataReadbackKernel, integrateSensorKernel, integrateKernel })
 				kernel.Bind("chunkData", volume.ChunkData);
-				kernel.Bind("chunkChangeSums", volume.ChunkChangeSums);
-			}
-
-			foreach (ComputeKernel kernel in new[] { cullBlocksSensorKernel, cullBlocksKernel })
-				kernel.Bind("chunkTable", volume.ChunkTable);
-
-			clearKernel.Bind("chunkData", volume.ChunkData);
-			dataReadbackKernel.Bind("chunkTable", volume.ChunkTable);
-			dataReadbackKernel.Bind("chunkData", volume.ChunkData);
-			dataReadbackKernel.Bind("chunkChangeSums", volume.ChunkChangeSums);
-			reserveKernel.Bind("chunkTable", volume.ChunkTable);
-			reserveKernel.Bind("reservedChunkCounter", volume.ReservedChunkCounter);
-			collectDirtyChunksKernel.Bind("chunkChangeSums", volume.ChunkChangeSums);
 		}
 
 		/// <summary>
@@ -450,10 +421,11 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			integrateKernel.Bind(frameNormalID, frameNormal);
 		}
 
-		private static readonly int[] EmptyCounterArray = new int[1];
 		private static readonly uint[] EmptyChangeArray = new uint[1];
 		private static int[] EmptyChunkTableArray;
-		private static uint[] EmptyDirtyBitsArray;
+		private static uint[] emptyChunkStates;
+		public int StoredChunkCount { get; private set; }
+		private bool warnedNearCapacity, warnedFull;
 
 		internal void ClearVolume(EnvVolume volume)
 		{
@@ -462,13 +434,16 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			if (EmptyChunkTableArray == null || EmptyChunkTableArray.Length != chunkTableLength)
 				EmptyChunkTableArray = new int[chunkTableLength];
 
-			if (EmptyDirtyBitsArray == null || EmptyDirtyBitsArray.Length != volume.DirtyChunkBits.count)
-				EmptyDirtyBitsArray = new uint[volume.DirtyChunkBits.count];
+			if (emptyChunkStates == null || emptyChunkStates.Length != volume.ChunkStates.count)
+				emptyChunkStates = new uint[volume.ChunkStates.count];
 
-			volume.ReservedChunkCounter.SetData(EmptyCounterArray);
 			volume.ChunkTable.SetData(EmptyChunkTableArray);
-			volume.ChunkChangeSums.SetData(EmptyChunkTableArray);
-			volume.DirtyChunkBits.SetData(EmptyDirtyBitsArray);
+			volume.ChunkStates.SetData(emptyChunkStates);
+			if (volume == live)
+			{
+				StoredChunkCount = 0;
+				warnedNearCapacity = warnedFull = false;
+			}
 
 			Use(volume);
 			clearKernel.DispatchFit(volume.ChunkData);
@@ -526,9 +501,6 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			bound = null;
 			integrateBlocks?.Release();
 			integrateBlockDispatchDims?.Release();
-			dirtyChunksCount?.Release();
-			dirtyChunksReadback?.Release();
-			dirtyChangeSumsReadback?.Release();
 			frameChange?.Release();
 			uploadBuffer?.Release();
 			localPacked?.Release();
@@ -767,28 +739,45 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			return true;
 		}
 
-		/// <summary>
-		/// Fuses a whole chunk (e.g. a snapshot from the session authority) into the live map
-		/// with the same count-weighted average integration uses
-		/// </summary>
-		public bool UploadChunk(int chunkIndex, NativeArray<Voxel> voxels)
+		public async Awaitable<bool> UploadChunkAsync(int chunkIndex, NativeArray<Voxel> voxels)
 		{
-			using AndroidTrace trace = new("EnvScanner.UploadChunk");
 			if (chunkIndex < 0 || chunkIndex >= chunkTableLength) return false;
 			if (voxels.Length != voxPerChunkDim * voxPerChunkDim * voxPerChunkDim) return false;
+			EnsureGpuResources();
+			int generation = live.Generation;
+			using (new AndroidTrace("EnvScanner.UploadChunk"))
+			{
+				Use(live);
+				uploadBuffer.SetData(voxels.Reinterpret<uint>(Voxel.stride));
+				compute.SetInt(uploadChunkIndexID, chunkIndex);
+				reserveKernel.DispatchGroups(1, 1, 1);
+				uploadKernel.DispatchFit(voxPerChunkDim / 2, voxPerChunkDim, voxPerChunkDim);
+			}
 
-			if (!GpuResourcesCreated) CreateGpuResources();
+			// A reservation is permanent until clear. Retry just the acknowledgement so
+			// a failed read never applies the same weighted observation twice.
+			for (int attempt = 0; attempt < 3; attempt++)
+			{
+				AsyncGPUReadbackRequest request = await AsyncGPUReadback.RequestAsync(live.ChunkTable, sizeof(int), chunkIndex * sizeof(int));
+				if (!this || live == null || live.Generation != generation) return false;
+				if (request.hasError) continue;
+				const int reserved = 0x20000000;
+				int entry = request.GetData<int>()[0];
+				if ((entry & reserved) == 0) return false;
+				if (entry < 0 || (entry & 0x0FFFFFFF) >= maxNumChunks)
+				{
+					ReportCapacity(maxNumChunks);
+					return false;
+				}
 
-			Use(live);
-			uploadBuffer.SetData(voxels.Reinterpret<uint>(Voxel.stride));
-			compute.SetInt(uploadChunkIndexID, chunkIndex);
-			reserveKernel.DispatchGroups(1, 1, 1);
+				ReportCapacity((entry & 0x0FFFFFFF) + 1);
+				ChunkUploaded.Invoke(chunkIndex);
+				return true;
+			}
 
-			int vpcd = voxPerChunkDim;
-			uploadKernel.DispatchFit(vpcd / 2, vpcd, vpcd);
-
-			ChunkUploaded.Invoke(chunkIndex);
-			return true;
+			// Reconcile any successful write even when its acknowledgement never arrives.
+			Updated.Invoke();
+			return false;
 		}
 
 		/// <summary>
@@ -882,81 +871,47 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			Graphics.ExecuteCommandBuffer(maskCmd);
 		}
 
-		/// <summary>
-		/// Every chunk of the live volume whose voxels changed since the previous call, and its
-		/// change sum. Each change is reported once, to one caller.
-		/// </summary>
-		public async Awaitable<ChangedChunksReadbackResult> ReadbackChangedChunks()
+		internal async Awaitable<ChunkStates> ReadbackStates(EnvVolume volume)
 		{
-			if (!GpuResourcesCreated) return new ChangedChunksReadbackResult();
+			if (volume == null || !volume.IsCreated) return default;
 
-			using (new AndroidTrace("EnvScanner.CollectDirtyChunks"))
-			{
-				EnvVolume volume = live;
-				Use(volume);
-				dirtyChunksCount.SetData(EmptyChangeArray);
-				collectDirtyChunksKernel.DispatchFit(volume.DirtyChunkBits.count, 1, 1);
-			}
+			int generation = volume.Generation;
+			using AndroidTrace.Latency latency = new("EnvScanner.ChunkStates latency");
+			AsyncGPUReadbackRequest request = await AsyncGPUReadback.RequestAsync(volume.ChunkStates);
+			if (!this || !volume.IsCreated || generation != volume.Generation || request.hasError) return default;
 
-			AsyncGPUReadbackRequest chunksReq, countReq, changeSumsReq;
-			using (new AndroidTrace.Latency("EnvScanner.ChangedChunksReadback latency"))
-			{
-				Awaitable<AsyncGPUReadbackRequest> chunksWait = AsyncGPUReadback.RequestAsync(dirtyChunksReadback);
-				Awaitable<AsyncGPUReadbackRequest> countWait = AsyncGPUReadback.RequestAsync(dirtyChunksCount);
-				Awaitable<AsyncGPUReadbackRequest> changeSumsWait = AsyncGPUReadback.RequestAsync(dirtyChangeSumsReadback);
-
-				chunksReq = await chunksWait;
-				countReq = await countWait;
-				changeSumsReq = await changeSumsWait;
-			}
-
-			if (!this || chunksReq.hasError || countReq.hasError || changeSumsReq.hasError)
-			{
-				LogDebug("Changed chunks readback failed!", LogType.Warning);
-				return new ChangedChunksReadbackResult();
-			}
-
-			int count = math.min((int)countReq.GetData<uint>()[0], maxNumChunks);
-
-			return new ChangedChunksReadbackResult(count, chunksReq.GetData<int>(), changeSumsReq.GetData<uint>());
+			ChunkStates states = new(request.GetData<uint>(), volume.MaxNumChunks);
+			if (volume == live) ReportCapacity(states.count);
+			return states;
 		}
 
-		/// <summary>
-		/// Every chunk <paramref name="volume"/> (the live map unless given) holds data for,
-		/// or null when the readback fails
-		/// </summary>
+		private void ReportCapacity(int used)
+		{
+			StoredChunkCount = math.max(StoredChunkCount, used);
+			if (used >= maxNumChunks && !warnedFull)
+			{
+				warnedFull = warnedNearCapacity = true;
+				Debug.LogWarning($"[{nameof(EnvScanner)}] All {maxNumChunks} chunks in use. New areas cannot be scanned until the map is cleared.", this);
+			}
+			else if (used * 10 >= maxNumChunks * 9 && !warnedNearCapacity)
+			{
+				warnedNearCapacity = true;
+				Debug.LogWarning($"[{nameof(EnvScanner)}] Scan nearing capacity ({used}/{maxNumChunks} chunks).", this);
+			}
+		}
+
 		public async Awaitable<List<int>> ReadbackStoredChunks(EnvVolume volume = null)
 		{
-			if (!GpuResourcesCreated) return null;
-
-			volume ??= live;
-			if (!volume.IsCreated) return null;
-
-			AsyncGPUReadbackRequest req;
-			using (new AndroidTrace.Latency("EnvScanner.StoredChunksReadback latency"))
-				req = await AsyncGPUReadback.RequestAsync(volume.ChunkTable);
-			if (req.hasError) return null;
+			ChunkStates states = await ReadbackStates(volume ?? live);
+			if (!states.Valid) return null;
 
 			using AndroidTrace trace = new("EnvScanner.ListStoredChunks");
-			// bits as in EnvScanner.compute: reserved, and not past the end of the atlas
-			const int reservedBit = 0x20000000;
-			NativeArray<int> entries = req.GetData<int>();
-			List<int> stored = new();
-			for (int i = 0; i < entries.Length; i++)
-				if ((entries[i] & reservedBit) != 0 && entries[i] >= 0) stored.Add(i);
+			List<int> stored = new(states.count);
+			for (int i = 0; i < states.count; i++) stored.Add(states.chunks[i]);
 			return stored;
 		}
 
-		public ChunkReadbackBuffer CreateChunkReadbackBuffer()
-		{
-			int vpcd = voxPerChunkDim;
-
-			// the packed voxels, then the chunk's change sum
-			ComputeBuffer computeBuffer = new(vpcd / 2 * vpcd * vpcd + 1, sizeof(uint));
-			NativeArray<Voxel> data = new(vpcd * vpcd * vpcd, Allocator.Persistent);
-
-			return new ChunkReadbackBuffer(computeBuffer, data, vpcd);
-		}
+		public ChunkReadbackBuffer CreateChunkReadbackBuffer() => new(voxPerChunkDim);
 
 		/// <summary>Reads one chunk of <paramref name="volume"/> (the live map unless given) back to the CPU.</summary>
 		public async Awaitable<bool> ReadbackChunkInto(int chunkIndex, ChunkReadbackBuffer readbackBuffer, EnvVolume volume = null)
@@ -970,10 +925,11 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 				return false;
 			}
 
-			if (!GpuResourcesCreated) return false;
+			if (!GpuResourcesCreated || !readbackBuffer.Available) return false;
 
 			volume ??= live;
 			if (!volume.IsCreated) return false;
+			int generation = volume.Generation;
 
 			using (new AndroidTrace("EnvScanner.PackChunk"))
 			{
@@ -986,22 +942,8 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 				dataReadbackKernel.DispatchFit(vpcd / 2, vpcd, vpcd);
 			}
 
-			AsyncGPUReadbackRequest req;
-			using (new AndroidTrace.Latency("EnvScanner.ChunkReadback latency"))
-				req = await AsyncGPUReadback.RequestAsync(readbackBuffer.gpuBuffer);
-
-			if (req.hasError)
-			{
-				LogDebug("Readback chunk failed!", LogType.Warning);
-				return false;
-			}
-
-			using AndroidTrace trace = new("EnvScanner.CopyChunk");
-			NativeArray<byte> bytes = req.GetData<byte>();
-			int voxelBytes = readbackBuffer.data.Length * Voxel.stride;
-			bytes.GetSubArray(0, voxelBytes).Reinterpret<Voxel>(1).CopyTo(readbackBuffer.data);
-			readbackBuffer.ChangeSum = bytes.GetSubArray(voxelBytes, sizeof(uint)).Reinterpret<uint>(1)[0];
-			return true;
+			using AndroidTrace.Latency latency = new("EnvScanner.ChunkReadback latency");
+			return await readbackBuffer.ReadAsync() && this && volume.IsCreated && generation == volume.Generation;
 		}
 
 		public int3 ChunkIndexToChunkCoord(int chunkIndex)

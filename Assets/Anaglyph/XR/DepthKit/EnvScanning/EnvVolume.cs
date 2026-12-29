@@ -15,10 +15,9 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 	{
 		private readonly EnvScanner scanner;
 
-		public ComputeBuffer ReservedChunkCounter { get; private set; }
+		internal ComputeBuffer ChunkStates { get; private set; }
+		internal int Generation { get; private set; }
 		public ComputeBuffer ChunkTable { get; private set; }
-		public ComputeBuffer ChunkChangeSums { get; private set; }
-		public ComputeBuffer DirtyChunkBits { get; private set; }
 		public RenderTexture ChunkData { get; private set; }
 
 		/// <summary>Chunks per axis in the data atlas: powers of two, rounded up from what was asked for.</summary>
@@ -33,10 +32,8 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			DataDims = dataDims = math.ceilpow2(math.max(dataDims, 1));
 			MaxNumChunks = dataDims.x * dataDims.y * dataDims.z;
 
-			ReservedChunkCounter = new ComputeBuffer(1, sizeof(int));
+			ChunkStates = new ComputeBuffer(1 + 2 * MaxNumChunks, sizeof(uint));
 			ChunkTable = new ComputeBuffer(chunkTableLength, sizeof(int));
-			ChunkChangeSums = new ComputeBuffer(chunkTableLength, sizeof(uint));
-			DirtyChunkBits = new ComputeBuffer((chunkTableLength + 31) / 32, sizeof(uint));
 
 			// R -> TSDF value, G -> integration count (as an unsigned byte)
 			ChunkData = new RenderTexture(new RenderTextureDescriptor
@@ -55,20 +52,18 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		/// <summary>Empties the table, counters and every voxel.</summary>
 		public void Clear()
 		{
-			if (IsCreated) scanner.ClearVolume(this);
+			if (!IsCreated) return;
+			Generation++;
+			scanner.ClearVolume(this);
 		}
 
 		public void Dispose()
 		{
-			ReservedChunkCounter?.Release();
+			ChunkStates?.Release();
 			ChunkTable?.Release();
-			ChunkChangeSums?.Release();
-			DirtyChunkBits?.Release();
 			if (ChunkData) UnityEngine.Object.Destroy(ChunkData);
-			ReservedChunkCounter = null;
+			ChunkStates = null;
 			ChunkTable = null;
-			ChunkChangeSums = null;
-			DirtyChunkBits = null;
 			ChunkData = null;
 		}
 	}

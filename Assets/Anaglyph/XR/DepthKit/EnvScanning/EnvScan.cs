@@ -203,7 +203,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 				scanner.Cleared -= OnCleared;
 				for (int i = 0; i < ChunksPerBatch; i++)
 				{
-					if (readbacks[i].gpuBuffer != null) readbacks[i].Dispose();
+					readbacks[i]?.Dispose();
 					if (coded[i].IsCreated) coded[i].Dispose();
 				}
 			}
@@ -216,26 +216,6 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			for (int i = 0; i < voxels.Length; i++)
 				if (!voxels[i].IsEmpty) return true;
 			return false;
-		}
-
-		/// <summary>
-		/// Fuses every chunk into the live map at once. Returns how many chunks went in. Clear
-		/// the scanner first for an exact copy
-		/// </summary>
-		public int UploadInto(EnvScanner scanner)
-		{
-			ThrowIfIncompatible(scanner);
-
-			int uploaded = 0;
-			using NativeArray<EnvScanner.Voxel> voxels = new(VoxelsPerChunk, Allocator.Persistent);
-			foreach ((int index, byte[] bytes) in chunks)
-			{
-				using NativeArray<byte> encoded = new(bytes, Allocator.TempJob);
-				if (TsdfChunkCodec.Decode(encoded, VoxPerChunkDim, voxels) && scanner.UploadChunk(index, voxels)) uploaded++;
-			}
-
-			if (uploaded > 0) scanner.RaiseScanRestored();
-			return uploaded;
 		}
 
 		/// <summary>
@@ -255,6 +235,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			NativeArray<EnvScanner.Voxel>[] voxels = new NativeArray<EnvScanner.Voxel>[ChunksPerBatch];
 			NativeArray<byte>[] encoded = new NativeArray<byte>[ChunksPerBatch];
 			NativeArray<bool> decoded = new(ChunksPerBatch, Allocator.Persistent);
+			Awaitable<bool>[] uploads = new Awaitable<bool>[ChunksPerBatch];
 			JobHandle decoding = default;
 			int uploaded = 0;
 			try
@@ -264,6 +245,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 
 				for (int start = 0; start < indices.Count; start += ChunksPerBatch)
 				{
+					if (cleared || token.IsCancellationRequested || !scanner) break;
 					int n = math.min(ChunksPerBatch, indices.Count - start);
 					for (int i = 0; i < n; i++)
 					{
@@ -279,8 +261,10 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 					for (int i = 0; i < n; i++)
 					{
 						if (!decoded[i]) Debug.LogWarning($"[{nameof(EnvScan)}] chunk {indices[start + i]} did not decode: skipped");
-						else if (scanner.UploadChunk(indices[start + i], voxels[i])) uploaded++;
+						else uploads[i] = scanner.UploadChunkAsync(indices[start + i], voxels[i]);
 					}
+					for (int i = 0; i < n; i++)
+						if (decoded[i] && await uploads[i]) uploaded++;
 				}
 			}
 			finally
@@ -295,7 +279,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 				decoded.Dispose();
 			}
 
-			if (uploaded > 0 && !cleared && scanner) scanner.RaiseScanRestored();
+			if (uploaded > 0 && !cleared && !token.IsCancellationRequested && scanner) scanner.RaiseScanRestored();
 			return uploaded;
 		}
 

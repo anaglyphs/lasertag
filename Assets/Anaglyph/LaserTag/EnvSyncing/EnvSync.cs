@@ -827,14 +827,21 @@ namespace Anaglyph.LaserTag.EnvSyncing
 				if (!VolumeRLE.DecodeChunkNow(chunkEncoding.GetSubArray(0, length), receivedVoxels)) { Drop("chunk: decode failed"); return; }
 
 				int chunkIndex = SyncBytes.Read<int>(payload, ChunkIndexOffset);
-				if (scanner.UploadChunk(chunkIndex, receivedVoxels)) statChunksReceived++;
-				else Drop("chunk: scanner refused");
+				ConfirmUpload(scanner.UploadChunkAsync(chunkIndex, receivedVoxels), generation).RunUntilCancelled();
 			}
 			finally
 			{
 				ArrayPool<byte>.Shared.Return(payload.Array);
 				decodingChunk = false;
 			}
+		}
+
+		private async Awaitable ConfirmUpload(Awaitable<bool> upload, int generation)
+		{
+			bool accepted = await upload;
+			if (!this || generation != syncGeneration) return;
+			if (accepted) statChunksReceived++;
+			else Drop("chunk: scanner refused");
 		}
 
 		// ---- payload helpers ---------------------------------------------------

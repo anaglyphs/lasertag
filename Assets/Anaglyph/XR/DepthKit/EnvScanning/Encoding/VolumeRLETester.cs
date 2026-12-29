@@ -6,77 +6,75 @@ using Utilities.XR;
 
 namespace Anaglyph.XR.DepthKit.EnvScanning.Encoding
 {
+	/// <summary>Checks the chunk codec against the live scan at this position.</summary>
 	public class VolumeRLETester : MonoBehaviour
 	{
-		private EnvScanner.ChunkReadbackBuffer readbackBuffer;
-		private NativeArray<EnvScanner.Voxel> decodedVoxels;
-		private NativeList<byte> compressedData;
-
+		private bool running;
 		private int uncompressedSize;
 		private int compressedSize;
 		private int mismatches;
 
 		private readonly StringBuilder reportText = new();
 
-		private void Start()
-		{
-			EnvScanner scanner = EnvScanner.Instance;
-			readbackBuffer = scanner.CreateChunkReadbackBuffer();
-			decodedVoxels = new NativeArray<EnvScanner.Voxel>(readbackBuffer.data.Length, Allocator.Persistent);
-			compressedData = new NativeList<byte>(Allocator.Persistent);
-
-			TestLoop();
-		}
+		private void Start() => TestLoop().RunUntilCancelled();
 
 		private void OnEnable()
 		{
-			if (didStart)
-				TestLoop();
+			if (didStart && !running) TestLoop().RunUntilCancelled();
 		}
 
-		private void OnDestroy()
-		{
-			readbackBuffer.Dispose();
-			decodedVoxels.Dispose();
-			compressedData.Dispose();
-		}
-
-		private async void TestLoop()
+		private async Awaitable TestLoop()
 		{
 			EnvScanner scanner = EnvScanner.Instance;
-
-			while (enabled)
+			using EnvScanner.ChunkReadbackBuffer readbackBuffer = scanner.CreateChunkReadbackBuffer();
+			using NativeArray<EnvScanner.Voxel> decodedVoxels = new(readbackBuffer.data.Length, Allocator.Persistent);
+			using NativeList<byte> compressedData = new(Allocator.Persistent);
+			running = true;
+			try
 			{
-				int3 chunkCoord = scanner.WorldPosToChunkCoord(transform.position);
-				int chunkIndex = scanner.ChunkCoordToChunkIndex(chunkCoord);
+				while (this && scanner && isActiveAndEnabled)
+				{
+					int3 chunkCoord = scanner.WorldPosToChunkCoord(transform.position);
+					int chunkIndex = scanner.ChunkCoordToChunkIndex(chunkCoord);
 
-				bool success = await scanner.ReadbackChunkInto(chunkIndex, readbackBuffer);
-				if (!success) Debug.LogError("Chunk readback failed!");
+					bool success = await scanner.ReadbackChunkInto(chunkIndex, readbackBuffer);
+					if (!this || !isActiveAndEnabled) return;
+					if (!success)
+					{
+						await Awaitable.NextFrameAsync(destroyCancellationToken);
+						continue;
+					}
+					NativeArray<EnvScanner.Voxel> voxels = readbackBuffer.data;
 
-				await VolumeRLE.EncodeChunk(readbackBuffer.data, compressedData);
+					await VolumeRLE.EncodeChunk(voxels, compressedData);
 
-				success = await VolumeRLE.DecodeChunk(compressedData.AsArray(), decodedVoxels);
+					success = await VolumeRLE.DecodeChunk(compressedData.AsArray(), decodedVoxels);
 
-				if (!success) Debug.LogError("Chunk decode failed!");
+					if (!success) Debug.LogError("Chunk decode failed!");
 
-				int mismatchCount = 0;
+					int mismatchCount = 0;
 
-				for (int i = 0; i < decodedVoxels.Length; i++)
-					if (readbackBuffer.data[i].value != decodedVoxels[i].value)
-						mismatchCount++;
+					for (int i = 0; i < decodedVoxels.Length; i++)
+						if (voxels[i].value != decodedVoxels[i].value)
+							mismatchCount++;
 
-				uncompressedSize = readbackBuffer.data.Length * EnvScanner.Voxel.stride;
-				compressedSize = compressedData.Length;
-				mismatches = mismatchCount;
-				float ratio = compressedSize / (float)uncompressedSize;
+					uncompressedSize = voxels.Length * EnvScanner.Voxel.stride;
+					compressedSize = compressedData.Length;
+					mismatches = mismatchCount;
+					float ratio = compressedSize / (float)uncompressedSize;
 
-				reportText.Clear();
-				reportText.AppendLine($"Ratio -------- {ratio}");
-				reportText.AppendLine($"Compressed --- {compressedSize}");
-				reportText.AppendLine($"Uncompressed - {uncompressedSize}");
-				reportText.AppendLine($"Mismatches --- {mismatchCount}");
+					reportText.Clear();
+					reportText.AppendLine($"Ratio -------- {ratio}");
+					reportText.AppendLine($"Compressed --- {compressedSize}");
+					reportText.AppendLine($"Uncompressed - {uncompressedSize}");
+					reportText.AppendLine($"Mismatches --- {mismatchCount}");
 
-				Debug.Log(reportText.ToString());
+					Debug.Log(reportText.ToString());
+				}
+			}
+			finally
+			{
+				running = false;
 			}
 		}
 

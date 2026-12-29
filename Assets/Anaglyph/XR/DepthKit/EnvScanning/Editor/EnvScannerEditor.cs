@@ -107,13 +107,20 @@ namespace Anaglyph.XR.DepthKit.EnvScanning.Editor
 			}
 		}
 
-		private static void LoadLive(EnvScanner scanner, string name)
+		private static async void LoadLive(EnvScanner scanner, string name)
 		{
 			try
 			{
 				EnvScan scan = EnvScan.Load(name);
+				string mismatch = scan.Incompatibility(scanner);
+				if (mismatch != null || scan.ChunkCount > scanner.MaxNumChunks)
+				{
+					Debug.LogWarning(mismatch ?? "The saved scan exceeds the live map's capacity.");
+					return;
+				}
 				scanner.Clear();
-				int uploaded = scan.UploadInto(scanner);
+				int uploaded = await scan.UploadIntoAsync(scanner, scanner.destroyCancellationToken);
+				if (!scanner) return;
 				Debug.Log($"[{nameof(EnvScan)}] loaded {uploaded} chunks of {scan} into the live map");
 			}
 			catch (System.Exception e)

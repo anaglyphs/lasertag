@@ -95,11 +95,8 @@ namespace Anaglyph.XR.DepthKit.EnvScanning.Editor
 				chunkTex = null;
 			}
 
-			if (readbackBuffer.gpuBuffer != null)
-			{
-				readbackBuffer.Dispose();
-				readbackBuffer = default;
-			}
+			readbackBuffer?.Dispose();
+			readbackBuffer = null;
 		}
 
 		private void OnEditorUpdate()
@@ -250,16 +247,16 @@ namespace Anaglyph.XR.DepthKit.EnvScanning.Editor
 			EnsureTex(ref chunkTex, vpcd, vpcd, vpcd, GraphicsFormat.R8G8_SNorm);
 
 			// reuse the readback buffer across refreshes; recreate only if the chunk size changed
-			if (readbackBuffer.gpuBuffer == null || readbackBuffer.voxPerChunkDim != vpcd)
+			if (readbackBuffer == null || readbackBuffer.voxPerChunkDim != vpcd)
 			{
-				if (readbackBuffer.gpuBuffer != null)
-					readbackBuffer.Dispose();
+				readbackBuffer?.Dispose();
 				readbackBuffer = scanner.CreateChunkReadbackBuffer();
 			}
 
 			// ReadbackChunk packs voxels as x + y*dim + z*dim^2, exactly Texture3D's expected order
-			bool success = await scanner.ReadbackChunkInto(chunkIndex, readbackBuffer);
-			if (this == null || chunkTex == null) return; // window closed mid-readback
+			int requestedIndex = chunkIndex;
+			bool success = await scanner.ReadbackChunkInto(requestedIndex, readbackBuffer);
+			if (this == null || chunkTex == null || readbackBuffer == null || chunkIndex != requestedIndex) return;
 			if (!success)
 			{
 				status = "Readback invalid";

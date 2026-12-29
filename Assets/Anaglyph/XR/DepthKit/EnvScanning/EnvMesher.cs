@@ -113,9 +113,11 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		public IReadOnlyList<Chunk> ChunksList => chunksList;
 		// the workers run on the main thread between awaits, so a plain list will do
 		private readonly List<Chunk> meshQueue = new();
-		// chunks with a reported change that wasn't queued: below the threshold, or busy.
-		// the scanner reports a change once, so without this the change stays unmeshed
-		// until the chunk changes again
+		// Atlas slots are stable until clear. A failed read leaves these counters untouched.
+		private uint[] seenChanges;
+		private readonly List<(int index, float distance)> unbuilt = new();
+		private readonly Dictionary<int, uint> unbuiltChanges = new();
+		private bool sortUnbuilt;
 		private readonly List<Chunk> recheckList = new();
 		private readonly SemaphoreSlim mesherSemaphore = new(0);
 		private CancellationTokenSource workerCancelSrc;
@@ -141,6 +143,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			ChunkWorldSize = EnvScanner.Instance.ChunkWorldSizeDim * Vector3.one;
 			ChunkWorldSizeHalf = ChunkWorldSize / 2f;
 
+			seenChanges = new uint[EnvScanner.Instance.MaxNumChunks];
 			EnvScanner.Instance.Cleared += ClearChunks;
 
 			Begin();
@@ -219,6 +222,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 
 		private void Update()
 		{
+			CreateNearbyChunks();
 			RecheckHeldChunks();
 
 			if (!AnaglyphDebugging.DebugMode) return;
@@ -268,28 +272,27 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 				occlusionCuller ??= new ChunkOcclusionCuller(this, envMeshLayerMask, occlusionFrustumMargin);
 
 			StartWorkers();
-			MeshStoredChunksNotYetMeshed();
+			OnScanUpdate();
 		}
 
-		/// <summary>
-		/// Queues every chunk the live volume holds that has no chunk object yet: chunks
-		/// uploaded while disabled. Visibility alone
-		/// would leave them unmeshed until each is seen
-		/// </summary>
-		private async void MeshStoredChunksNotYetMeshed()
+		private void CreateNearbyChunks()
 		{
-			CancellationToken ctkn = workerCancelSrc.Token;
-			EnvScanner scanner = EnvScanner.Instance;
-			EnvVolume volume = scanner.LiveVolume;
-
-			List<int> stored = await scanner.ReadbackStoredChunks(volume);
-			if (stored == null || ctkn.IsCancellationRequested || !this || !enabled || scanner.LiveVolume != volume)
-				return;
-
-			foreach (int chunkIndex in stored)
+			if (unbuilt.Count == 0) return;
+			using AndroidTrace trace = new("EnvMesher.CreateNearbyChunks");
+			if (sortUnbuilt)
 			{
-				if (chunks.ContainsKey(chunkIndex)) continue;
-				QueueForMeshing(GetOrCreateChunk(chunkIndex), 1, uint.MaxValue);
+				unbuilt.Sort((a, b) => b.distance.CompareTo(a.distance));
+				sortUnbuilt = false;
+			}
+
+			int budget = math.max(1, numMeshWorkers * 2);
+			while (unbuilt.Count != 0 && budget-- > 0)
+			{
+				int index = unbuilt[^1].index;
+				unbuilt.RemoveAt(unbuilt.Count - 1);
+				uint change = unbuiltChanges[index];
+				unbuiltChanges.Remove(index);
+				QueueForMeshing(GetOrCreateChunk(index), change, uint.MaxValue);
 			}
 		}
 
@@ -307,19 +310,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			}
 		}
 
-		/// <summary>
-		/// A chunk fused in whole never passes through visibility, so it is queued for
-		/// meshing here, ahead of everything else: it is map the headset has never shown.
-		/// The work token is synthetic; the worker records the odometer the chunk's data
-		/// was read with, so visibility doesn't queue it again for the same change.
-		/// </summary>
-		private void OnChunkUploaded(int chunkIndex)
-		{
-			Chunk chunk = GetOrCreateChunk(chunkIndex);
-			if (chunk.dirty) return;
-
-			QueueForMeshing(chunk, unchecked(chunk.lastMeshingChangeSum + 1), uint.MaxValue);
-		}
+		private void OnChunkUploaded(int index) => OnScanUpdate();
 
 		private void QueueForMeshing(Chunk chunk, uint workToken, uint priority)
 		{
@@ -381,10 +372,13 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			chunks.Clear();
 			chunksList.Clear();
 			meshQueue.Clear();
+			unbuilt.Clear();
+			unbuiltChanges.Clear();
+			Array.Clear(seenChanges, 0, seenChanges.Length);
 			recheckList.Clear();
 			Portals.Clear();
 
-			if (enabled)
+			if (isActiveAndEnabled)
 				StartWorkers();
 		}
 
@@ -393,57 +387,75 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		private bool updatePending;
 		private int chunksClearedCount;
 
-		private async void OnScanUpdate()
+		private void OnScanUpdate()
 		{
-			if (busy)
-			{
-				updatePending = true;
-				return;
-			}
+			updatePending = true;
+			if (!busy) ReadChangesAsync().RunUntilCancelled();
+		}
 
+		private async Awaitable ReadChangesAsync()
+		{
 			busy = true;
-			int clearedCountAtRequest = chunksClearedCount;
-
+			EnvScanner scanner = EnvScanner.Instance;
 			try
 			{
-				EnvScanner.ChangedChunksReadbackResult changed = await EnvScanner.Instance.ReadbackChangedChunks();
-
-				// the scanner reports each change once, so a result is only dropped when the
-				// scan it describes is gone. While disabled, chunks wait in the queue
-				if (!this || !changed.valid || clearedCountAtRequest != chunksClearedCount) return;
-
-				using AndroidTrace trace = new("EnvMesher.QueueChangedChunks");
-				float now = Time.unscaledTime;
-				for (int i = 0; i < changed.count; i++)
+				while (this && isActiveAndEnabled && scanner && scanner.LiveVolume != null && updatePending)
 				{
-					Chunk chunk = GetOrCreateChunk(changed.chunks[i]);
-
-					uint changeSum = changed.changeSums[i];
-
-					// The GPU change sum is only a cheap dirty signal. The worker decides whether
-					// to remesh by comparing voxel signs against the last completed mesh.
-					if (changeSum == chunk.lastMeshingChangeSum) continue;
-
-					// the odometer wraps; unsigned subtraction still gives the distance moved
-					uint changeSinceMesh = unchecked(changeSum - chunk.lastMeshingChangeSum);
-					if (chunk.dirty || (changeSinceMesh < minChangeSumToCheck && now - chunk.lastQueuedTime < recheckSeconds))
+					updatePending = false;
+					int clearedCount = chunksClearedCount;
+					EnvScanner.ChunkStates states = await scanner.ReadbackStates(scanner.LiveVolume);
+					if (!this || !isActiveAndEnabled || !scanner || clearedCount != chunksClearedCount) continue;
+					if (!states.Valid)
 					{
-						HoldForRecheck(chunk, changeSum);
+						// A last, stationary scan may never deliver another update.
+						updatePending = true;
+						await Awaitable.WaitForSecondsAsync(0.25f, destroyCancellationToken);
 						continue;
 					}
 
-					QueueForMeshing(chunk, changeSum, changeSinceMesh);
+					QueueChanges(scanner, states);
 				}
 			}
 			finally
 			{
 				busy = false;
 			}
+		}
 
-			if (updatePending && this && enabled)
+		private void QueueChanges(EnvScanner scanner, EnvScanner.ChunkStates states)
+		{
+			using AndroidTrace trace = new("EnvMesher.QueueChangedChunks");
+			float now = Time.unscaledTime;
+			float3 eye = MainXRRig.Camera ? MainXRRig.Camera.transform.position : transform.position;
+			for (int i = 0; i < states.count; i++)
 			{
-				updatePending = false;
-				OnScanUpdate();
+				uint changeSum = states.changeSums[i];
+				if (changeSum == seenChanges[i]) continue;
+				seenChanges[i] = changeSum;
+
+				int index = states.chunks[i];
+				if (!chunks.TryGetValue(index, out Chunk chunk))
+				{
+					if (!unbuiltChanges.ContainsKey(index))
+					{
+						float3 center = scanner.ChunkCoordToCornerWorldPos(scanner.ChunkIndexToChunkCoord(index)) +
+							scanner.ChunkWorldSizeDim * 0.5f + scanner.VoxSize;
+						unbuilt.Add((index, math.distancesq(center, eye)));
+						sortUnbuilt = true;
+					}
+					unbuiltChanges[index] = changeSum;
+					continue;
+				}
+
+				if (changeSum == chunk.lastMeshingChangeSum) continue;
+				uint changeSinceMesh = unchecked(changeSum - chunk.lastMeshingChangeSum);
+				if (chunk.dirty || (changeSinceMesh < minChangeSumToCheck && now - chunk.lastQueuedTime < recheckSeconds))
+				{
+					HoldForRecheck(chunk, changeSum);
+					continue;
+				}
+
+				QueueForMeshing(chunk, changeSum, changeSinceMesh);
 			}
 		}
 

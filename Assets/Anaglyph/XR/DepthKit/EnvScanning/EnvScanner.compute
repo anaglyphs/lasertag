@@ -49,9 +49,9 @@ static const float depthTexCropMax = 0.9;
 #define   RESERVED_BIT 0x20000000
 #define    INVALID_BIT 0x80000000 // aka negative bit
 
-RWStructuredBuffer<int> reservedChunkCounter; // single element buffer functioning as counter
+// Reservation count, then one table index per atlas slot, then its cumulative change.
+RWStructuredBuffer<uint> chunkStates;
 RWStructuredBuffer<int> chunkTable; // in concept a dense 3D grid spanning the desired max playspace
-RWStructuredBuffer<uint> chunkChangeSums; // absolute change odometer per chunk
 
 uint3 chunkTableDims; // num chunk entries per axis in table
 uint chunkTableLength; // num chunk entries total
@@ -64,7 +64,6 @@ RWTexture3D<float2> chunkData;
 uint3 chunkDataDimsLog2; // chunks per axis in chunkData are powers of two (NOT VOXELS PER AXIS)
 uint maxNumChunks; // maximum possible number of chunks allowed by data size
 
-RWStructuredBuffer<uint> dirtyChunkBits; // one bit per chunkTable entry: voxels changed since CollectDirtyChunks last ran
 float4 cullStart; // first table coordinate and linear offset into the box
 float4 cullSize;
 
@@ -584,10 +583,11 @@ void reserveChunk(const int chunkIdx)
 	InterlockedOr(chunkTable[chunkIdx], RESERVED_BIT, previous);
 	if (previous & RESERVED_BIT) return;
 
-	int dataIndex;
-	InterlockedAdd(reservedChunkCounter[0], 1, dataIndex);
-	if (dataIndex >= (int)maxNumChunks) dataIndex |= INVALID_BIT;
-	chunkTable[chunkIdx] = (dataIndex & INDEX_MASK) | RESERVED_BIT;
+	uint dataIndex;
+	InterlockedAdd(chunkStates[0], 1u, dataIndex);
+	if (dataIndex < maxNumChunks) chunkStates[1 + dataIndex] = (uint)chunkIdx;
+	else dataIndex |= INVALID_BIT;
+	InterlockedExchange(chunkTable[chunkIdx], (int)((dataIndex & INDEX_MASK) | RESERVED_BIT), previous);
 }
 
 #pragma kernel MarkSensor
@@ -636,7 +636,7 @@ struct IntegrateBlock
 {
 	float3 cornerWorldPos;
 	uint3 dataCoord;
-	int chunkIdx;
+	uint dataIdx;
 };
 
 AppendStructuredBuffer<IntegrateBlock> integrateBlocksAppend;
@@ -665,7 +665,7 @@ bool resolveBlock(const uint3 id, out IntegrateBlock block)
 	blockCoord.z = perChunkBlockID >> (groupsPerChunkDimLog2 * 2);
 	const uint3 voxelOffset = blockCoord * integrateGroupDim;
 
-	block.chunkIdx = chunkIdx;
+	block.dataIdx = dataIdx;
 	block.dataCoord = dataIndexToDataStartCoord(dataIdx) + voxelOffset;
 	block.cornerWorldPos = chunkCoordToCornerWorldPos(chunkCoord) + (float3)voxelOffset * voxSize;
 	return true;
@@ -750,7 +750,7 @@ void CullBlocks(uint3 id : SV_DispatchThreadID)
 // space; nothing nearer than that. grazing samples (under minDot) are carve-only too:
 // the distance is measured along the surface normal, so the band beside the
 // surface they graze is kept
-void integrateVoxel(const int chunkIdx, const uint3 voxDataCoord, const float3 voxCenterPos,
+void integrateVoxel(const uint dataIdx, const uint3 voxDataCoord, const float3 voxCenterPos,
 	const float3 eyePos, const float3 depthPos, const float3 depthNorm, const uint weight,
 	const bool carveOnly, const bool nearDepthJump)
 {
@@ -811,15 +811,10 @@ void integrateVoxel(const int chunkIdx, const uint3 voxDataCoord, const float3 v
 	// settled voxels change nothing; skipping their atomics keeps the per-chunk address free
 	if (quantizedChange == 0) return;
 
-	InterlockedAdd(chunkChangeSums[chunkIdx], quantizedChange);
+	InterlockedAdd(chunkStates[1 + maxNumChunks + dataIdx], quantizedChange);
 	// per-frame change: what THIS frame did to the volume, which is what decides
 	// whether peers need it. the odometer above only knows change since the last mesh
 	if (collectFrameChange != 0) InterlockedAdd(frameChange[0], quantizedChange);
-
-	const uint dirtyWord = (uint)chunkIdx >> 5;
-	const uint dirtyMask = 1u << ((uint)chunkIdx & 31u);
-	if ((dirtyChunkBits[dirtyWord] & dirtyMask) == 0u)
-		InterlockedOr(dirtyChunkBits[dirtyWord], dirtyMask);
 }
 
 #pragma kernel IntegrateSensor
@@ -828,7 +823,7 @@ void integrateVoxel(const int chunkIdx, const uint3 voxDataCoord, const float3 v
 void IntegrateSensor(uint3 threadID : SV_GroupThreadID, uint3 groupID : SV_GroupID)
 {
 	const IntegrateBlock block = integrateBlocks[groupID.x];
-	const int chunkIdx = block.chunkIdx;
+	const uint dataIdx = block.dataIdx;
 	const uint3 voxDataCoord = block.dataCoord + threadID;
 	const float3 voxCenterPos = block.cornerWorldPos + ((float3)threadID + 0.5) * voxSize;
 
@@ -861,7 +856,7 @@ void IntegrateSensor(uint3 threadID : SV_GroupThreadID, uint3 groupID : SV_Group
 	if (behindJump)
 		depthPos = lerp(eyePos, depthPos, jumpNearZ / depthZ);
 
-	integrateVoxel(chunkIdx, voxDataCoord, voxCenterPos, eyePos, depthPos, depthNorm,
+	integrateVoxel(dataIdx, voxDataCoord, voxCenterPos, eyePos, depthPos, depthNorm,
 		1, behindJump, jumpNearZ < NO_DEPTH_JUMP);
 }
 
@@ -871,7 +866,7 @@ void IntegrateSensor(uint3 threadID : SV_GroupThreadID, uint3 groupID : SV_Group
 void Integrate(uint3 threadID : SV_GroupThreadID, uint3 groupID : SV_GroupID)
 {
 	const IntegrateBlock block = integrateBlocks[groupID.x];
-	const int chunkIdx = block.chunkIdx;
+	const uint dataIdx = block.dataIdx;
 	const uint3 voxDataCoord = block.dataCoord + threadID;
 	const float3 voxCenterPos = block.cornerWorldPos + ((float3)threadID + 0.5) * voxSize;
 
@@ -890,42 +885,9 @@ void Integrate(uint3 threadID : SV_GroupThreadID, uint3 groupID : SV_GroupID)
 	// center of whichever pixel the voxel happened to land in
 	const float3 depthPos = frameUVToWorld(uv, depthZ);
 
-	integrateVoxel(chunkIdx, voxDataCoord, voxCenterPos, frameEyePos(), depthPos, depthNorm,
+	integrateVoxel(dataIdx, voxDataCoord, voxCenterPos, frameEyePos(), depthPos, depthNorm,
 		max(frameWeight, 1), isMask, nearDepthJump);
 }
-
-#pragma kernel CollectDirtyChunks
-
-uint dirtyWordsCount;
-RWStructuredBuffer<uint> dirtyChunksCount;
-// sized maxNumChunks: only chunks holding data are ever dirty
-RWStructuredBuffer<int> dirtyChunksReadback;
-RWStructuredBuffer<uint> dirtyChangeSumsReadback;
-
-// thread per word of dirtyChunkBits
-[numthreads(64, 1, 1)]
-void CollectDirtyChunks(uint3 threadID : SV_DispatchThreadID)
-{
-	const uint wordIdx = threadID.x;
-	if (wordIdx >= dirtyWordsCount) return;
-	if (dirtyChunkBits[wordIdx] == 0u) return;
-
-	uint bits;
-	InterlockedExchange(dirtyChunkBits[wordIdx], 0u, bits);
-	while (bits != 0u)
-	{
-		const int chunkIdx = (int)((wordIdx << 5) | firstbitlow(bits));
-		bits &= bits - 1u;
-
-		uint slot;
-		InterlockedAdd(dirtyChunksCount[0], 1u, slot);
-		if (slot >= maxNumChunks) return;
-
-		dirtyChunksReadback[slot] = chunkIdx;
-		dirtyChangeSumsReadback[slot] = chunkChangeSums[chunkIdx];
-	}
-}
-
 
 // ---- chunk readback ---------------------------------------------------------
 // kernel for reading back data to the CPU
@@ -941,14 +903,18 @@ int readbackChunkIndex;
 [numthreads(8, 8, 8)]
 void ChunkDataReadback(uint3 threadID : SV_DispatchThreadID)
 {
-	// after the packed voxels: the change the chunk has seen, read in the same dispatch as
-	// its voxels, so the CPU knows exactly which changes the data it gets already holds
-	if (all(threadID == 0))
-		readbackBuffer[voxPerChunkDim / 2 * voxPerChunkDim * voxPerChunkDim] = chunkChangeSums[readbackChunkIndex];
-
+	if (threadID.x >= voxPerChunkDim / 2) return;
 	const int tableVal = chunkTable[readbackChunkIndex];
-	if ((tableVal & RESERVED_BIT) == 0) return;
-	const int dataIdx = tableVal & INDEX_MASK;
+	const bool valid = storedChunk(tableVal);
+	const uint dataIdx = tableVal & INDEX_MASK;
+	if (all(threadID == 0))
+	{
+		// A failed lookup must invalidate the previous contents of the reusable buffer.
+		const uint end = voxPerChunkDim / 2 * voxPerChunkDim * voxPerChunkDim;
+		readbackBuffer[end + 1] = valid ? 1u : 0u;
+		if (valid) readbackBuffer[end] = chunkStates[1 + maxNumChunks + dataIdx];
+	}
+	if (!valid) return;
 
 	const uint3 dataCoordOffs = dataIndexToDataStartCoord(dataIdx);
 	// each thread reads TWO voxels on the X axis for byte-packing
@@ -995,10 +961,10 @@ void ChunkReserve(uint3 id : SV_DispatchThreadID)
 [numthreads(8, 8, 8)]
 void ChunkDataUpload(uint3 threadID : SV_DispatchThreadID)
 {
+	if (threadID.x >= voxPerChunkDim / 2) return;
 	const int tableVal = chunkTable[uploadChunkIndex];
-	if ((tableVal & RESERVED_BIT) == 0) return;
-	const int dataIdx = tableVal & INDEX_MASK;
-	if (dataIdx & INVALID_BIT) return;
+	if (!storedChunk(tableVal)) return;
+	const uint dataIdx = tableVal & INDEX_MASK;
 
 	const uint3 dataCoordOffs = dataIndexToDataStartCoord(dataIdx);
 	const uint3 threadCoordOffs = uint3(threadID.x * 2, threadID.y, threadID.z);
@@ -1031,5 +997,5 @@ void ChunkDataUpload(uint3 threadID : SV_DispatchThreadID)
 		change += (uint)abs(round(newDist * 127) - round(prev.r * 127));
 	}
 
-	if (change > 0) InterlockedAdd(chunkChangeSums[uploadChunkIndex], change);
+	if (change > 0) InterlockedAdd(chunkStates[1 + maxNumChunks + dataIdx], change);
 }
