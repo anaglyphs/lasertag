@@ -79,7 +79,9 @@ namespace Anaglyph.LaserTag.Player
 		{
 			avatar.ReportDeath(killerId);
 
-			if (killerId == ProjectileHit.BotId && MatchReferee.State == MatchState.Playing)
+			if (MatchReferee.State != MatchState.Playing || !avatar.IsRoundParticipant) return;
+
+			if (killerId == ProjectileHit.BotId)
 			{
 				MatchReferee referee = MatchReferee.Instance;
 				referee.Score(referee.BotTeam, MatchReferee.Settings.pointsPerKill);
@@ -89,7 +91,7 @@ namespace Anaglyph.LaserTag.Player
 			if (!PlayerAvatar.All.TryGetValue(killerId, out PlayerAvatar killer))
 				return;
 
-			if (MatchReferee.State == MatchState.Playing && killer.Team != avatar.Team)
+			if (killer.IsRoundParticipant && killer.Team != avatar.Team)
 				MatchReferee.Instance.Score(killer.Team, MatchReferee.Settings.pointsPerKill);
 		}
 	}

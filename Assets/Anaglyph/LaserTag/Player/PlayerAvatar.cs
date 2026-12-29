@@ -57,7 +57,8 @@ namespace Anaglyph.LaserTag.Player
 			: participationSync.Value.participating);
 		/// <summary>World-space features are valid even when dead, for base-based respawning.</summary>
 		public bool HasSpatialPresence => IsParticipating && IsAligned;
-		public bool CanInteract => HasSpatialPresence && IsAlive;
+		public bool IsInPlay => HasSpatialPresence && (MatchReferee.State == MatchState.NotPlaying || IsRoundParticipant);
+		public bool CanInteract => IsInPlay && IsAlive;
 		/// <summary>Alignment loss does not remove an established player from elimination accounting.</summary>
 		public bool IsRoundParticipant => IsParticipating && participationSync.Value.enteredPlay && Team != 0;
 		public event Action<bool> SpatialPresenceChanged = delegate { };
@@ -282,7 +283,7 @@ namespace Anaglyph.LaserTag.Player
 
 		public void ReceiveProjectileHit(ProjectileHit hit)
 		{
-			if (IsSpawned) RequestProjectileDamageRpc(hit);
+			if (CanTakeDamage) RequestProjectileDamageRpc(hit);
 		}
 
 		[Rpc(SendTo.Owner)]
@@ -296,7 +297,12 @@ namespace Anaglyph.LaserTag.Player
 				    MatchReferee.Instance.BotTeam == 0 || MatchReferee.Instance.BotTeam == Team ||
 				    !SyncBus.Active || rpc.Receive.SenderClientId != SyncBus.Current.OwnerClientId) return;
 			}
-			else if (rpc.Receive.SenderClientId != hit.damage.playerID) return;
+			else
+			{
+				if (rpc.Receive.SenderClientId != hit.damage.playerID) return;
+				if (MatchReferee.State == MatchState.Playing &&
+				    (!All.TryGetValue(hit.damage.playerID, out PlayerAvatar shooter) || !shooter.IsRoundParticipant)) return;
+			}
 
 			ApplyProjectileDamageRpc(hit);
 		}

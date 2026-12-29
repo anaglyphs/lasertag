@@ -8,7 +8,7 @@ namespace Anaglyph.LaserTag.Player
 	///
 	/// An avatar stands in for a person in the room, so another player's is drawn only when
 	/// it lands on them: both headsets in the same frame. That is this peer's view alone,
-	/// so colliders follow the shared spatial presence instead.
+	/// so colliders follow participation and alignment shared by all peers.
 	/// </summary>
 	[RequireComponent(typeof(PlayerAvatar))]
 	public class AvatarPresentation : MonoBehaviour
@@ -47,7 +47,7 @@ namespace Anaglyph.LaserTag.Player
 
 		private void RefreshFor(bool viewerAligned)
 		{
-			bool present = avatar.HasSpatialPresence;
+			bool present = avatar.IsInPlay;
 			bool shown = present && (avatar.IsOwner || viewerAligned);
 			bool alive = avatar.IsAlive;
 			if (lastPresence == present && IsShown == shown && lastAlive == alive) return;
