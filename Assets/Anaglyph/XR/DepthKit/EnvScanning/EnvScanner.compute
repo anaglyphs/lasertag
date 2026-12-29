@@ -142,22 +142,38 @@ void FindDepthJumps(uint3 id : SV_DispatchThreadID)
 // one axis of a square min filter; run along x, then y
 Texture2D<float> depthJumpSpreadSrc;
 RWTexture2D<float> depthJumpSpreadDst;
-int2 depthJumpSpreadAxis;
+int depthJumpHorizontal;
+
+float readSeed(int2 p)
+{
+	return depthJumpSpreadSrc[clamp(p, int2(0, 0), (int2)agDepthTexSize - 1)];
+}
 
 [numthreads(8, 8, 1)]
 void SpreadDepthJumps(uint3 id : SV_DispatchThreadID)
 {
-	if (any(id.xy >= agDepthTexSize)) return;
+	const int2 axis = depthJumpHorizontal != 0 ? int2(1, 0) : int2(0, 1);
+	const int2 p = (int2)id.xy * (1 + 3 * axis);
+	const int2 size = (int2)agDepthTexSize;
+	if (any(p >= size)) return;
 
-	float nearest = NO_DEPTH_JUMP;
-	for (int i = -(int)depthJumpRadius; i <= (int)depthJumpRadius; i++)
-	{
-		const int2 p = (int2)id.xy + depthJumpSpreadAxis * i;
-		if (any(p < 0) || any(p >= (int2)agDepthTexSize)) continue;
-		nearest = min(nearest, depthJumpSpreadSrc[p]);
-	}
+	// The four windows share their middle. Clamping repeats an edge
+	// value already in the minimum for each in-bounds output.
+	const int radius = (int)depthJumpRadius;
+	float sharedMinimum = NO_DEPTH_JUMP;
+	for (int i = 3 - radius; i <= radius; i++)
+		sharedMinimum = min(sharedMinimum, readSeed(p + axis * i));
 
-	depthJumpSpreadDst[id.xy] = nearest;
+	const int2 left = p - radius * axis;
+	const int2 right = p + radius * axis;
+	const float l2 = min(sharedMinimum, readSeed(left + 2 * axis));
+	const float l1 = min(l2, readSeed(left + axis));
+	const float r1 = min(sharedMinimum, readSeed(right + axis));
+	const float r2 = min(r1, readSeed(right + 2 * axis));
+	depthJumpSpreadDst[p] = min(l1, readSeed(left));
+	if (all(p + axis < size)) depthJumpSpreadDst[p + axis] = min(l1, r1);
+	if (all(p + 2 * axis < size)) depthJumpSpreadDst[p + 2 * axis] = min(l2, r2);
+	if (all(p + 3 * axis < size)) depthJumpSpreadDst[p + 3 * axis] = min(r2, readSeed(right + 3 * axis));
 }
 
 // ---- depth frames -----------------------------------------------------------

@@ -101,7 +101,6 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		private RenderTexture maskTex;
 		private CommandBuffer maskCmd;
 
-		private RenderTexture depthJumpSeeds;
 		private RenderTexture depthJumpSpreadX;
 		private RenderTexture depthJumpNear;
 
@@ -113,6 +112,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		private RenderTexture frameDepth;
 		private RenderTexture frameNormal;
 		private int2 remoteFrameCapacity;
+		private readonly int[] frameDimensions = new int[2];
 
 		private ComputeBuffer uploadBuffer;
 
@@ -292,7 +292,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		private static readonly int depthJumpNearID = Shader.PropertyToID("depthJumpNear");
 		private static readonly int depthJumpSpreadSrcID = Shader.PropertyToID("depthJumpSpreadSrc");
 		private static readonly int depthJumpSpreadDstID = Shader.PropertyToID("depthJumpSpreadDst");
-		private static readonly int depthJumpSpreadAxisID = Shader.PropertyToID("depthJumpSpreadAxis");
+		private static readonly int depthJumpHorizontalID = Shader.PropertyToID("depthJumpHorizontal");
 		private static readonly int maskViewProjID = Shader.PropertyToID("_EnvMaskViewProj");
 		private static readonly int maskEyePosID = Shader.PropertyToID("_EnvMaskEyePos");
 		private static readonly int readbackBufferID = Shader.PropertyToID("readbackBuffer");
@@ -401,9 +401,8 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			remoteFrameCapacity = math.max(remoteFrameCapacity, size);
 			int2 capacity = remoteFrameCapacity;
 
-			// Unity's null placeholder objects need the bool operator, not ?.
-			if (frameDepth) frameDepth.Release();
-			if (frameNormal) frameNormal.Release();
+			if (frameDepth) Destroy(frameDepth);
+			if (frameNormal) Destroy(frameNormal);
 			remotePacked?.Release();
 
 			// sized for 16-bit containers; 8-bit frames use the first half
@@ -507,12 +506,11 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			uploadBuffer?.Release();
 			localPacked?.Release();
 			remotePacked?.Release();
-			if (frameDepth) frameDepth.Release();
-			if (frameNormal) frameNormal.Release();
-			if (maskTex) maskTex.Release();
-			if (depthJumpSeeds) depthJumpSeeds.Release();
-			if (depthJumpSpreadX) depthJumpSpreadX.Release();
-			if (depthJumpNear) depthJumpNear.Release();
+			if (frameDepth) Destroy(frameDepth);
+			if (frameNormal) Destroy(frameNormal);
+			if (maskTex) Destroy(maskTex);
+			if (depthJumpSpreadX) Destroy(depthJumpSpreadX);
+			if (depthJumpNear) Destroy(depthJumpNear);
 			maskCmd?.Release();
 			if (maskMat) Destroy(maskMat);
 		}
@@ -665,7 +663,9 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		private void SetFrameUniforms(in DepthFrameHeader header)
 		{
 			SetSourceLimits(header.eyeDistanceRange.x, header.eyeDistanceRange.y, header.minSurfaceDot);
-			compute.SetInts(frameSizeID, header.width, header.height);
+			frameDimensions[0] = header.width;
+			frameDimensions[1] = header.height;
+			compute.SetInts(frameSizeID, frameDimensions);
 			compute.SetVector(frameTanID, (Vector4)header.tangents);
 			compute.SetVector(frameZRangeID, new Vector4(header.zRange.x, header.zRange.y, 0, 0));
 			compute.SetInt(frameWeightID, Math.Max(header.weight, (ushort)1));
@@ -787,30 +787,29 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			Texture depthTex = dkd.DepthTex;
 			if (!depthJumpNear || depthJumpNear.width != depthTex.width || depthJumpNear.height != depthTex.height)
 			{
-				if (depthJumpSeeds) depthJumpSeeds.Release();
-				if (depthJumpSpreadX) depthJumpSpreadX.Release();
-				if (depthJumpNear) depthJumpNear.Release();
-				depthJumpSeeds = CreateDepthJumpTexture(depthTex, "EnvScanner Depth Jump Seeds");
+				if (depthJumpSpreadX) Destroy(depthJumpSpreadX);
+				if (depthJumpNear) Destroy(depthJumpNear);
 				depthJumpSpreadX = CreateDepthJumpTexture(depthTex, "EnvScanner Depth Jump Spread X");
 				depthJumpNear = CreateDepthJumpTexture(depthTex, "EnvScanner Depth Jump Near");
 			}
 
-			compute.SetInt(depthJumpRadiusID, math.max(depthJumpRadius, 0));
-
 			findDepthJumpsKernel.Bind(DepthKitDriver.depthTexID, depthTex);
-			findDepthJumpsKernel.Bind(depthJumpSeedsID, depthJumpSeeds);
-			findDepthJumpsKernel.DispatchFit(depthJumpSeeds);
+			findDepthJumpsKernel.Bind(depthJumpSeedsID, depthJumpNear);
+			findDepthJumpsKernel.DispatchFit(depthJumpNear);
+			if (depthJumpRadius <= 0) return;
 
-			SpreadDepthJumps(depthJumpSeeds, depthJumpSpreadX, 1, 0);
-			SpreadDepthJumps(depthJumpSpreadX, depthJumpNear, 0, 1);
+			compute.SetInt(depthJumpRadiusID, math.min(depthJumpRadius, math.max(depthTex.width, depthTex.height)));
+			SpreadDepthJumps(depthJumpNear, depthJumpSpreadX, true);
+			SpreadDepthJumps(depthJumpSpreadX, depthJumpNear, false);
 		}
 
-		private void SpreadDepthJumps(RenderTexture src, RenderTexture dst, int axisX, int axisY)
+		private void SpreadDepthJumps(RenderTexture src, RenderTexture dst, bool horizontal)
 		{
-			compute.SetInts(depthJumpSpreadAxisID, axisX, axisY);
+			compute.SetInt(depthJumpHorizontalID, horizontal ? 1 : 0);
 			spreadDepthJumpsKernel.Bind(depthJumpSpreadSrcID, src);
 			spreadDepthJumpsKernel.Bind(depthJumpSpreadDstID, dst);
-			spreadDepthJumpsKernel.DispatchFit(dst);
+			spreadDepthJumpsKernel.DispatchFit(horizontal ? (dst.width + 3) / 4 : dst.width,
+				horizontal ? dst.height : (dst.height + 3) / 4);
 		}
 
 		private static RenderTexture CreateDepthJumpTexture(Texture depthTex, string name)
@@ -833,7 +832,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			Texture depthTex = dkd.DepthTex;
 			if (!maskTex || maskTex.width != depthTex.width || maskTex.height != depthTex.height)
 			{
-				if (maskTex) maskTex.Release();
+				if (maskTex) Destroy(maskTex);
 				maskTex = new RenderTexture(depthTex.width, depthTex.height, GraphicsFormat.R16_SFloat,
 					GraphicsFormatUtility.GetDepthStencilFormat(16, 8))
 				{
