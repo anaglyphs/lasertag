@@ -5,7 +5,6 @@ using Anaglyph.LaserTag.Player;
 using Anaglyph.LaserTag.Player.Teams;
 using Anaglyph.LaserTag.Weapons.Explosions;
 using Anaglyph.Netcode;
-using Anaglyph.XR.DepthKit.EnvScanning;
 using Unity.Netcode;
 using Unity.Netcode.Components;
 using UnityEngine;
@@ -59,7 +58,7 @@ namespace Anaglyph.LaserTag.Weapons.Grenades
 			networkTransform = GetComponent<NetworkTransform>();
 			colliders = GetComponentsInChildren<Collider>(true);
 			renderers = GetComponentsInChildren<Renderer>(true);
-			blastTargets = Physics.DefaultRaycastLayers & ~LayerMask.GetMask(EnvMesher.EnvironmentMeshLayerName);
+			blastTargets = Physics.DefaultRaycastLayers & ~ScanCover.Mask;
 		}
 
 		public override void OnNetworkSpawn()
@@ -184,6 +183,8 @@ namespace Anaglyph.LaserTag.Weapons.Grenades
 
 		private bool IsReachable(Vector3 center, Vector3 point, Transform target)
 		{
+			if (Physics.Linecast(point, center, blastBlockers & ScanCover.Mask, QueryTriggerInteraction.Ignore))
+				return false;
 			if (!Physics.Linecast(center, point, out RaycastHit blocker, blastBlockers, QueryTriggerInteraction.Ignore))
 				return true;
 

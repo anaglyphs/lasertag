@@ -207,6 +207,14 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 				found = true;
 			}
 			float limit = found ? nearestHit.distance : distance;
+			if (ScanCover.TryBackface(ray, limit, Physics.DefaultRaycastLayers, out RaycastHit cover))
+			{
+				nearestHit = cover;
+				target = cover.collider;
+				found = true;
+				limit = cover.distance;
+				if (compare && limit <= ordinaryDistance) ordinary = cover.collider;
+			}
 			if (masks)
 			{
 				PlayerAvatar player = masks.Cast(ray, limit, collisionRadius, out RaycastHit maskHit);
