@@ -91,6 +91,7 @@ namespace Anaglyph.LaserTag.NPCs
 		private float lastFired = float.NegativeInfinity;
 		private float waitForCoverUntil;
 		private bool prefiring;
+		private bool waitingToRetryShot;
 		private bool hitPending;
 		private Vector3 hitPosition;
 		private float escapeRemaining, progressUntil;
@@ -251,6 +252,10 @@ namespace Anaglyph.LaserTag.NPCs
 			Quaternion rotation = transform.rotation;
 			primary.Aim(gun, reach.Value, aimPoint.Value, rotation, leftBlaster == null ? 0 : 1);
 			leftBlaster?.Aim(gun, leftReach.Value, aimPoint.Value, rotation, -1);
+
+			if (driving && !waitingToRetryShot && (visible || prefiring) && Time.time >= nextShot &&
+			    (!squad.WaitingForRespawn || Evading) && MatchReferee.State == MatchState.Playing && SyncBus.IsAuthority)
+				TryFire();
 		}
 
 		private static float MaxDepthAtPace(float fraction) =>
@@ -309,7 +314,7 @@ namespace Anaglyph.LaserTag.NPCs
 				else ReactToPlayers();
 				AimWeapon();
 			}
-			if (Time.time >= nextShot && (visible || prefiring)) TryFire();
+			waitingToRetryShot = false;
 			if (Evading) return;
 
 			if (action is Action.FindGuard or Action.Guard)
@@ -1217,6 +1222,8 @@ namespace Anaglyph.LaserTag.NPCs
 		private void TryFire()
 		{
 			using AndroidTrace trace = new("Bot.TryFire");
+			// A blocked shot waits for this bot's next planning turn before repeating the sight checks.
+			waitingToRetryShot = true;
 			bool rightReady = reach.Value != Vector3.zero && primary.Raised;
 			bool leftReady = leftBlaster != null && leftReach.Value != Vector3.zero && leftBlaster.Raised;
 			if ((!rightReady && !leftReady) || !target || !CanEngage(target)) return;
@@ -1247,6 +1254,7 @@ namespace Anaglyph.LaserTag.NPCs
 				blaster = alternate;
 			}
 
+			waitingToRetryShot = false;
 			lastBlaster = blaster;
 			lastFiredAt = target;
 			lastFired = Time.time;
