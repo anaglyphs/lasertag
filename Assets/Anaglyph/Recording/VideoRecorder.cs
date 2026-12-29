@@ -21,6 +21,7 @@ namespace Anaglyph.Recording
 		private const int MaxFramesBeingRead = 3;
 		private const int AudioScratchSeconds = 2;
 		private const double DrainSeconds = 0.5, SaveTimeoutSeconds = 45;
+		private static string RecordingFolder => Path.Combine(Application.persistentDataPath, "Recordings");
 		private static readonly ProfilerMarker ReadbackMarker = new("VideoRecorder.RequestFrame");
 		private static readonly ProfilerMarker BackloggedMarker = new("VideoRecorder.SkipBusy");
 		private static readonly ProfilerMarker DroppedMarker = new("VideoRecorder.DropFrame");
@@ -35,7 +36,7 @@ namespace Anaglyph.Recording
 		public static void RequestSaveAccess()
 		{
 #if UNITY_IOS && !UNITY_EDITOR
-			AppleVideoEncoder.RequestSaveAccess();
+			AppleVideoEncoder.RequestSaveAccess(RecordingFolder);
 #elif UNITY_ANDROID && !UNITY_EDITOR
 			AndroidVideoEncoder.RetryPending();
 #endif
@@ -101,7 +102,7 @@ namespace Anaglyph.Recording
 			microphone = withMicrophone ? MicrophoneTap.TryStart() : null;
 			audioSampleRate = gameAudio ? AudioSettings.outputSampleRate : 0;
 			audioChannels = gameAudio ? ChannelCount(AudioSettings.speakerMode) : 0;
-			string path = Path.Combine(Application.persistentDataPath, "Recordings", $"lasertag-{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}.mp4");
+			string path = Path.Combine(RecordingFolder, $"lasertag-{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}.mp4");
 			bool began;
 			try
 			{

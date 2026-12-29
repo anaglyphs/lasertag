@@ -13,6 +13,7 @@ static const int32_t TicksPerSecond = 90000;
 static const double VideoBitsPerPixel = 0.18;
 // AAC refuses more bits than a low sample rate can carry; two per sample suits every rate
 static const int AudioBitsPerSamplePerChannel = 2;
+static NSString* const PendingExtension = @"pending";
 
 static bool MayAddToPhotos(PHAuthorizationStatus status)
 {
@@ -24,13 +25,6 @@ extern "C" int AnaglyphVideoEncoderSaveAccess()
 {
 	PHAuthorizationStatus status = [PHPhotoLibrary authorizationStatusForAccessLevel:PHAccessLevelAddOnly];
 	return status == PHAuthorizationStatusNotDetermined ? 0 : MayAddToPhotos(status) ? 1 : 2;
-}
-
-// asks to add to Photos only, never to read the library; shows the system prompt the first time
-extern "C" void AnaglyphVideoEncoderRequestSaveAccess()
-{
-	if (AnaglyphVideoEncoderSaveAccess() == 0)
-		[PHPhotoLibrary requestAuthorizationForAccessLevel:PHAccessLevelAddOnly handler:^(PHAuthorizationStatus status) { }];
 }
 
 // The finish and Photos callbacks retain this recording even after Unity releases its handle.
@@ -66,6 +60,12 @@ extern "C" void AnaglyphVideoEncoderRequestSaveAccess()
 
 - (void)keepCopy:(NSURL*)file reason:(NSString*)reason
 {
+	NSURL* pending = [file URLByAppendingPathExtension:PendingExtension];
+	if ([[NSFileManager defaultManager] moveItemAtURL:file toURL:pending error:nil])
+	{
+		[self fail:[reason stringByAppendingString:@"\nReopen camera mode with Photos access to retry."]];
+		return;
+	}
 	[self fail:[NSString stringWithFormat:@"%@\nKept in Recordings/%@", reason, file.lastPathComponent]];
 }
 
@@ -333,6 +333,34 @@ extern "C" void AnaglyphVideoEncoderRequestSaveAccess()
 }
 
 @end
+
+static void RetryPendingMovies(NSURL* folder)
+{
+	dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+		NSFileManager* files = [NSFileManager defaultManager];
+		for (NSURL* pending in [files contentsOfDirectoryAtURL:folder includingPropertiesForKeys:nil options:0 error:nil])
+		{
+			if (![pending.pathExtension isEqualToString:PendingExtension]) continue;
+			NSURL* file = pending.URLByDeletingPathExtension;
+			if (![file.pathExtension isEqualToString:@"mp4"]) continue;
+			if (AnaglyphVideoEncoderSaveAccess() != 1) return;
+			// Claim before submitting. A plain movie may already have reached Photos if the app was interrupted.
+			if ([files moveItemAtURL:pending toURL:file error:nil])
+				[[AnaglyphVideoSession new] saveToPhotos:file retry:false];
+		}
+	});
+}
+
+extern "C" void AnaglyphVideoEncoderRequestSaveAccess(const char* path)
+{
+	NSURL* folder = [NSURL fileURLWithPath:[NSString stringWithUTF8String:path] isDirectory:YES];
+	int access = AnaglyphVideoEncoderSaveAccess();
+	if (access == 1) RetryPendingMovies(folder);
+	else if (access == 0)
+		[PHPhotoLibrary requestAuthorizationForAccessLevel:PHAccessLevelAddOnly handler:^(PHAuthorizationStatus status) {
+			if (MayAddToPhotos(status)) RetryPendingMovies(folder);
+		}];
+}
 
 static AnaglyphVideoSession* Session(CFTypeRef handle)
 {

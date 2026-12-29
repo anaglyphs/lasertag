@@ -25,7 +25,7 @@ namespace Anaglyph.Recording
 		[DllImport("__Internal")] private static extern int AnaglyphVideoEncoderState(IntPtr handle);
 		[DllImport("__Internal")] private static extern IntPtr AnaglyphVideoEncoderError(IntPtr handle);
 		[DllImport("__Internal")] private static extern int AnaglyphVideoEncoderSaveAccess();
-		[DllImport("__Internal")] private static extern void AnaglyphVideoEncoderRequestSaveAccess();
+		[DllImport("__Internal")] private static extern void AnaglyphVideoEncoderRequestSaveAccess(string folder);
 
 		private readonly int[] channelsByTrack = new int[3];
 		private readonly bool bgra;
@@ -33,7 +33,7 @@ namespace Anaglyph.Recording
 
 		public AppleVideoEncoder(bool bgra) => this.bgra = bgra;
 
-		public static void RequestSaveAccess() => AnaglyphVideoEncoderRequestSaveAccess();
+		public static void RequestSaveAccess(string folder) => AnaglyphVideoEncoderRequestSaveAccess(folder);
 		public static bool SaveAccessPending => AnaglyphVideoEncoderSaveAccess() == 0;
 		public static bool MaySave => AnaglyphVideoEncoderSaveAccess() == 1;
 
