@@ -564,6 +564,7 @@ namespace Anaglyph.XR.VisualLocalization
 		private readonly CommandBuffer commands;
 		private readonly int layerCount;
 		private readonly FeatureInput inputA, inputB;
+		private object uploadedQuery;
 		private bool disposed;
 
 		public bool IsBusy { get; private set; }
@@ -592,7 +593,7 @@ namespace Anaglyph.XR.VisualLocalization
 		/// </summary>
 		/// <param name="framesPerRun">Frames this run is spread over; null for <see cref="FramesPerRun"/>.</param>
 		public async Awaitable<(int[] matches, float[] confidence)> MatchAsync(
-			FeatureSet a, int maxCountA, FeatureSet b, IReadOnlyList<int> bIndices, int? framesPerRun = null)
+			FeatureSet a, int maxCountA, FeatureSet b, IReadOnlyList<int> bIndices, int? framesPerRun = null, object queryToken = null)
 		{
 			if (IsBusy || disposed || a == null || b == null) return (null, null);
 			int countA = math.min(a.Count, FeatureInput.Capacity);
@@ -604,7 +605,13 @@ namespace Anaglyph.XR.VisualLocalization
 			try
 			{
 				using AndroidTrace.Latency latency = new("LighterGlue.Match latency");
-				inputA.Set(worker, a, countA);
+				// Only a single search holds its query fixed across multiple candidate views.
+				if (queryToken == null || !ReferenceEquals(uploadedQuery, queryToken))
+				{
+					uploadedQuery = null;
+					inputA.Set(worker, a, countA);
+					uploadedQuery = queryToken;
+				}
 				inputB.Set(worker, b, countB, bIndices);
 				await XFeatModels.ScheduleAsync(worker, commands, layerCount, framesPerRun ?? FramesPerRun, "LighterGlue.ScheduleBatch");
 				if (disposed) return (null, null);

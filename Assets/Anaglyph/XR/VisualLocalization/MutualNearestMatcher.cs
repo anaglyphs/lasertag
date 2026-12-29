@@ -20,9 +20,11 @@ namespace Anaglyph.XR.VisualLocalization
 		/// neighbor in <paramref name="b"/> with a cosine of at least
 		/// <paramref name="minCosine"/>, or -1; and that cosine as the confidence.
 		/// </summary>
-		public static async Awaitable<(int[] matches, float[] confidence)> MatchAsync(FeatureSet a, FeatureSet b, float minCosine = 0.82f, int rowsPerFrame = DefaultRowsPerFrame)
+		public static async Awaitable<(int[] matches, float[] confidence)> MatchAsync(FeatureSet a, FeatureSet b,
+			float minCosine = 0.82f, int rowsPerFrame = DefaultRowsPerFrame, bool includeConfidence = true)
 		{
 			if (a == null || b == null || a.Count == 0 || b.Count == 0) return (null, null);
+			rowsPerFrame = math.max(1, rowsPerFrame);
 
 			// persistent: the job may outlive the four frames a TempJob allocation is allowed
 			NativeArray<half> descA = new(a.descriptors, Allocator.Persistent);
@@ -53,13 +55,13 @@ namespace Anaglyph.XR.VisualLocalization
 				}
 
 				int[] matches = new int[a.Count];
-				float[] confidence = new float[a.Count];
+				float[] confidence = includeConfidence ? new float[a.Count] : null;
 				for (int i = 0; i < a.Count; i++)
 				{
 					int j = bestForA[i];
 					bool mutual = j >= 0 && bestForB[j] == i && bestSimForA[i] >= minCosine;
 					matches[i] = mutual ? j : -1;
-					confidence[i] = mutual ? bestSimForA[i] : 0;
+					if (includeConfidence) confidence[i] = mutual ? bestSimForA[i] : 0;
 				}
 
 				return (matches, confidence);
