@@ -1,6 +1,4 @@
-* {
-	-unity-font-definition: var(--font-regular);
-	color: var(--text-color, rgb(255, 255, 255));
+:root {
 	--spacing-small: 4px;
 	--spacing-medium: 8px;
 	--spacing-large: 12px;
@@ -17,6 +15,11 @@
 	--connection-primary: rgb(255, 80, 96);
 	--highlight: rgb(255, 255, 255);
 	--disabled: rgb(128, 128, 128);
+}
+
+* {
+	-unity-font-definition: var(--font-regular);
+	color: var(--text-color, rgb(255, 255, 255));
 }
 
 .bold {

@@ -1,5 +1,4 @@
-/* Desktop controls keep the shared compact sizes but need larger text than the mobile-sized defaults.
-   Matches every descendant because the shared theme redeclares these variables on every element. */
+/* Nested pages attach the shared stylesheet again and set their own root defaults. */
 #root,
 #root * {
     --font-size-body: 24px;
