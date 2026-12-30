@@ -15,6 +15,7 @@ namespace Anaglyph.LaserTag.Interface
 	[DefaultExecutionOrder(100)]
 	public class ConnectionMenu : MonoBehaviour
 	{
+		private const int ManualJoinGracePeriodMs = 2000;
 		private static NetworkManager Manager => NetworkManager.Singleton;
 
 		[SerializeField] private IntObject hostModeSetting;
@@ -41,6 +42,7 @@ namespace Anaglyph.LaserTag.Interface
 		private Throbber joinThrobber;
 		private string shownDiscoveryKey;
 		private bool discoveryPaused;
+		private IVisualElementScheduledItem resumeDiscoveryOnJoin;
 
 		private string manualIp;
 		private string manualRoom = "";
@@ -183,6 +185,7 @@ namespace Anaglyph.LaserTag.Interface
 				navView.Changed -= OnNavPageChange;
 				navView = null;
 			}
+			CancelDiscoveryResume();
 		}
 
 		private void OnCopyChanged()
@@ -194,7 +197,7 @@ namespace Anaglyph.LaserTag.Interface
 
 		private void Update()
 		{
-			if (discoveryPaused || !mainMenu.SessionVisible ||
+			if (!mainMenu.SessionVisible ||
 				(navView.CurrentPage != homePage && navView.CurrentPage != joinPage))
 				return;
 
@@ -260,10 +263,7 @@ namespace Anaglyph.LaserTag.Interface
 		{
 			if (mainMenu.OnCompanionScreen && page?.name != "manual-connect-page")
 				OperatorQRScanner.StopScanning();
-			if (page == joinPage && discoveryPaused)
-				ResumeDiscovery();
-			else
-				RefreshSessionConnectionState();
+			RefreshSessionConnectionState();
 		}
 
 		private void OnSessionVisibilityChanged(bool visible)
@@ -293,17 +293,25 @@ namespace Anaglyph.LaserTag.Interface
 			sessionDiscoveryController?.SetMenuAllowsListening(AutomaticDiscoveryAllowed());
 			if (sessionDiscoveryStatus == null) return;
 			sessionDiscoveryStatus.parent.EnableInClassList("discovery-paused", discoveryPaused);
-			bool scanning = !discoveryPaused && mainMenu.SessionVisible && !OperatorQRScanner.IsScanning;
-			sessionDiscoveryStatus.Flashing = scanning && navView.CurrentPage == homePage;
-			joinThrobber.Running = scanning && navView.CurrentPage == joinPage;
+			bool showDiscovery = mainMenu.SessionVisible && !OperatorQRScanner.IsScanning;
+			bool showingJoin = showDiscovery && navView.CurrentPage == joinPage;
+			if (discoveryPaused && showingJoin)
+				resumeDiscoveryOnJoin ??= joinPage.schedule.Execute(ResumeDiscovery).StartingIn(ManualJoinGracePeriodMs);
+			else
+				CancelDiscoveryResume();
+
+			sessionDiscoveryStatus.Flashing = showDiscovery && !discoveryPaused && navView.CurrentPage == homePage;
+			joinThrobber.Running = showingJoin;
 			sessionThrobber.Running = mainMenu.SessionVisible && navView.CurrentPage?.name == "session-page";
 		}
 
 		private void OnNetcodeStateChanged(NetcodeState state)
 		{
 			if (state != NetcodeState.Connected) ClearDisconnectConfirmation();
-			if (state != NetcodeState.Disconnected) discoveryPaused = false;
-			RefreshSessionConnectionState();
+			if (state != NetcodeState.Disconnected && discoveryPaused)
+				ResumeDiscovery();
+			else
+				RefreshSessionConnectionState();
 			words.Hosting = NetcodeManagement.IsHosting;
 			string address = "";
 			bool relay = false;
@@ -474,6 +482,12 @@ namespace Anaglyph.LaserTag.Interface
 			if (discoveryPaused && HeadsetConfiguration.PinnedHostEnabled) sessionDiscoveryController.SetRecoveryMenuOpen(true);
 			RefreshSessionConnectionState();
 			NetcodeManagement.Disconnect();
+		}
+
+		private void CancelDiscoveryResume()
+		{
+			resumeDiscoveryOnJoin?.Pause();
+			resumeDiscoveryOnJoin = null;
 		}
 
 		private void ResumeDiscovery()

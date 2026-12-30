@@ -11,7 +11,13 @@ The menu's `session-nav` opens on the logo, Host, Join and Settings. Host starts
 directly. Unavailable modes show the reason and open an explanation on press.
 Home and Join both listen for nearby hosts. Join shows the discovery status and a throbber.
 Connect manually pauses discovery while the address and room code fields are open.
-Back returns to Join and resumes discovery. Scan code opens the operator scanner.
+Back returns to Join. Scan code opens the operator scanner.
+
+Disconnecting manually as a client pauses discovery for all hosts. Staying on Join for
+two seconds releases the pause. Leaving Join early cancels the timer, so Connect manually
+keeps the pause. Closing the menu or waking from a long sleep also releases it.
+Network drops and sleep don't start this pause. Whenever listening starts, discovery
+waits at least three seconds before joining a host automatically.
 
 Match and Playing show the connection IP above the title, or the room code for relay sessions.
 Both pages use `SessionActions.uxml` for Settings and the session exit. Hosts see Stop hosting
@@ -26,8 +32,7 @@ Connections taking longer than 200 ms show a cancellable progress modal below an
 Cancelling or failing returns to the originating page. A successful connection makes Match
 the root of the session before the modal closes. On the Playing page, Resume closes the
 menu and End match returns everyone to setup. The always-open companion
-screen omits Resume. Closing the menu keeps the session. After leaving a host,
-discovery pauses until the player opens Join or closes the menu.
+screen omits Resume. Closing the menu keeps the session.
 
 Home, Join, Match and alerts use the same left-aligned `action-list`. Its labels are
 64 px in XR and scale down on phones. The chevron and label turn red together on hover.
