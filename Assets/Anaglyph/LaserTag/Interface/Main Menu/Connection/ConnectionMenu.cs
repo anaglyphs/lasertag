@@ -81,7 +81,6 @@ namespace Anaglyph.LaserTag.Interface
 			networkWarningShown = null;
 			wifiWarningShown = null;
 			sessionDiscoveryStatus = Require<FlashingLabel>(root, "session-discovery-status");
-			bindings.Click(Require<Button>(root, "resume-discovery-button"), ResumeDiscovery);
 			shownDiscoveryKey = null;
 
 			Require<NavButton>(root, "host-settings-button").clickable = new PressClickable(OpenHostSettings);

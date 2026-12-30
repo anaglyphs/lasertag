@@ -34,11 +34,6 @@
                     <UnityEngine.Localization.LocalizedString property="text" table="ConnectionMenu" entry="discovery.searching"/>
                 </Bindings>
             </Anaglyph.Menu.FlashingLabel>
-            <ui:Button name="resume-discovery-button" class="no-press-flash">
-                <Bindings>
-                    <UnityEngine.Localization.LocalizedString property="text" table="ConnectionMenu" entry="discovery.resume"/>
-                </Bindings>
-            </ui:Button>
         </ui:VisualElement>
     </ui:VisualElement>
 </ui:UXML>

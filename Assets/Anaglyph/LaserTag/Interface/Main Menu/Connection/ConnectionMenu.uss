@@ -27,7 +27,6 @@
     justify-content: center;
 }
 
-.main-menu #resume-discovery-button,
 .main-menu .unity-button.host-mode,
 .main-menu .unity-button.join-submit {
     background-color: transparent;
@@ -43,10 +42,6 @@
 
 .main-menu #join-button > .action-word {
     margin-left: 9px;
-}
-
-.main-menu #resume-discovery-button:hover:enabled {
-    color: var(--signal);
 }
 
 .discovery-line {
@@ -75,8 +70,7 @@
     opacity: 0.74;
 }
 
-.discovery-line.warning,
-.discovery-line.discovery-paused {
+.discovery-line.warning {
     display: flex;
     max-width: 100%;
 }
@@ -86,16 +80,8 @@
     opacity: 1;
 }
 
-.discovery-paused .discovery-light,
-.discovery-paused .session-discovery-status,
-#resume-discovery-button {
+.discovery-line.discovery-paused {
     display: none;
-}
-
-.discovery-paused #resume-discovery-button {
-    display: flex;
-    color: var(--lilac);
-    font-size: 18px;
 }
 
 .touch-screen .connection-home {

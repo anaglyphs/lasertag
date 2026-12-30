@@ -345,10 +345,6 @@ MonoBehaviour:
     m_Localized: Scan code
     m_Metadata:
       m_Items: []
-  - m_Id: 26032498545778698
-    m_Localized: Search again
-    m_Metadata:
-      m_Items: []
   - m_Id: 26032498545778709
     m_Localized: Stop hosting
     m_Metadata:

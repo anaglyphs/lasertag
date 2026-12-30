@@ -26,8 +26,8 @@ Connections taking longer than 200 ms show a cancellable progress modal below an
 Cancelling or failing returns to the originating page. A successful connection makes Match
 the root of the session before the modal closes. On the Playing page, Resume closes the
 menu and End match returns everyone to setup. The always-open companion
-screen omits Resume. Closing the menu keeps the session. Join, Search again or closing
-the menu resumes discovery after leaving a host.
+screen omits Resume. Closing the menu keeps the session. After leaving a host,
+discovery pauses until the player opens Join or closes the menu.
 
 Home, Join, Match and alerts use the same left-aligned `action-list`. Its labels are
 64 px in XR and scale down on phones. The chevron and label turn red together on hover.
