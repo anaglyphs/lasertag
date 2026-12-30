@@ -290,7 +290,7 @@ namespace Anaglyph.LaserTag.Interface
 			nearbyDevicesPermission = new PermissionToggle(
 				Require<Toggle>(root, "nearby-devices-permission-toggle"),
 				"permission.request-nearby-devices", NetworkPermissionChecks.RequestNearbyDevices, OnPermissionToggleChanged);
-			permissions = new[] { scenePermission, cameraPermission, locationPermission, nearbyDevicesPermission };
+			permissions = new[] { scenePermission, cameraPermission, nearbyDevicesPermission, locationPermission };
 			statusLabel = Require<Label>(root, "permission-status");
 			passwordField = Require<TextField>(root, "menu-password-field");
 			passwordField.isPasswordField = true;
