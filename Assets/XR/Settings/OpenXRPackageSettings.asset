@@ -671,6 +671,28 @@ MonoBehaviour:
   targetOpenXRApiVersion: 
   required: 0
   customRuntimeLoaderName: 
+--- !u!114 &-5058220686680154978
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: be8d95b49d744c75bfdbe09ea9ddefd5, type: 3}
+  m_Name: ParametricHapticsFeature Android
+  m_EditorClassIdentifier: Anaglyph.XR::Anaglyph.XR.Haptics.ParametricHapticsFeature
+  m_enabled: 1
+  nameUi: Parametric Haptics
+  version: 1.0.0
+  featureIdInternal: com.anaglyph.xr.parametric-haptics
+  openxrExtensionStrings: XR_EXT_haptic_parametric
+  company: Anaglyph
+  priority: 0
+  targetOpenXRApiVersion:
+  required: 0
+  customRuntimeLoaderName:
 --- !u!114 &-5046866216707980467
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -1733,6 +1755,7 @@ MonoBehaviour:
   - {fileID: -3302666642232612847}
   - {fileID: 3177152282268977766}
   - {fileID: 1652290468883680687}
+  - {fileID: 1652290468883680688}
   - {fileID: -3026878240495084251}
   - {fileID: 8537366575719405892}
   - {fileID: -3177450778780709382}
@@ -1992,6 +2015,28 @@ MonoBehaviour:
   targetOpenXRApiVersion: 
   required: 0
   customRuntimeLoaderName: 
+--- !u!114 &1652290468883680688
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: be8d95b49d744c75bfdbe09ea9ddefd5, type: 3}
+  m_Name: ParametricHapticsFeature Standalone
+  m_EditorClassIdentifier: Anaglyph.XR::Anaglyph.XR.Haptics.ParametricHapticsFeature
+  m_enabled: 1
+  nameUi: Parametric Haptics
+  version: 1.0.0
+  featureIdInternal: com.anaglyph.xr.parametric-haptics
+  openxrExtensionStrings: XR_EXT_haptic_parametric
+  company: Anaglyph
+  priority: 0
+  targetOpenXRApiVersion:
+  required: 0
+  customRuntimeLoaderName:
 --- !u!114 &1813042076976764983
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -3747,6 +3792,7 @@ MonoBehaviour:
   - {fileID: 5844778322332424387}
   - {fileID: 2584006933286378304}
   - {fileID: -5058220686680154979}
+  - {fileID: -5058220686680154978}
   - {fileID: -3129416432858758577}
   - {fileID: -8432224912460599890}
   - {fileID: 3352029702751127475}

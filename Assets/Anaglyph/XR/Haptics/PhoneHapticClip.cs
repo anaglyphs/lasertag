@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
@@ -9,13 +8,13 @@ using System.Runtime.InteropServices;
 
 namespace Anaglyph.XR.Haptics
 {
-	/// <summary>A Meta Haptics Studio clip (.haptic JSON) played on a phone's vibration motor: Core Haptics on iOS, an amplitude waveform on Android. Plays nothing elsewhere.</summary>
-	public sealed class PhoneHapticClip
+	/// <summary>Plays a clip using Core Haptics on iOS or an amplitude waveform on Android.</summary>
+	internal sealed class PhoneHapticClip
 	{
 		private const float AndroidSampleSeconds = 0.01f;
 		private const int CoreHapticsMaxCurvePoints = 16;
 
-		private readonly StudioEnvelopes envelopes;
+		private readonly HapticClip clip;
 
 #if UNITY_IOS && !UNITY_EDITOR
 		private readonly int continuousPattern;
@@ -28,22 +27,17 @@ namespace Anaglyph.XR.Haptics
 		private readonly AndroidJavaObject waveform;
 #endif
 
-		public float DurationSeconds { get; }
+		private float DurationSeconds => clip.DurationSeconds;
 
-		public PhoneHapticClip(string hapticsStudioJson)
+		public PhoneHapticClip(HapticClip clip)
 		{
-			envelopes = JsonUtility.FromJson<StudioClip>(hapticsStudioJson)?.signals?.continuous?.envelopes;
-			if (envelopes?.amplitude == null || envelopes.amplitude.Length == 0) return;
-			envelopes.frequency ??= Array.Empty<StudioFrequencyPoint>();
-
-			DurationSeconds = envelopes.amplitude[^1].time;
-			if (envelopes.frequency.Length > 0)
-				DurationSeconds = Mathf.Max(DurationSeconds, envelopes.frequency[^1].time);
+			this.clip = clip;
+			if (DurationSeconds <= 0) return;
 
 #if UNITY_IOS && !UNITY_EDITOR
 			// Core Haptics intensity curves scale every event, so emphasis plays as its own pattern to stay independent of the envelope
 			continuousPattern = AnaglyphHapticsRegister(BuildContinuousAhap());
-			emphasisPattern = HasEmphasis() ? AnaglyphHapticsRegister(BuildEmphasisAhap()) : -1;
+			emphasisPattern = clip.transients.Length > 0 ? AnaglyphHapticsRegister(BuildEmphasisAhap()) : -1;
 #elif UNITY_ANDROID && !UNITY_EDITOR
 			waveform = BuildAndroidWaveform();
 #endif
@@ -62,26 +56,19 @@ namespace Anaglyph.XR.Haptics
 #endif
 		}
 
-		private bool HasEmphasis()
-		{
-			foreach (StudioAmplitudePoint point in envelopes.amplitude)
-				if (point.emphasis != null && point.emphasis.amplitude > 0) return true;
-			return false;
-		}
-
 		private float AmplitudeAt(float time)
 		{
-			StudioAmplitudePoint[] points = envelopes.amplitude;
-			if (time <= points[0].time) return points[0].amplitude;
+			HapticClip.Point[] points = clip.amplitudes;
+			if (time <= points[0].Seconds) return points[0].value;
 			for (int i = 1; i < points.Length; i++)
 			{
-				if (time > points[i].time) continue;
-				float span = points[i].time - points[i - 1].time;
-				float t = span > 0 ? (time - points[i - 1].time) / span : 1;
-				return Mathf.Lerp(points[i - 1].amplitude, points[i].amplitude, t);
+				if (time > points[i].Seconds) continue;
+				float span = points[i].Seconds - points[i - 1].Seconds;
+				float t = span > 0 ? (time - points[i - 1].Seconds) / span : 1;
+				return Mathf.Lerp(points[i - 1].value, points[i].value, t);
 			}
 
-			return points[^1].amplitude;
+			return points[^1].value;
 		}
 
 #if UNITY_ANDROID && !UNITY_EDITOR
@@ -101,11 +88,10 @@ namespace Anaglyph.XR.Haptics
 			for (int i = 0; i < sampleCount; i++)
 				samples[i] = Mathf.RoundToInt(AmplitudeAt((i + 0.5f) * AndroidSampleSeconds) * 255);
 
-			foreach (StudioAmplitudePoint point in envelopes.amplitude)
+			foreach (HapticClip.Transient point in clip.transients)
 			{
-				if (point.emphasis == null || point.emphasis.amplitude <= 0) continue;
-				int i = Mathf.Min(sampleCount - 1, (int)(point.time / AndroidSampleSeconds));
-				samples[i] = Mathf.Max(samples[i], Mathf.RoundToInt(point.emphasis.amplitude * 255));
+				int i = Mathf.Min(sampleCount - 1, (int)(point.Seconds / AndroidSampleSeconds));
+				samples[i] = Mathf.Max(samples[i], Mathf.RoundToInt(point.amplitude * 255));
 			}
 
 			List<long> timings = new();
@@ -135,14 +121,8 @@ namespace Anaglyph.XR.Haptics
 			ahap.Append("{\"Event\":{\"Time\":0,\"EventType\":\"HapticContinuous\",\"EventDuration\":").Append(Format(DurationSeconds))
 				.Append(",\"EventParameters\":[{\"ParameterID\":\"HapticIntensity\",\"ParameterValue\":1},{\"ParameterID\":\"HapticSharpness\",\"ParameterValue\":0}]}}");
 
-			List<(float time, float value)> intensity = new();
-			foreach (StudioAmplitudePoint point in envelopes.amplitude) intensity.Add((point.time, point.amplitude));
-			AppendCurves(ahap, "HapticIntensityControl", intensity);
-
-			List<(float time, float value)> sharpness = new();
-			foreach (StudioFrequencyPoint point in envelopes.frequency) sharpness.Add((point.time, point.frequency));
-			AppendCurves(ahap, "HapticSharpnessControl", sharpness);
-
+			AppendCurves(ahap, "HapticIntensityControl", clip.amplitudes);
+			AppendCurves(ahap, "HapticSharpnessControl", clip.frequencies);
 			return ahap.Append("]}").ToString();
 		}
 
@@ -150,73 +130,39 @@ namespace Anaglyph.XR.Haptics
 		{
 			StringBuilder ahap = new("{\"Version\":1.0,\"Pattern\":[");
 			bool first = true;
-			foreach (StudioAmplitudePoint point in envelopes.amplitude)
+			foreach (HapticClip.Transient point in clip.transients)
 			{
-				if (point.emphasis == null || point.emphasis.amplitude <= 0) continue;
 				if (!first) ahap.Append(',');
 				first = false;
-				ahap.Append("{\"Event\":{\"Time\":").Append(Format(point.time))
-					.Append(",\"EventType\":\"HapticTransient\",\"EventParameters\":[{\"ParameterID\":\"HapticIntensity\",\"ParameterValue\":").Append(Format(point.emphasis.amplitude))
-					.Append("},{\"ParameterID\":\"HapticSharpness\",\"ParameterValue\":").Append(Format(point.emphasis.frequency)).Append("}]}}");
+				ahap.Append("{\"Event\":{\"Time\":").Append(Format(point.Seconds))
+					.Append(",\"EventType\":\"HapticTransient\",\"EventParameters\":[{\"ParameterID\":\"HapticIntensity\",\"ParameterValue\":").Append(Format(point.amplitude))
+					.Append("},{\"ParameterID\":\"HapticSharpness\",\"ParameterValue\":").Append(Format(point.frequency)).Append("}]}}");
 			}
 
 			return ahap.Append("]}").ToString();
 		}
 
 		// a Core Haptics curve holds at most 16 points, so longer envelopes become consecutive curves sharing their boundary point
-		private static void AppendCurves(StringBuilder ahap, string parameterId, List<(float time, float value)> points)
+		private static void AppendCurves(StringBuilder ahap, string parameterId, HapticClip.Point[] points)
 		{
-			for (int start = 0; start < points.Count; start += CoreHapticsMaxCurvePoints - 1)
+			for (int start = 0; start < points.Length; start += CoreHapticsMaxCurvePoints - 1)
 			{
-				int end = Mathf.Min(points.Count, start + CoreHapticsMaxCurvePoints);
-				float curveTime = points[start].time;
+				int end = Mathf.Min(points.Length, start + CoreHapticsMaxCurvePoints);
+				float curveTime = points[start].Seconds;
 				ahap.Append(",{\"ParameterCurve\":{\"ParameterID\":\"").Append(parameterId).Append("\",\"Time\":").Append(Format(curveTime))
 					.Append(",\"ParameterCurveControlPoints\":[");
 				for (int i = start; i < end; i++)
 				{
 					if (i > start) ahap.Append(',');
-					ahap.Append("{\"Time\":").Append(Format(points[i].time - curveTime))
+					ahap.Append("{\"Time\":").Append(Format(points[i].Seconds - curveTime))
 						.Append(",\"ParameterValue\":").Append(Format(points[i].value)).Append('}');
 				}
 
 				ahap.Append("]}}");
-				if (end == points.Count) break;
+				if (end == points.Length) break;
 			}
 		}
 
 		private static string Format(float value) => value.ToString("0.######", CultureInfo.InvariantCulture);
-
-		[Serializable] private class StudioClip { public StudioSignals signals; }
-		[Serializable] private class StudioSignals { public StudioContinuous continuous; }
-		[Serializable] private class StudioContinuous { public StudioEnvelopes envelopes; }
-
-		[Serializable]
-		private class StudioEnvelopes
-		{
-			public StudioAmplitudePoint[] amplitude;
-			public StudioFrequencyPoint[] frequency;
-		}
-
-		[Serializable]
-		private class StudioAmplitudePoint
-		{
-			public float time;
-			public float amplitude;
-			public StudioEmphasis emphasis;
-		}
-
-		[Serializable]
-		private class StudioEmphasis
-		{
-			public float amplitude;
-			public float frequency;
-		}
-
-		[Serializable]
-		private class StudioFrequencyPoint
-		{
-			public float time;
-			public float frequency;
-		}
 	}
 }

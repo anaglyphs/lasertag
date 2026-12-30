@@ -1,8 +1,6 @@
-using System.Collections.Generic;
 using Anaglyph.XR;
 using Anaglyph.XR.Haptics;
 using Anaglyph.XR.Input;
-using Oculus.Haptics;
 using StrikerLink.Unity.Runtime.HapticEngine;
 using UnityEngine;
 using UnityEngine.Serialization;
@@ -20,36 +18,11 @@ namespace Anaglyph.LaserTag.Weapons
 		[FormerlySerializedAs("clip")] [SerializeField] private HapticClip controllerClip;
 		[SerializeField] private HapticEffectAsset strikerClip;
 
-		// one per haptic asset: weapons are instantiated again on every switch
-		private static readonly Dictionary<HapticClip, PhoneHapticClip> phoneClips = new();
-
-		private HapticClipPlayer controllerPlayer;
-		private PhoneHapticClip phoneClip;
-
-		[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-		private static void ResetStatics() => phoneClips.Clear();
-
-		private void Awake()
+		public void Play()
 		{
 			if (HandheldAR.IsActive)
 			{
-				if (!phoneClips.TryGetValue(controllerClip, out phoneClip))
-					phoneClips[controllerClip] = phoneClip = new PhoneHapticClip(controllerClip.json);
-				return;
-			}
-
-			if (Application.isEditor || !XRSettings.isDeviceActive) return;
-
-			controllerPlayer = new HapticClipPlayer(controllerClip);
-		}
-
-		private void OnDestroy() => controllerPlayer?.Dispose();
-
-		public void Play()
-		{
-			if (phoneClip != null)
-			{
-				phoneClip.Play();
+				controllerClip.PlayOnPhone();
 				return;
 			}
 
@@ -63,7 +36,7 @@ namespace Anaglyph.LaserTag.Weapons
 				return;
 			}
 
-			controllerPlayer?.Play(handedness == Handedness.Left ? Controller.Left : Controller.Right);
+			controllerClip.PlayOnController(handedness == Handedness.Left ? XRNode.LeftHand : XRNode.RightHand);
 		}
 	}
 }
