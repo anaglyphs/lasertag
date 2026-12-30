@@ -1,3 +1,4 @@
+using Anaglyph.LaserTag.Interface;
 using Anaglyph.Permissions;
 using UnityEngine;
 using UnityEngine.XR.ARFoundation;
@@ -23,7 +24,9 @@ namespace Anaglyph.LaserTag
 		public static bool SimulatedNoDepthInEditor { get; set; }
 #endif
 
+		[SerializeField] private GateMenu permissionGate;
 		private AROcclusionManager occlusionManager;
+		private bool waitingForPermissions;
 		private bool paused;
 		private bool focused = true;
 		private bool permissionReady;
@@ -34,15 +37,31 @@ namespace Anaglyph.LaserTag
 			occlusionManager = GetComponent<AROcclusionManager>();
 		}
 
+		private void Start() => WaitForInitialPermissions();
+
 		private void OnEnable()
 		{
-			// Wait until Update so rig/XR initialization can finish first.
-			nextPermissionCheck = 0f;
+			if (didStart) WaitForInitialPermissions();
+		}
+
+		private void WaitForInitialPermissions()
+		{
+			// Each system prompt briefly returns focus before the next one opens.
+			waitingForPermissions = !Anaglyph.XR.HandheldAR.IsActive &&
+				permissionGate.Access == GateMenu.AccessState.Permissions;
+			if (waitingForPermissions) permissionGate.AccessChanged += HandleAccessChanged;
+		}
+
+		private void HandleAccessChanged()
+		{
+			if (permissionGate.Access == GateMenu.AccessState.Permissions) return;
+			permissionGate.AccessChanged -= HandleAccessChanged;
+			waitingForPermissions = false;
 		}
 
 		private void Update()
 		{
-			if (paused || !focused || Time.unscaledTime < nextPermissionCheck)
+			if (paused || !focused || waitingForPermissions || Time.unscaledTime < nextPermissionCheck)
 				return;
 
 			nextPermissionCheck = Time.unscaledTime + PermissionCheckInterval;
@@ -94,6 +113,7 @@ namespace Anaglyph.LaserTag
 
 		private void OnDisable()
 		{
+			permissionGate.AccessChanged -= HandleAccessChanged;
 			// Clear enabled while the rig is inactive, so reactivation cannot
 			// restart the provider before the next permission check.
 			StopOcclusion();

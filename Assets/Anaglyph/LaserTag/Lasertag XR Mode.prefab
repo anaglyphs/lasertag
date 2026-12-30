@@ -2995,6 +2995,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: a1f3341a9a1dd40bf88522a84e26a835, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Anaglyph.Lasertag::Anaglyph.LaserTag.DepthPermissionController
+  permissionGate: {fileID: 4115363723710803688}
 --- !u!114 &4901709855932592238
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -3387,6 +3388,17 @@ PrefabInstance:
     m_AddedGameObjects: []
     m_AddedComponents: []
   m_SourcePrefab: {fileID: 100100000, guid: d8d954da3a68147abbb923f5b184881c, type: 3}
+--- !u!114 &4115363723710803688 stripped
+MonoBehaviour:
+  m_CorrespondingSourceObject: {fileID: 6655027314436283210, guid: d8d954da3a68147abbb923f5b184881c, type: 3}
+  m_PrefabInstance: {fileID: 7298045355582600610}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 6cf93d6b28f34d09a8db1bc504a2f320, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: Anaglyph.Lasertag::Anaglyph.LaserTag.Interface.GateMenu
 --- !u!4 &4890439166233253323 stripped
 Transform:
   m_CorrespondingSourceObject: {fileID: 2781404978312192105, guid: d8d954da3a68147abbb923f5b184881c, type: 3}
