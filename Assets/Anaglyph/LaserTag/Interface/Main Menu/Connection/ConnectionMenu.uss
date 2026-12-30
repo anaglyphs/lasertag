@@ -37,7 +37,6 @@
     align-items: center;
     justify-content: center;
     -unity-text-align: middle-center;
-    text-shadow: 0 1px 3px var(--ink);
 }
 
 .main-menu #join-button > .action-word {

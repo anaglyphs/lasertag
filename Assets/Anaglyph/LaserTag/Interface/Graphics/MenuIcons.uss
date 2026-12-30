@@ -28,10 +28,4 @@
 	white-space: nowrap;
 	text-overflow: clip;
 	color: white;
-	text-shadow: 0 0 0 transparent;
-}
-
-.player-ui .menu-icon,
-#handheld-camera > .menu-icon {
-	text-shadow: 0 1px 3px rgba(5, 5, 30, 0.8);
 }

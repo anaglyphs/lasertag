@@ -7,7 +7,6 @@
 	--lilac: #b3b6ff;
 	--rule: rgba(188, 189, 255, 0.78);
 	--text-color: var(--ivory);
-	text-shadow: 0 1px 3px rgba(5, 5, 30, 0.8);
 }
 
 .main-menu.player-ui,
@@ -128,7 +127,6 @@
 	color: var(--ivory);
 	font-size: var(--action-size);
 	-unity-text-align: middle-left;
-	text-shadow: 0 1px 3px var(--ink);
 }
 
 .player-ui .action-list .action-word {
@@ -185,7 +183,6 @@
 	color: var(--lilac);
 	opacity: 0.45;
 	white-space: normal;
-	text-shadow: 0 0 0 transparent;
 }
 
 .player-ui .alert__body {
@@ -230,7 +227,6 @@
 
 .main-menu .unity-button {
 	--highlight: var(--signal);
-	text-shadow: 0 0 0 transparent;
 }
 
 .main-menu .unity-button.destructive {
@@ -263,7 +259,6 @@
 .main-menu .nav-button.nav-header__back-button {
 	background-color: transparent;
 	color: var(--ivory);
-	text-shadow: 0 1px 3px var(--ink);
 }
 
 .main-menu .nav-button > .menu-icon,
@@ -362,7 +357,6 @@
 	margin: 0;
 	padding: 0;
 	color: var(--lilac);
-	text-shadow: 0 0 0 transparent;
 	-unity-text-align: middle-left;
 }
 
@@ -699,5 +693,4 @@
 	font-size: var(--font-size-body, 20px);
 	-unity-font-definition: var(--font-bold);
 	-unity-text-align: middle-center;
-	text-shadow: 0 0 4px black;
 }
