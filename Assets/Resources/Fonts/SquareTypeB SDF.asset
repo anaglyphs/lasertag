@@ -12,9 +12,9 @@ Texture2D:
     Hash: 00000000000000000000000000000000
   m_IsAlphaChannelOptional: 0
   serializedVersion: 4
-  m_Width: 1
-  m_Height: 1
-  m_CompleteImageSize: 1
+  m_Width: 0
+  m_Height: 0
+  m_CompleteImageSize: 0
   m_MipsStripped: 0
   m_TextureFormat: 1
   m_MipCount: 1
@@ -39,8 +39,8 @@ Texture2D:
   m_LightmapFormat: 0
   m_ColorSpace: 1
   m_PlatformBlob: 
-  image data: 1
-  _typelessdata: 00
+  image data: 0
+  _typelessdata: 
   m_StreamData:
     serializedVersion: 2
     offset: 0
@@ -58,7 +58,7 @@ MonoBehaviour:
   m_Script: {fileID: 19001, guid: 0000000000000000e000000000000000, type: 0}
   m_Name: SquareTypeB SDF
   m_EditorClassIdentifier: UnityEngine.dll::UnityEngine.TextCore.Text.FontAsset
-  m_Version: 1.1.0
+  m_Version: 1.2.0
   m_Material: {fileID: 1177066694354097111}
   m_SourceFontFileGUID: 272e4cfe41de749a486220eae50e314f
   m_ShowObsoleteProperties: 0
@@ -115,6 +115,7 @@ MonoBehaviour:
   m_IsMultiAtlasTexturesEnabled: 1
   m_GetFontFeatures: 1
   m_ClearDynamicDataOnBuild: 1
+  m_DynamicDataPersistence: 0
   m_AtlasWidth: 1024
   m_AtlasHeight: 1024
   m_AtlasPadding: 9

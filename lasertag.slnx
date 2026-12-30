@@ -1,6 +1,6 @@
 ﻿<Solution>
-  <Project Path="Anaglyph.XR.PassthroughCamera.csproj" />
   <Project Path="Anaglyph.Lasertag.csproj" />
+  <Project Path="Anaglyph.XR.PassthroughCamera.csproj" />
   <Project Path="EnvScanning.csproj" />
   <Project Path="Anaglyph.Menu.csproj" />
   <Project Path="Anaglyph.XR.DepthKit.csproj" />

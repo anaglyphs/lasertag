@@ -13,7 +13,13 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: UnityEditor.dll::UnityEditor.UIElements.UIToolkitProjectSettings
   m_DefaultRuntimeTheme: {fileID: -4733365628477956816, guid: 52e841786cc5f4526a0079f4e855ced6, type: 3}
+  m_DefaultEditorTheme: {fileID: 0}
+  m_StyleSheetEditingPreviewDocument: {fileID: 0}
   m_DefaultRuntimeCanvasTheme: 4
-  m_EnableAdvancedText: 1
+  m_DefaultEditorCanvasTheme: 0
   m_ConsistentAttributeOrderingWhenExporting: 0
+  m_EnableLegacyThemePriority: 0
+  m_ThemePriorityNoticeVersion: 1
   m_EnableLowLevelDebugger: 0
+  m_EnableUIComponents: 0
+  m_EnableGridLayout: 0
