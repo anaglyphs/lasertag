@@ -19,6 +19,8 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 		private float glowRadius = 0.05f;
 		[SerializeField, Tooltip("This bullet's own light, or the per-bullet template for its group's shared light.")]
 		private Light pointLight = null;
+		[SerializeField, Min(0)] private float flashIntensity = 6f;
+		[SerializeField, Min(0)] private float flashRange = 2.5f;
 		[SerializeField] private BulletGroupLight groupLightPrefab;
 		[SerializeField] private ParticleSystem impactEffect = null;
 		[SerializeField] private BulletSparkStyle surfaceSparks;
@@ -33,6 +35,8 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 
 		private TeamMaterials laserMaterials;
 		private BulletGroupLight groupLight;
+		private float flightIntensity;
+		private float flightRange;
 		private int impactFrame = -1;
 
 		private void Awake()
@@ -40,6 +44,8 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 			laserMaterials = TeamMaterials.Acquire(laserBody.sharedMaterial);
 			sparkRenderer = impactEffect.GetComponent<ParticleSystemRenderer>();
 			normalMaterial = sparkRenderer.sharedMaterial;
+			flightIntensity = pointLight.intensity;
+			flightRange = pointLight.range;
 			laserBody.enabled = false;
 			pointLight.enabled = false;
 		}
@@ -88,6 +94,8 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 			byte team = ShotTeam(bullet.OwnerClientId, bullet.Shot.fromBot);
 			laserBody.sharedMaterial = laserMaterials.For(team);
 			pointLight.color = Teams.Colors[team];
+			pointLight.intensity = flightIntensity;
+			pointLight.range = flightRange;
 			Bullet.ShotData shot = bullet.Shot;
 			if (shot.IsGrouped)
 			{
@@ -105,17 +113,26 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 			return team == 0 ? Teams.Red : team;
 		}
 
-		public float Impact(bool surface, bool shooter)
+		public float Impact(bool surface, bool damageable, bool shooter)
 		{
 			Vector3 point = bullet.transform.position;
 			hitDistance = DistanceAlongShot(point);
 			LeaveGroupLight();
 			impactFrame = Time.frameCount;
 
+			// A damageable shield still uses surface sparks.
+			Color teamColor = pointLight.color;
+			if (damageable)
+			{
+				pointLight.color = Color.white;
+				pointLight.intensity = bullet.Shot.IsGrouped ? flashIntensity / bullet.Shot.groupSize : flashIntensity;
+				pointLight.range = flashRange;
+			}
+
 			bool overlay = !surface && shooter;
 			SetSparks(point, surface ? bullet.transform.up : shotDirection, overlay);
 			BulletSparkStyle style = surface ? surfaceSparks : hitSparks;
-			return style.Play(impactEffect, sparkRenderer, overlay ? Color.white : pointLight.color, impactSparkLimit);
+			return style.Play(impactEffect, sparkRenderer, overlay ? Color.white : teamColor, impactSparkLimit);
 		}
 
 		public float ShowDeath(Vector3 point, bool killer)

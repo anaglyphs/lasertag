@@ -103,6 +103,8 @@ MonoBehaviour:
   lateTailSpeedMultiplier: 2
   glowRadius: 0.2
   pointLight: {fileID: 8642182098788216811}
+  flashIntensity: 6
+  flashRange: 2.5
   groupLightPrefab: {fileID: 7497801186657613231, guid: 2fe130d7afcdc4e03ad5d9ccb78340c6, type: 3}
   impactEffect: {fileID: 4859776823073073340}
   surfaceSparks: {fileID: 11400000, guid: d54c08eb63fb488fba54234026371747, type: 2}

@@ -112,7 +112,7 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 				bool damageable = receiver != null || target.GetComponentInParent<IDamageable>() != null;
 				bool surface = !damageable || (receiver != null && receiver.UseSurfaceImpact);
 				// Damage can synchronously confirm a kill and replace this burst with death sparks.
-				Collide(physHit.point, physHit.normal, surface);
+				Collide(physHit.point, physHit.normal, surface, damageable);
 				if (IsShooters && damageable) ApplyHit(physHit, target);
 				return;
 			}
@@ -257,7 +257,7 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 
 		internal void StopAtHit(Vector3 point, bool surface)
 		{
-			if (isAlive) Collide(point, -Shot.ray.direction, surface);
+			if (isAlive) Collide(point, -Shot.ray.direction, surface, damageable: true);
 		}
 
 		private void DrawDebug()
@@ -268,14 +268,14 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 			XRGizmos.DrawArrow(transform.position, transform.rotation, color);
 		}
 
-		private void Collide(Vector3 pos, Vector3 norm, bool surface)
+		private void Collide(Vector3 pos, Vector3 norm, bool surface, bool damageable)
 		{
 			PlayerMasks.Recording?.EndShot(this, pos, true);
 			isAlive = false;
 			transform.position = pos;
 			transform.up = norm;
 
-			float lifetime = visuals.Impact(surface, IsShooters && !Shot.fromBot);
+			float lifetime = visuals.Impact(surface, damageable, shooter: IsShooters && !Shot.fromBot);
 			releaseAt = Time.time + Mathf.Max(secondsShownAfterImpact, lifetime);
 			AudioPool.Play(collideSFX, transform.position, 1, collideSFXFullVolumeDistance, SoundPriority.Repeated);
 		}
