@@ -174,6 +174,18 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		public event Action<bool> ChunksVisibleChanged = delegate { };
 
 		private Material chunkMaterialOverride;
+		private Material previewMaterial;
+		private Material ActiveChunkMaterial => !ChunksVisible && previewMaterial ? previewMaterial : chunkMaterialOverride;
+
+		public void SetChunkPreview(Material material)
+		{
+			if (previewMaterial == material) return;
+			previewMaterial = material;
+			if (ChunksVisible) return;
+
+			ApplyChunkMaterial();
+			SetChunkLayerRendered(previewMaterial != null);
+		}
 
 		/// <summary>
 		/// Overrides the material used to render all existing and future chunk meshes.
@@ -182,7 +194,13 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		public void SetChunkMaterial(Material material)
 		{
 			chunkMaterialOverride = material;
-			Material target = material ? material : chunkPrefab.GetComponent<MeshRenderer>().sharedMaterial;
+			ApplyChunkMaterial();
+		}
+
+		private void ApplyChunkMaterial()
+		{
+			Material target = ActiveChunkMaterial;
+			if (!target) target = chunkPrefab.GetComponent<MeshRenderer>().sharedMaterial;
 
 			foreach (Chunk chunk in chunksList)
 				if (chunk && chunk.meshRenderer)
@@ -191,10 +209,11 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 
 		public void SetChunksVisible(bool visible)
 		{
-			SetChunkLayerRendered(visible);
+			SetChunkLayerRendered(visible || previewMaterial != null);
 			if (ChunksVisible == visible) return;
 
 			ChunksVisible = visible;
+			if (previewMaterial) ApplyChunkMaterial();
 			ChunksVisibleChanged.Invoke(visible);
 		}
 
@@ -481,7 +500,8 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			GameObject g = Instantiate(chunkPrefab, newChunkPos, Quaternion.identity, transform);
 			g.name = "Chunk " + chunkIndex;
 			chunk = g.GetComponent<Chunk>();
-			if (chunkMaterialOverride) chunk.meshRenderer.sharedMaterial = chunkMaterialOverride;
+			Material material = ActiveChunkMaterial;
+			if (material) chunk.meshRenderer.sharedMaterial = material;
 			chunk.meshCollider.enabled = false;
 			chunk.chunkIndex = chunkIndex;
 			chunks.Add(chunkIndex, chunk);

@@ -8,7 +8,7 @@ using UnityEngine.XR.OpenXR.NativeTypes;
 
 namespace Anaglyph.XR
 {
-	/// <summary>Reveals unstyled room reconstruction through a stereo alpha mask behind the app.</summary>
+	/// <summary>Composites styled passthrough over natural room reconstruction through a stereo alpha mask.</summary>
 	public sealed partial class PassthroughStylingFeature
 	{
 		private const string AlphaBlendExtension = "XR_FB_composition_layer_alpha_blend";
@@ -149,7 +149,7 @@ namespace Anaglyph.XR
 		private sealed class PassthroughMask : IDisposable
 		{
 			public readonly int id;
-			public readonly ulong background;
+			public readonly ulong styledLayer;
 			public readonly ulong session;
 			public ulong left;
 			public ulong right;
@@ -168,15 +168,15 @@ namespace Anaglyph.XR
 			private readonly IntPtr views = Marshal.AllocHGlobal(2 * ViewSize);
 			private readonly IntPtr tinted = Marshal.AllocHGlobal(Marshal.SizeOf<PassthroughComposition>());
 			private readonly IntPtr projection = Marshal.AllocHGlobal(Marshal.SizeOf<Projection>());
-			private readonly IntPtr passthrough = Marshal.AllocHGlobal(Marshal.SizeOf<PassthroughComposition>());
+			private readonly IntPtr natural = Marshal.AllocHGlobal(Marshal.SizeOf<PassthroughComposition>());
 			private readonly IntPtr layerList = Marshal.AllocHGlobal(MaxLayers * IntPtr.Size);
 			private readonly IntPtr clearAlpha = Blend(BlendFactor.One, BlendFactor.Zero, BlendFactor.Zero);
 			private readonly IntPtr addThroughMask = Blend(BlendFactor.DestinationAlpha, BlendFactor.One, BlendFactor.One);
 
-			public PassthroughMask(int id, ulong background, ulong session, int width, int height)
+			public PassthroughMask(int id, ulong styledLayer, ulong session, int width, int height)
 			{
 				this.id = id;
-				this.background = background;
+				this.styledLayer = styledLayer;
 				this.session = session;
 				extent = new XrExtent2Di { Width = width, Height = height };
 			}
@@ -202,10 +202,10 @@ namespace Anaglyph.XR
 				Marshal.StructureToPtr(new PassthroughComposition
 				{
 					type = XrStructureType.CompositionLayerPassthroughFB,
-					next = addThroughMask,
+					next = clearAlpha,
 					flags = XrCompositionLayerFlags.SourceAlpha,
 					layer = unstyled
-				}, passthrough, false);
+				}, natural, false);
 
 				OpenXRLayerUtility.CreateStereoSwapchain(id, new XrSwapchainCreateInfo
 				{
@@ -237,11 +237,11 @@ namespace Anaglyph.XR
 					IntPtr entry = Marshal.ReadIntPtr(frame.layers, i * IntPtr.Size);
 					XrStructureType type = (XrStructureType)Marshal.ReadInt32(entry);
 					if (!inserted && type == XrStructureType.CompositionLayerPassthroughFB &&
-						CopyBackground(Marshal.PtrToStructure<PassthroughComposition>(entry)))
+						CopyStyledLayer(Marshal.PtrToStructure<PassthroughComposition>(entry)))
 					{
-						Marshal.WriteIntPtr(layerList, count++ * IntPtr.Size, tinted);
+						Marshal.WriteIntPtr(layerList, count++ * IntPtr.Size, natural);
 						Marshal.WriteIntPtr(layerList, count++ * IntPtr.Size, projection);
-						Marshal.WriteIntPtr(layerList, count++ * IntPtr.Size, passthrough);
+						Marshal.WriteIntPtr(layerList, count++ * IntPtr.Size, tinted);
 						inserted = true;
 						continue;
 					}
@@ -260,12 +260,12 @@ namespace Anaglyph.XR
 				return true;
 			}
 
-			private bool CopyBackground(PassthroughComposition layer)
+			private bool CopyStyledLayer(PassthroughComposition layer)
 			{
-				if (layer.layer != background) return false;
+				if (layer.layer != styledLayer) return false;
 				// Keep Unity's layer and extension chain intact outside this frame's submission.
-				Marshal.WriteIntPtr(clearAlpha, BlendNextOffset, layer.next);
-				layer.next = clearAlpha;
+				Marshal.WriteIntPtr(addThroughMask, BlendNextOffset, layer.next);
+				layer.next = addThroughMask;
 				layer.flags |= XrCompositionLayerFlags.SourceAlpha;
 				Marshal.StructureToPtr(layer, tinted, false);
 				return true;
@@ -287,8 +287,8 @@ namespace Anaglyph.XR
 					Marshal.StructureToPtr(view, views + eye * ViewSize, false);
 				}
 				scene.views = views;
-				// Black over (tinted RGB, 0) leaves (tinted RGB * (1 - mask), mask).
-				// The final layer adds natural RGB * mask and restores opaque alpha.
+				// Black over (natural RGB, 0) leaves (natural RGB * (1 - mask), mask).
+				// The styled layer adds tinted RGB * mask and restores opaque alpha.
 				scene.next = IntPtr.Zero;
 				scene.flags = XrCompositionLayerFlags.SourceAlpha;
 				Marshal.StructureToPtr(scene, projection, false);
@@ -319,7 +319,7 @@ namespace Anaglyph.XR
 				Marshal.FreeHGlobal(views);
 				Marshal.FreeHGlobal(tinted);
 				Marshal.FreeHGlobal(projection);
-				Marshal.FreeHGlobal(passthrough);
+				Marshal.FreeHGlobal(natural);
 				Marshal.FreeHGlobal(layerList);
 				Marshal.FreeHGlobal(clearAlpha);
 				Marshal.FreeHGlobal(addThroughMask);

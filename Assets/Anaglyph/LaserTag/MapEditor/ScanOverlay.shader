@@ -1,46 +1,88 @@
-Shader "Hidden/Anaglyph/Scan Coverage"
+Shader "Anaglyph/Lasertag/Scan Overlay"
 {
 	Properties
 	{
 		_Opacity ("Opacity", Range(0, 1)) = 1
 		_UnscannedColor ("Unscanned fallback", Color) = (0.53, 0.5, 1, 0.38)
+		_GridOpacity ("Grid opacity", Range(0, 1)) = 0.16
+		_GridSpacing ("Grid spacing (m)", Range(0.1, 1)) = 0.25
+		_Border ("Border opacity", Range(0, 1)) = 0.58
+		_BorderWidth ("Border width (px)", Range(1, 6)) = 2.5
 	}
 
 	SubShader
 	{
-		Tags { "RenderPipeline" = "UniversalPipeline" }
-		ZWrite Off
-		ZTest Always
-		Cull Off
+		Tags { "RenderPipeline" = "UniversalPipeline" "RenderType" = "Opaque" "Queue" = "Geometry+450" }
+		Cull Back
+		ZWrite On
+		ZTest LEqual
 		Blend Off
 
 		HLSLINCLUDE
 		#include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 
+		float4x4 _ScanBorderVP[2];
+
 		CBUFFER_START(UnityPerMaterial)
 			half4 _UnscannedColor;
-			half _Opacity;
+			half _Opacity, _GridOpacity, _Border;
+			float _GridSpacing, _BorderWidth;
 		CBUFFER_END
 
-		TEXTURE2D_ARRAY_FLOAT(_BlitTexture);
-		float4 _BlitScaleBias;
-
-		float2 CoverageUV(uint id)
+		struct Attributes
 		{
-			return GetFullScreenTriangleTexCoord(id) * _BlitScaleBias.xy + _BlitScaleBias.zw;
+			float3 positionOS : POSITION;
+			UNITY_VERTEX_INPUT_INSTANCE_ID
+		};
+
+		struct Varyings
+		{
+			float4 positionCS : SV_POSITION;
+			float3 positionWS : TEXCOORD0;
+			float4 borderCS : TEXCOORD1;
+			UNITY_VERTEX_OUTPUT_STEREO
+		};
+
+		Varyings Vert(Attributes input)
+		{
+			Varyings output;
+			UNITY_SETUP_INSTANCE_ID(input);
+			UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);
+			output.positionWS = TransformObjectToWorld(input.positionOS);
+			output.positionCS = TransformWorldToHClip(output.positionWS);
+			output.borderCS = mul(_ScanBorderVP[unity_StereoEyeIndex], float4(output.positionWS, 1));
+			return output;
 		}
 
-		half Coverage(float2 uv, float eye)
-		{
-			return SAMPLE_TEXTURE2D_ARRAY_LOD(_BlitTexture, sampler_PointClamp, uv, eye, 0).r;
-		}
 		ENDHLSL
 
 		Pass
 		{
-			Name "ScanCoverage"
-			Tags { "LightMode" = "ScanCoverage" }
-			Cull Back
+			Name "ScanBorderDepth"
+			Tags { "LightMode" = "ScanBorderDepth" }
+			ColorMask 0
+
+			HLSLPROGRAM
+			#pragma target 3.5
+			#pragma vertex BorderVert
+			#pragma fragment Depth
+			#pragma multi_compile_instancing
+
+			Varyings BorderVert(Attributes input)
+			{
+				Varyings output = Vert(input);
+				output.positionCS = output.borderCS;
+				return output;
+			}
+
+			half4 Depth() : SV_Target { return 0; }
+			ENDHLSL
+		}
+
+		Pass
+		{
+			Name "ScanOverlay"
+			Tags { "LightMode" = "UniversalForward" }
 
 			HLSLPROGRAM
 			#pragma target 3.5
@@ -48,31 +90,69 @@ Shader "Hidden/Anaglyph/Scan Coverage"
 			#pragma fragment Frag
 			#pragma multi_compile_instancing
 
-			float4x4 _ScanCoverageVP[2];
+			TEXTURE2D_X_FLOAT(_ScanBorderDepth);
 
-			struct Attributes
+			float EyeDepth(float depth)
 			{
-				float3 positionOS : POSITION;
-				UNITY_VERTEX_INPUT_INSTANCE_ID
-			};
-
-			struct Varyings
-			{
-				float4 positionCS : SV_POSITION;
-				UNITY_VERTEX_OUTPUT_STEREO
-			};
-
-			Varyings Vert(Attributes input)
-			{
-				Varyings output;
-				UNITY_SETUP_INSTANCE_ID(input);
-				UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);
-				float3 positionWS = TransformObjectToWorld(input.positionOS);
-				output.positionCS = mul(_ScanCoverageVP[unity_StereoEyeIndex], float4(positionWS, 1));
-				return output;
+				return IsPerspectiveProjection() ? LinearEyeDepth(depth, _ZBufferParams) : LinearDepthToEyeDepth(depth);
 			}
 
-			half Frag() : SV_Target { return 1; }
+			float ScanDepth(float2 uv)
+			{
+				float depth = SAMPLE_TEXTURE2D_X_LOD(_ScanBorderDepth, sampler_PointClamp, uv, 0).r;
+				return EyeDepth(depth);
+			}
+
+			half InsideBorder(float4 borderCS)
+			{
+				float3 ndc = borderCS.xyz / borderCS.w;
+				float2 uv = ndc.xy * 0.5 + 0.5;
+				#if UNITY_UV_STARTS_AT_TOP
+					uv.y = 1 - uv.y;
+				#endif
+				#if !UNITY_REVERSED_Z
+					ndc.z = ndc.z * 0.5 + 0.5;
+				#endif
+				float2 stepUV = _BorderWidth / GetScaledScreenParams().xy;
+				float center = EyeDepth(ndc.z);
+				float farX = max(ScanDepth(uv + float2(stepUV.x, 0)), ScanDepth(uv - float2(stepUV.x, 0)));
+				float farY = max(ScanDepth(uv + float2(0, stepUV.y)), ScanDepth(uv - float2(0, stepUV.y)));
+
+				// Allow for the surface slope and half a texel of point-sampling error.
+				float2 slope = abs(float2(ddx(center), ddy(center)));
+				float2 drop = float2(farX, farY) - center - (_BorderWidth + 1) * slope;
+				float threshold = max(0.04, 0.015 * center);
+				return smoothstep(threshold, threshold * 2.5, max(drop.x, drop.y));
+			}
+
+			half SurfaceGrid(float3 positionWS)
+			{
+				float3 cell = positionWS / _GridSpacing;
+				float3 pixel = max(fwidth(cell), 1e-5);
+				float3 edge = abs(frac(cell + 0.5) - 0.5);
+				float3 lines = 1 - smoothstep(0.1, 1.1, edge / pixel);
+				lines *= 1 - smoothstep(0.08, 0.25, pixel);
+
+				// Blend world-aligned grids so changes in surface slope don't cause seams.
+				float3 normal = normalize(cross(ddx(positionWS), ddy(positionWS)));
+				float3 weights = normal * normal;
+				weights *= weights;
+				float3 grids = max(lines.yzx, lines.zxy);
+				return dot(grids, weights) / (weights.x + weights.y + weights.z);
+			}
+
+			half4 Frag(Varyings input) : SV_Target
+			{
+				UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
+				float3 p = input.positionWS;
+				float range = distance(p, _WorldSpaceCameraPos);
+				half visibility = smoothstep(0.18, 0.5, range) * (1 - 0.8 * smoothstep(4, 10, range));
+
+				half grid = _GridOpacity * SurfaceGrid(p);
+				half alpha = max(grid, _Border * InsideBorder(input.borderCS)) * visibility * _Opacity;
+				// Only the closest surface contributes premultiplied color to passthrough.
+				return half4(alpha, alpha, alpha, alpha);
+			}
 			ENDHLSL
 		}
 
@@ -80,23 +160,30 @@ Shader "Hidden/Anaglyph/Scan Coverage"
 		{
 			Name "ScanMask"
 			Tags { "LightMode" = "ScanMask" }
+			Cull Off
+			ZWrite Off
+			ZTest Always
 
 			HLSLPROGRAM
 			#pragma target 3.5
 			#pragma vertex MaskVert
 			#pragma fragment MaskFrag
 
+			TEXTURE2D_ARRAY_FLOAT(_BlitTexture);
+			float4 _BlitScaleBias;
 			float _BlitTexArraySlice;
 
 			float4 MaskVert(uint id : SV_VertexID, out float2 uv : TEXCOORD0) : SV_POSITION
 			{
-				uv = CoverageUV(id);
+				uv = GetFullScreenTriangleTexCoord(id) * _BlitScaleBias.xy + _BlitScaleBias.zw;
 				return GetFullScreenTriangleVertexPosition(id);
 			}
 
 			half4 MaskFrag(float2 uv : TEXCOORD0) : SV_Target
 			{
-				return half4(0, 0, 0, Coverage(uv, _BlitTexArraySlice) * _Opacity);
+				float depth = SAMPLE_TEXTURE2D_ARRAY_LOD(_BlitTexture, sampler_PointClamp, uv, _BlitTexArraySlice, 0).r;
+				half tintMask = depth == UNITY_RAW_FAR_CLIP_VALUE ? 1 : 1 - _Opacity;
+				return half4(0, 0, 0, tintMask);
 			}
 			ENDHLSL
 		}
@@ -105,6 +192,9 @@ Shader "Hidden/Anaglyph/Scan Coverage"
 		{
 			Name "UnscannedBackground"
 			Tags { "LightMode" = "UnscannedBackground" }
+			Cull Off
+			ZWrite Off
+			ZTest Always
 			Blend OneMinusDstAlpha One
 
 			HLSLPROGRAM
@@ -119,27 +209,18 @@ Shader "Hidden/Anaglyph/Scan Coverage"
 				UNITY_VERTEX_INPUT_INSTANCE_ID
 			};
 
-			struct Varyings
-			{
-				float4 positionCS : SV_POSITION;
-				float2 uv : TEXCOORD0;
-				UNITY_VERTEX_OUTPUT_STEREO
-			};
-
 			Varyings BackgroundVert(BackgroundInput input)
 			{
-				Varyings output;
+				Varyings output = (Varyings)0;
 				UNITY_SETUP_INSTANCE_ID(input);
 				UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);
 				output.positionCS = GetFullScreenTriangleVertexPosition(input.id);
-				output.uv = CoverageUV(input.id);
 				return output;
 			}
 
-			half4 BackgroundFrag(Varyings input) : SV_Target
+			half4 BackgroundFrag() : SV_Target
 			{
-				UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
-				half alpha = _UnscannedColor.a * _Opacity * (1 - Coverage(input.uv, unity_StereoEyeIndex));
+				half alpha = _UnscannedColor.a * _Opacity;
 				return half4(_UnscannedColor.rgb * alpha, alpha);
 			}
 			ENDHLSL

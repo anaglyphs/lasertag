@@ -371,7 +371,7 @@ namespace Anaglyph.XR
 			LayerState layerState;
 			lock (sync)
 			{
-				if (mask?.background == layer) ClearPassthroughMask();
+				if (mask?.styledLayer == layer) ClearPassthroughMask();
 				layers.TryGetValue(layer, out layerState);
 				layers.Remove(layer);
 			}
