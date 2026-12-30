@@ -48,7 +48,6 @@
         <meta-data android:name="com.oculus.ossplash.type" android:value="mono"/>
         <meta-data android:name="com.oculus.ossplash.colorspace" android:value="P3"/>
         <meta-data android:name="com.oculus.ossplash.background" android:value="passthrough-contextual"/>
-        <meta-data android:name="com.oculus.supportedDevices" android:value="quest2|questpro|quest3|eureka"/>
 
         <activity
                 android:name="com.unity3d.player.UnityPlayerActivity"
