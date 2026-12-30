@@ -791,7 +791,7 @@ MonoBehaviour:
     refreshRate: 72
     cpu: 25
     gpu: 25
-  foveationLevel: 0.1
+  foveationLevel: 0
 --- !u!114 &6264381937039358728
 MonoBehaviour:
   m_ObjectHideFlags: 0
