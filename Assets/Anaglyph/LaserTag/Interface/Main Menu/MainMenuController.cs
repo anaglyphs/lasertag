@@ -55,6 +55,10 @@ namespace Anaglyph.LaserTag.Interface
 		[SerializeField, Tooltip("RGB colors the camera feed. Alpha sets how much of the tint to apply.")]
 		private Color passthroughTintWhileOpen = new(0.53f, 0.5f, 1f);
 		[SerializeField, Min(0f)] private float passthroughFadeSeconds = 0.2f;
+		[SerializeField, ColorUsage(false)] private Color sceneTintWhileOpen = new(0.265f, 0.25f, 0.5f);
+		[SerializeField] private Shader sceneTintShader;
+		private static readonly int SceneTintId = Shader.PropertyToID("_SceneTint");
+		private Material sceneTintMaterial;
 		private float tintProgress;
 		private float targetTintProgress;
 
@@ -167,6 +171,11 @@ namespace Anaglyph.LaserTag.Interface
 			transitionProgress = 0;
 			isWaitingForOpeningPose = false;
 			ApplyVisibility(false, false);
+			if (tintProgress > 0)
+			{
+				tintProgress = 0;
+				ApplyPassthroughTint();
+			}
 			if (wasOnHand) GamePanelOnHandChanged.Invoke();
 		}
 
@@ -274,6 +283,7 @@ namespace Anaglyph.LaserTag.Interface
 			if (secretsPanel == null)
 				throw new InvalidOperationException("MainMenuController requires a secrets panel.");
 
+			sceneTintMaterial = new Material(sceneTintShader);
 			gamePanelScale = gamePanel.transform.localScale;
 			secretsPanel.SetVisible(false);
 			if (secretsPanel.TryGetComponent(out UnderlaidUIDocument secretsLayer)) secretsLayer.DrawPriority = 2;
@@ -389,6 +399,7 @@ namespace Anaglyph.LaserTag.Interface
 
 		private void OnDestroy()
 		{
+			Destroy(sceneTintMaterial);
 			secretsBindings.Dispose();
 			if (infiniteGrenadesToggle != null) infiniteGrenadesSetting.Changed -= OnInfiniteGrenadesChanged;
 			if (hostExperimentalFeaturesToggle != null) hostExperimentalFeaturesSetting.Changed -= OnHostExperimentalFeaturesChanged;
@@ -418,6 +429,7 @@ namespace Anaglyph.LaserTag.Interface
 		private void BindSecrets()
 		{
 			VisualElement root = secretsPanel.GetComponent<UIDocument>().rootVisualElement;
+			root.style.unityMaterial = MaterialDefinition.FromMaterial(worldMenuMaterial);
 			infiniteGrenadesToggle = Require<Toggle>(root, "infinite-grenades-toggle");
 			secretsBindings.Value(infiniteGrenadesToggle, change => infiniteGrenadesSetting.Value = change.newValue);
 			infiniteGrenadesSetting.Changed += OnInfiniteGrenadesChanged;
@@ -557,7 +569,24 @@ namespace Anaglyph.LaserTag.Interface
 					tintProgress = passthroughFadeSeconds <= 0f ? targetTintProgress
 						: Mathf.MoveTowards(tintProgress, targetTintProgress, Time.unscaledDeltaTime / passthroughFadeSeconds);
 				ApplyPassthroughTint();
+				sceneTintMaterial.SetVector(SceneTintId, Color.Lerp(Color.white, sceneTintWhileOpen.linear, tintProgress));
 			}
+
+			if (tintProgress > 0) DrawSceneTint();
+		}
+
+		private void DrawSceneTint()
+		{
+			Camera viewer = MainXRRig.Camera;
+			if (viewer == null) return;
+
+			// The fullscreen triangle belongs only to the player's view, never the menu's mirror cameras.
+			RenderParams parameters = new(sceneTintMaterial)
+			{
+				camera = viewer,
+				worldBounds = new Bounds(viewer.transform.position, Vector3.one * viewer.farClipPlane)
+			};
+			Graphics.RenderPrimitives(parameters, MeshTopology.Triangles, 3);
 		}
 
 		private void ApplyPassthroughTint()

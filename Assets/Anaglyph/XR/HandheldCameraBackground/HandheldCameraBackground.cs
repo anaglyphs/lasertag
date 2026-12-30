@@ -13,9 +13,7 @@ using UnityEngine.XR.ARSubsystems;
 namespace Anaglyph.XR
 {
 	/// <summary>
-	/// On a phone or under XR Simulation, draws the camera feed in place of ARCameraBackground: after the opaques,
-	/// under them by the alpha they wrote, as a headset's passthrough compositor does, styled by PassthroughStylingFeature.
-	/// Headsets keep their own passthrough.
+	/// Composites the styled camera feed beneath the finished virtual scene on phones and in XR Simulation.
 	/// </summary>
 	[RequireComponent(typeof(Camera), typeof(ARCameraManager))]
 	public class HandheldCameraBackground : MonoBehaviour
@@ -47,8 +45,9 @@ namespace Anaglyph.XR
 			Material = new Material(backgroundShader);
 			if (HandheldAR.Runtime == HandheldAR.Provider.ARKit) Material.EnableKeyword("HANDHELD_ARKIT");
 			else if (HandheldAR.Runtime == HandheldAR.Provider.ARCore) Material.EnableKeyword("HANDHELD_ARCORE");
+			// Scene color adjustments run before the camera image fills the remaining transparency.
 			drawFeedPass = new FullscreenPass("Handheld Camera Background", Material, DrawFeedShaderPass,
-				RenderPassEvent.AfterRenderingOpaques, issueBeforeFeedDraw: true);
+				RenderPassEvent.AfterRenderingTransparents, issueBeforeFeedDraw: true);
 			// after the transparents, so passes that weigh the feed by alpha still see it
 			opaqueAlphaPass = new FullscreenPass("Handheld Camera Background Opaque Alpha", Material, OpaqueAlphaShaderPass,
 				RenderPassEvent.AfterRenderingTransparents + 1, issueBeforeFeedDraw: false);
@@ -158,7 +157,7 @@ namespace Anaglyph.XR
 				data.shaderPass = shaderPass;
 				data.issueBeforeFeedDraw = issueBeforeFeedDraw;
 				builder.SetRenderAttachment(resources.activeColorTexture, 0, AccessFlags.ReadWrite);
-				// matching the opaque pass's attachments keeps this merged into its native render pass
+				// Matching the transparent pass's attachments keeps this in the same native render pass.
 				builder.SetRenderAttachmentDepth(resources.activeDepthTexture, AccessFlags.ReadWrite);
 				builder.AllowPassCulling(false);
 				builder.SetRenderFunc(static (PassData data, RasterGraphContext context) =>

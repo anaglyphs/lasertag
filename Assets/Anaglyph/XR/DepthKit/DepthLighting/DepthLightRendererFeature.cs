@@ -9,7 +9,7 @@ using UnityEngine.XR.ARFoundation;
 namespace Anaglyph.LaserTag.Shaders
 {
 	/// <summary>
-	/// Lights the depth map before opaques and blends its lit regions under virtual content after transparents.
+	/// Lights the depth map and composites its lit regions beneath virtual geometry.
 	/// </summary>
 	[DisallowMultipleRendererFeature("Depth Lighting")]
 	public class DepthLightingRendererFeature : ScriptableRendererFeature
@@ -54,8 +54,8 @@ namespace Anaglyph.LaserTag.Shaders
 			};
 			compositePass = new CompositePass(material)
 			{
-				// after everything that writes coverage alpha
-				renderPassEvent = RenderPassEvent.AfterRenderingTransparents
+				// Transparent surfaces and scene tints blend over the light on the room.
+				renderPassEvent = RenderPassEvent.BeforeRenderingTransparents
 			};
 		}
 

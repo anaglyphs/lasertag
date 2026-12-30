@@ -1,5 +1,4 @@
-// A phone's camera feed, styled by PassthroughStylingFeature, drawn by HandheldCameraBackground after the
-// opaques and under what they left by their alpha, as a headset's passthrough compositor does.
+// The styled camera feed fills the transparency left by virtual content.
 // ARKit delivers YCbCr planes, ARCore (Vulkan) and XR Simulation an RGB image
 Shader "Anaglyph/HandheldCameraBackground"
 {

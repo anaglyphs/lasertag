@@ -65,10 +65,12 @@ Behind the centered XR menu, the front document stops drawing
 and taking input. Secrets appears on the back when access is granted. Switching
 sides preserves the current page.
 
-The UI floats over the camera feed. `MainMenuController` sets the tint and fade duration.
-RGB controls the color and its brightness. Alpha controls the blend. `PassthroughStylingFeature` applies them to the headset
-and the camera background shader used by phones and XR simulation. The off-hand
-and phone palettes restore the gameplay colors for placement.
+`MainMenuController` fades the camera feed and virtual scene together. The two
+tints are independent. `PassthroughStylingFeature` colors the camera feed by
+luminance. `MenuSceneTint` multiplies the virtual scene's RGB in one draw before
+the menu headings and controls. It leaves alpha intact so the headset, phone
+or XR simulator can composite the feed underneath. The off-hand and phone
+palettes restore the gameplay colors for placement.
 
 Walking behind the XR menu reveals Secrets. The gate, hand palette and
 touchscreens hide Secrets. Phones use the same pages, stacking choices in
