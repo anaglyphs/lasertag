@@ -18,18 +18,10 @@ namespace Anaglyph.LaserTag.MapEditor
 
 		[SerializeField] private float fallbackOffset = 0.13f;
 
-		[Header("Touch Plus")]
-		[SerializeField] private Mesh leftController;
-		[SerializeField] private Mesh rightController;
 		[SerializeField] private Material controllerOccluder;
 		[SerializeField] private bool projectCameraFrames = true;
 
-		// Meta XR Core v210 meshes use centimetres in OVRControllerPrefab space.
-		private static readonly Matrix4x4 ModelToGrip = Matrix4x4.TRS(
-			new Vector3(0, -0.03f, -0.04f), Quaternion.Euler(-60, 0, 0), Vector3.one).inverse
-			* Matrix4x4.Scale(Vector3.one * 0.01f);
-
-		[Header("Button surfaces · right grip space (metres)")]
+		[Header("Touch Plus button surfaces · right grip space (metres)")]
 		[SerializeField] private Vector3 thumbstick;
 		[SerializeField] private Vector3 secondaryButton;
 		[SerializeField] private Vector3 trigger;
@@ -164,40 +156,36 @@ namespace Anaglyph.LaserTag.MapEditor
 			}
 
 			const InputTrackingState pose = InputTrackingState.Position | InputTrackingState.Rotation;
-			if (hand.PoseDevice is not TouchPlus controller || (hand.TrackingState & pose) != pose ||
-				MountedPeripheral.IsMountedOn(hand.Handedness))
+			bool left = hand.Handedness == Handedness.Left;
+			bool trackedController = hand.PoseDevice is UnityEngine.InputSystem.XR.XRController &&
+			                         !hand.IsTrackedHand && (hand.TrackingState & pose) == pose &&
+			                         !MountedPeripheral.IsMountedOn(hand.Handedness);
+			Mesh model = trackedController ? ControllerRenderModelFeature.GetMesh(left) : null;
+			TouchPlus controller = hand.PoseDevice as TouchPlus;
+			bool showCallouts = model != null && controller != null;
+			float panelOffset = showCallouts ? 0 : fallbackOffset * HandHUDPositioner.ControllerSide;
+			Pose panel = HandHUDPositioner.PoseBesideHand(hand, panelOffset);
+			transform.SetPositionAndRotation(panel.position, panel.rotation);
+			HUDElement.SetDisplayed(controls, !showCallouts);
+			HUDElement.SetDisplayed(callouts, showCallouts);
+			if (!showCallouts) UpdateFallback(tool);
+			if (model == null)
 			{
 				projection.Clear();
-				HUDElement.SetDisplayed(callouts, false);
-				UpdateFallback(tool);
-				HUDElement.SetDisplayed(controls, true);
-				Pose beside = HandHUDPositioner.PoseBesideHand(hand, fallbackOffset * HandHUDPositioner.ControllerSide);
-				transform.SetPositionAndRotation(beside.position, beside.rotation);
 				return;
 			}
 
-			HUDElement.SetDisplayed(controls, false);
-			HUDElement.SetDisplayed(callouts, true);
-			Pose panel = HandHUDPositioner.PoseBesideHand(hand, 0);
-			transform.SetPositionAndRotation(panel.position, panel.rotation);
-			UpdateCallouts(tool);
-			DrawControls(hand, controller, tool);
-		}
-
-		private void DrawControls(HandInput hand, TouchPlus controller, MapEditorTool tool)
-		{
 			Camera camera = MainXRRig.Camera;
-			Quaternion gripRotation = camera.transform.parent.rotation * hand.Rotation;
-			bool left = hand.Handedness == Handedness.Left;
-			Matrix4x4 gripToWorld = Matrix4x4.TRS(transform.position, gripRotation, Vector3.one);
-			Mesh model = left ? leftController : rightController;
+			Transform tracking = camera.transform.parent;
+			Matrix4x4 gripToWorld = Matrix4x4.TRS(tracking.TransformPoint(hand.Position), tracking.rotation * hand.Rotation, Vector3.one);
 			Material surface = projectCameraFrames
-				? projection.Prepare(left, gripToWorld, ModelToGrip, model.bounds)
+				? projection.Prepare(left, gripToWorld, model.bounds)
 				: controllerOccluder;
 			indicators ??= new IndicatorRenderer();
-			indicators.DrawMesh(camera, model, surface,
-				gripToWorld * ModelToGrip, Color.white, gameObject.layer);
+			indicators.DrawMesh(camera, model, surface, gripToWorld, Color.white, gameObject.layer);
 
+			if (!showCallouts) return;
+			UpdateCallouts(tool);
 			if (stickKey != null)
 				Draw(stickLabel, thumbstick, thumbstickLift, controller.thumbstick.ReadValue().sqrMagnitude > 0.01f);
 			if (!tool.IsGrabbing)

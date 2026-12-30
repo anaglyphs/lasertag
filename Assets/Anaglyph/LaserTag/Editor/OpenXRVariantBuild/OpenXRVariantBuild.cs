@@ -27,13 +27,13 @@ namespace Anaglyph.LaserTag.Editor
 		private static readonly string[] MetaOnlyAssemblies =
 		{
 			"Unity.XR.MetaOpenXR",
-			"Oculus.VR",
 			"Unity.XR.OpenXR.Features.MetaQuestSupport",
 		};
 
 		private static readonly string[] MetaOnlyFeatures =
 		{
 			"Anaglyph.XR.PassthroughStylingFeature",
+			"Anaglyph.XR.ControllerRenderModelFeature",
 		};
 
 		/// <summary>Name of the profile being built here, or null.</summary>
@@ -110,7 +110,6 @@ namespace Anaglyph.LaserTag.Editor
 					return null;
 				}
 				variant.Prepare(features);
-				SetMetaOpenXRLoaderIncluded(false);
 				AssetDatabase.SaveAssets();
 
 				Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(outputPath))!);
@@ -126,7 +125,6 @@ namespace Anaglyph.LaserTag.Editor
 				ProfileInProgress = null;
 				xrStartup.InitManagerOnStart = questInitializesXROnStartup;
 				EditorUtility.SetDirty(xrStartup);
-				SetMetaOpenXRLoaderIncluded(true);
 				File.WriteAllBytes(ManifestPath, questManifest);
 				AssetDatabase.ImportAsset(ManifestPath);
 				SetFeatureGroupsEnabled(featureSets, set => questFeatureSetStates[set]);
@@ -141,32 +139,6 @@ namespace Anaglyph.LaserTag.Editor
 		{
 			foreach (OpenXRFeatureSetManager.FeatureSet set in featureSets) set.isEnabled = enabled(set);
 			OpenXRFeatureSetManager.SetFeaturesFromEnabledFeatureSets(BuildTargetGroup.Android);
-		}
-
-		// OVRPlugin.aar carries its own OpenXR loader, which collides with other headsets'; Meta's build step
-		// only decides on it while its own feature is enabled
-		private static void SetMetaOpenXRLoaderIncluded(bool included)
-		{
-			foreach (PluginImporter plugin in PluginImporter.GetAllImporters())
-				if (Path.GetFileName(plugin.assetPath).StartsWith("OVRPlugin", StringComparison.Ordinal))
-					plugin.SetIncludeInBuildDelegate(included ? null : _ => false);
-		}
-
-		/// <summary>
-		/// Leaves out Meta's development-build OpenXR layers (MetaXROperator), which Meta's own build step adds
-		/// and which break hand tracking on other runtimes. Runs after Meta's step.
-		/// </summary>
-		private class ExcludeMetaDevelopmentLayers : IPreprocessBuildWithReport
-		{
-			public int callbackOrder => 100000;
-
-			public void OnPreprocessBuild(BuildReport report)
-			{
-				if (ProfileInProgress == null) return;
-				foreach (PluginImporter plugin in PluginImporter.GetAllImporters())
-					if (Path.GetFileName(plugin.assetPath).StartsWith("XrApiLayer_METAX_", StringComparison.Ordinal))
-						plugin.SetIncludeInBuildDelegate(_ => false);
-			}
 		}
 
 		// a copy of the Meta Quest profile, under its own name and app id, signed with the debug key
@@ -184,38 +156,6 @@ namespace Anaglyph.LaserTag.Editor
 			}
 
 			return AssetDatabase.LoadAssetAtPath<BuildProfile>(variant.ProfilePath);
-		}
-
-		/// <summary>
-		/// Strips the Quest entries Meta's SDK writes into every Android manifest (permissions, required
-		/// passthrough feature, splash and device metadata), which would hide the app from other headsets' stores.
-		/// Runs after Meta's own manifest step.
-		/// </summary>
-		private class StripMetaManifestEntries : UnityEditor.Android.IPostGenerateGradleAndroidProject
-		{
-			private static readonly System.Xml.Linq.XNamespace Android = "http://schemas.android.com/apk/res/android";
-
-			public int callbackOrder => 100000;
-
-			public void OnPostGenerateGradleAndroidProject(string path)
-			{
-				if (ProfileInProgress == null) return;
-
-				string manifestPath = Path.Combine(path, "src", "main", "AndroidManifest.xml");
-				System.Xml.Linq.XDocument manifest = System.Xml.Linq.XDocument.Load(manifestPath);
-				manifest.Descendants()
-					.Where(element => IsMetaName((string)element.Attribute(Android + "name")))
-					.ToList()
-					.ForEach(element => element.Remove());
-				manifest.Save(manifestPath);
-			}
-
-			private static bool IsMetaName(string name) => name != null && (
-				name.StartsWith("com.oculus.", StringComparison.Ordinal) ||
-				name.StartsWith("oculus.", StringComparison.Ordinal) ||
-				name.StartsWith("horizonos.", StringComparison.Ordinal) ||
-				name == "libhzos.meta.so" ||
-				name == "com.samsung.android.vr.application.mode");
 		}
 
 		/// <summary>A headset profile builds only through <see cref="Build"/>: built any other way it would be a Quest app.</summary>

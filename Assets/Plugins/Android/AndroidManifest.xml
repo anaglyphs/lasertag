@@ -9,7 +9,11 @@
     <uses-feature android:name="com.oculus.feature.PASSTHROUGH" android:required="true"/>
     <uses-feature android:name="com.oculus.feature.BOUNDARYLESS_APP" android:required="true"/>
 
+    <uses-feature android:name="com.oculus.feature.RENDER_MODEL" android:required="false"/>
+
     <!-- Permissions -->
+    <uses-permission android:name="com.oculus.permission.RENDER_MODEL"/>
+    <uses-permission android:name="com.oculus.permission.USE_SCENE"/>
     <uses-permission android:name="org.khronos.openxr.permission.OPENXR_SYSTEM"/>
     <uses-permission android:name="android.permission.INTERNET"/>
 	<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -41,6 +45,8 @@
         <!-- Meta-specific metadata -->
         <meta-data android:name="unityplayer.SkipPermissionsDialog" android:value="true"/>
         <meta-data android:name="com.samsung.android.vr.application.mode" android:value="vr_only"/>
+        <meta-data android:name="com.oculus.ossplash.type" android:value="mono"/>
+        <meta-data android:name="com.oculus.ossplash.colorspace" android:value="P3"/>
         <meta-data android:name="com.oculus.ossplash.background" android:value="passthrough-contextual"/>
         <meta-data android:name="com.oculus.supportedDevices" android:value="quest2|questpro|quest3|eureka"/>
 

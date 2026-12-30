@@ -44,7 +44,6 @@ namespace Anaglyph.LaserTag.MapEditor
 		private long snapshotExposure;
 		private long snapshotAccepted;
 		private bool hasSnapshot;
-		private Matrix4x4 modelToGrip;
 		private Material projected;
 		private Camera renderingCamera;
 
@@ -100,7 +99,7 @@ namespace Anaglyph.LaserTag.MapEditor
 			}
 		}
 
-		public Material Prepare(bool left, Matrix4x4 gripToWorld, Matrix4x4 modelToGrip, Bounds modelBounds)
+		public Material Prepare(bool left, Matrix4x4 gripToWorld, Bounds modelBounds)
 		{
 			if (Application.platform != RuntimePlatform.Android || !manager || !manager.isActiveAndEnabled ||
 			    PassthroughFrames.ForceCamera2 || !MetaPassthroughCamera.IsActive(manager) ||
@@ -119,11 +118,10 @@ namespace Anaglyph.LaserTag.MapEditor
 
 			if (leftHand != left) Clear();
 			leftHand = left;
-			this.modelToGrip = modelToGrip;
 			this.modelBounds = modelBounds;
-			// Both controller models have uniform scale. Allow for motion between input and rendering.
-			Vector3 center = (gripToWorld * modelToGrip).MultiplyPoint3x4(modelBounds.center);
-			float radius = modelBounds.extents.magnitude * modelToGrip.MultiplyVector(Vector3.right).magnitude;
+			// Allow for motion between input and rendering.
+			Vector3 center = gripToWorld.MultiplyPoint3x4(modelBounds.center);
+			float radius = modelBounds.extents.magnitude;
 			controllerBounds = new Bounds(center, Vector3.one * (2 * (radius + VisibilityPadding)));
 			Matrix4x4 grip = MainXRRig.TrackingSpace.worldToLocalMatrix * gripToWorld;
 			samples[count++ % samples.Length] = (HeadPoseHistory.MonotonicNs(), new Pose(grip.GetPosition(), grip.rotation));
@@ -156,14 +154,14 @@ namespace Anaglyph.LaserTag.MapEditor
 				if (exposure <= snapshotExposure || now - exposure > MaxCaptureAgeNs || !TryGetGrip(exposure, out Pose grip) ||
 				    !heads.TryGetLocalPose(exposure, out Pose head)) return;
 				modelToHead = Matrix4x4.TRS(head.position, head.rotation, Vector3.one).inverse
-					* Matrix4x4.TRS(grip.position, grip.rotation, Vector3.one) * modelToGrip;
+					* Matrix4x4.TRS(grip.position, grip.rotation, Vector3.one);
 			}
 			else
 			{
 				// A valid GPU pair can arrive without separate camera frame metadata.
 				Pose current = samples[(count - 1) % samples.Length].grip;
 				modelToHead = camera.transform.worldToLocalMatrix * MainXRRig.TrackingSpace.localToWorldMatrix
-					* Matrix4x4.TRS(current.position, current.rotation, Vector3.one) * modelToGrip;
+					* Matrix4x4.TRS(current.position, current.rotation, Vector3.one);
 			}
 			if (!PrepareEye(0, left, LensPosition.Left, modelToHead, out EyeCopy leftCopy) ||
 			    !PrepareEye(1, right, LensPosition.Right, modelToHead, out EyeCopy rightCopy))

@@ -6,7 +6,7 @@ using UnityEngine;
 namespace Anaglyph.LaserTag.Editor
 {
 	/// <summary>
-	/// Keeps 32-bit native libraries that plugins store as assets (OVRPlugin's assets/lib/armeabi-v7a) out of
+	/// Keeps 32-bit native libraries that plugins store as assets out of
 	/// the APK. The ARM64-only target setting only filters jniLibs, and Quest never loads these.
 	/// </summary>
 	public class Strip32BitAndroidAssets : IPostGenerateGradleAndroidProject
