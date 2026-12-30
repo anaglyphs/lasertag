@@ -44,7 +44,9 @@ Shader "Anaglyph/Solid Vector Sprite"
 				Varyings output;
 				UNITY_SETUP_INSTANCE_ID(input);
 				UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);
+				#if defined(UNITY_INSTANCING_ENABLED) && !defined(unity_SpriteProps)
 				SetUpSpriteInstanceProperties();
+				#endif
 				input.positionOS = UnityFlipSprite(input.positionOS, unity_SpriteProps.xy);
 				output.positionCS = TransformObjectToHClip(input.positionOS);
 				output.color = input.color * _Color * unity_SpriteColor;

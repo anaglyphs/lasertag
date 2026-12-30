@@ -22,8 +22,9 @@ Shader "Anaglyph/Lasertag/DepthLight"
 			#pragma multi_compile _ _LIGHT_LAYERS
 
 			#define _RECEIVE_SHADOWS_OFF 1
-			// no probes are read here, which also leaves ClusterNext its single-word path
-			#define _ENVIRONMENTREFLECTIONS_OFF 1
+			// No probe atlas in this pass, so ClusterNext can use a single word on mobile.
+			#define _REFLECTION_PROBE_ATLAS_KEYWORD_DECLARED 1
+			#include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 			#include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
 			#include "Assets/Anaglyph/XR/DepthKit/DepthKit.hlsl"
 
@@ -59,6 +60,11 @@ Shader "Anaglyph/Lasertag/DepthLight"
 			}
 
 			#if USE_CLUSTER_LIGHT_LOOP
+			#ifndef LoadZBin
+			#define LoadZBin(index) Select4(asuint(urp_ZBins[(index) / 4]), (index) % 4)
+			#define LoadTileWord(index) Select4(asuint(urp_Tiles[(index) / 4]), (index) % 4)
+			#endif
+
 			// ClusterInit for a pass outside the camera: it takes the view explicitly, where
 			// ClusterInit reads the bound camera, stereo eye and foveation. Must track
 			// Clustering.hlsl. cameraUV is y-up, matching TilingJob's rows
@@ -77,15 +83,14 @@ Shader "Anaglyph/Lasertag/DepthLight"
 				state.zBinWordsOffset = zBinOffset + 2;
 
 				// header 0 spans the lights; header 1 would be the reflection probes
-				uint header = Select4(asuint(urp_ZBins[zBinOffset / 4]), zBinOffset % 4);
+				uint header = LoadZBin(zBinOffset);
 				#if MAX_LIGHTS_PER_TILE > 32 || CLUSTER_HAS_REFLECTION_PROBES
 				state.entityIndexNextMax = header;
 				#else
 				if (URP_FP_WORDS_PER_TILE > 0)
 				{
 					state.tileMask =
-						Select4(asuint(urp_Tiles[state.tileWordsOffset / 4]), state.tileWordsOffset % 4) &
-						Select4(asuint(urp_ZBins[state.zBinWordsOffset / 4]), state.zBinWordsOffset % 4) &
+						LoadTileWord(state.tileWordsOffset) & LoadZBin(state.zBinWordsOffset) &
 						(0xFFFFFFFFu << (header & 0x1F)) & (0xFFFFFFFFu >> (31 - (header >> 16)));
 				}
 				#endif
