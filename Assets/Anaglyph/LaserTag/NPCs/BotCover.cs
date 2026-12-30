@@ -16,7 +16,9 @@ namespace Anaglyph.LaserTag.NPCs
 		public const float ClipDrop = 0.68f;
 		public const float Duck = 0.86f;
 		public static float ShoulderHeight(float depth) => GunHeight - depth * 0.8f;
-		private const float LeanDistance = 0.53f;
+		private const float LeanDistance = 0.62f;
+		private const float ShoulderHalfWidth = 0.36f;
+		public const float ExitSpacing = 0.85f;
 
 		public struct Position
 		{
@@ -175,7 +177,12 @@ namespace Anaglyph.LaserTag.NPCs
 			return risk - squad.Memory.Learning.PositionBias(end) * 0.6f;
 		}
 
-		public bool TryPatrol(NavMeshAgent agent, NavMeshPath route, Vector3 goal, out Position result, out float travelDistance)
+		// On a short map the exit may already be inside the usual standoff distance.
+		public static float PatrolClearance(float range, bool leavingBase) =>
+			Mathf.Min(3, leavingBase ? range * 0.5f : range);
+
+		public bool TryPatrol(NavMeshAgent agent, NavMeshPath route, Vector3 goal, bool leavingBase,
+			out Position result, out float travelDistance)
 		{
 			using AndroidTrace trace = new("BotCover.TryPatrol");
 			result = default;
@@ -186,6 +193,7 @@ namespace Anaglyph.LaserTag.NPCs
 			if (length < 2) return false;
 
 			Vector3 start = self.transform.position;
+			float minimumRange = PatrolClearance(Range(start, goal), leavingBase);
 			float stride = Mathf.Lerp(5.2f, 2.6f, self.Caution) * Random.Range(0.85f, 1.15f);
 			Vector3 threat = goal + Vector3.up * EyeHeight;
 			Position first = new() { score = float.NegativeInfinity };
@@ -211,12 +219,15 @@ namespace Anaglyph.LaserTag.NPCs
 				if (!TrySample(center, point, 0.45f, out NavMeshHit hit)) continue;
 				point = hit.position;
 				float travel = Vector3.Distance(start, point);
-				if (travel < 0.9f || UnsafeStop(point) || squad.Spacing(self, point) < 1.8f || !CanStand(point)) continue;
+				float spacing = squad.Spacing(self, point);
+				if (travel < 0.9f || UnsafeStop(point) || spacing < (leavingBase ? ExitSpacing : 1.8f) || !CanStand(point)) continue;
+				if (Range(point, goal) < minimumRange) continue;
 				float risk = RouteRisk(start, point);
 				Vector3 watch = Vector3.MoveTowards(point + Vector3.up * (EyeHeight * scale), threat, 2.5f);
-				bool protectedStop = Sheltered(point, watch);
+				bool protectedStop = Hidden(point, watch);
 				float score = Random.Range(0f, 1.5f) - risk * 7 - squad.Memory.Familiarity(point) * 5;
 				score -= RangeCost(Range(point, goal)) * 0.45f;
+				score -= Mathf.Max(0, 1.8f - spacing) * 5;
 				if (protectedStop) score += 3 + 3 * self.Caution;
 				if (side == self.PreferredSide) score += 1.5f;
 				if (i < 3) score += 1.5f;
@@ -239,11 +250,7 @@ namespace Anaglyph.LaserTag.NPCs
 				travelDistance = distance;
 				(bestPath, path) = (path, bestPath);
 			}
-			if (!float.IsNegativeInfinity(result.score)) return agent.SetPath(bestPath);
-			if (UnsafeStop(goal) || squad.Spacing(self, goal) < 1.8f || !CanStand(goal) || !SetRoute(agent, route)) return false;
-			result = new Position { stop = goal, peek = goal };
-			travelDistance = stride;
-			return true;
+			return !float.IsNegativeInfinity(result.score) && agent.SetPath(bestPath);
 		}
 
 		public bool TryEscape(NavMeshAgent agent, Vector3? threat, Vector3? secondThreat,
@@ -468,14 +475,17 @@ namespace Anaglyph.LaserTag.NPCs
 				    offset.sqrMagnitude < 4 || travel < minimumOffset || travel > 12 ||
 				    UnsafeStop(point) || squad.Spacing(self, point) < 1.8f || !CanStand(point)) continue;
 				bool canShoot = CanShoot(point, Vector3.zero, head);
-				if (!canShoot && !closing) continue;
+				bool protectedStop = Hidden(point, head);
+				if (requireCover && !protectedStop) continue;
+				if (!canShoot && (!closing || !protectedStop)) continue;
+				if (!protectedStop && offset.magnitude < Mathf.Min(5, range)) continue;
 
 				float score = gain * angleValue - travel * 0.45f - RangeCost(offset.magnitude);
 				score -= RouteRisk(start, point) * 5 + squad.Memory.Familiarity(point) * 2;
 				if (Vector3.Dot(offset, side) < 0) score -= 4;
 				if (!canShoot) score -= 15;
-				else if (Sheltered(point, head)) score += 2;
-				else if (requireCover || offset.magnitude < 3.5f) continue;
+				else if (protectedStop) score += 9;
+				else if (offset.magnitude < 3.5f) continue;
 				Rank(ref first, ref second, new Position { stop = point, peek = point, score = score });
 			}
 
@@ -593,7 +603,7 @@ namespace Anaglyph.LaserTag.NPCs
 			Vector3 hips = stop + Vector3.up * ((0.82f - depth * 0.55f) * scale);
 			return !Clear(eye, head + Vector3.up * (0.19f * scale)) &&
 			       !Clear(eye, head + side * 0.22f) && !Clear(eye, head - side * 0.22f) &&
-			       !Clear(eye, shoulders + side * 0.31f) && !Clear(eye, shoulders - side * 0.31f) &&
+			       !Clear(eye, shoulders + side * ShoulderHalfWidth) && !Clear(eye, shoulders - side * ShoulderHalfWidth) &&
 			       !Clear(eye, hips + side * 0.23f) && !Clear(eye, hips - side * 0.23f) &&
 			       !Clear(eye, head) && !BodyVisible(stop, Vector3.up, depth, eye);
 		}
@@ -605,10 +615,17 @@ namespace Anaglyph.LaserTag.NPCs
 			return feet + (up * (EyeHeight - depth) + forward * offset) * scale;
 		}
 
-		public bool FullyHidden(Vector3 stop, Vector3 eye, BotPose pose, float depth) =>
-			Hidden(stop, eye, depth) && !Clear(eye, pose.Eyes) &&
-			!Clear(eye, pose.Eyes + Vector3.up * (0.15f * scale)) &&
-			!Clear(eye, pose.LeftShoulder) && !Clear(eye, pose.RightShoulder);
+		public bool FullyHidden(Vector3 stop, Vector3 eye, BotPose pose, float depth)
+		{
+			if (!Hidden(stop, eye, depth) || Clear(eye, pose.Eyes) ||
+			    Clear(eye, pose.Eyes + Vector3.up * (0.15f * scale))) return false;
+
+			// The rig reports the arm joints, inside the shoulder boxes.
+			Vector3 left = pose.LeftShoulder;
+			Vector3 right = pose.RightShoulder;
+			Vector3 rim = (right - left).normalized * (0.1f * scale);
+			return !Clear(eye, left - rim) && !Clear(eye, right + rim);
+		}
 
 		private void FitHide(ref Position position, Vector3 head)
 		{
@@ -735,8 +752,8 @@ namespace Anaglyph.LaserTag.NPCs
 			}
 			if (!TrySample(origin, point, 0.85f, out NavMeshHit hit)) return;
 			point = hit.position;
-			if ((sample > 0 && (point - origin).sqrMagnitude < 0.04f) ||
-			    Range(point, observer) < 1.8f || !CanStand(point)) return;
+			if (sample > 0 && ((point - origin).sqrMagnitude < 0.04f || Range(point, observer) < 1.8f)) return;
+			if (!CanStand(point)) return;
 
 			bool exposed = CanShoot(point, Vector3.zero, observer);
 			bool sheltered = Sheltered(point, observer);
@@ -773,37 +790,37 @@ namespace Anaglyph.LaserTag.NPCs
 
 		private bool TryLeanInPlace(Vector3 feet, Vector3 side)
 		{
-			Vector3 lean = Vector3.ProjectOnPlane(side, Vector3.up).normalized * LeanDistance;
-			if (!CanPeek(feet, lean, observer))
+			Vector3 across = Vector3.ProjectOnPlane(side, Vector3.up).normalized;
+			if (!TryLean(feet, across, observer, out Vector3 lean)) return false;
+			if (Hidden(feet, observer))
 			{
-				lean *= 0.7f;
-				if (!CanPeek(feet, lean, observer)) return false;
+				Consider(new Position { stop = feet, peek = feet, lean = lean, hasCover = true });
+				return true;
 			}
-			Vector3 up = (Vector3.up * EyeHeight + lean).normalized;
-			if (BodyVisible(feet, up, 0, observer))
-			{
-				Vector3 deeper = feet - lean.normalized * 0.32f;
-				if (TrySample(feet, deeper, 0.12f, out NavMeshHit hit) &&
-				    !NavMesh.Raycast(feet, hit.position, out _, NavMesh.AllAreas) &&
-				    CanStand(hit.position) && Hidden(hit.position, observer) &&
-				    CanTraverse(feet, hit.position))
-				{
-					Consider(FindEdge(hit.position, feet, observer));
-					return true;
-				}
-				lean *= 0.7f;
-				if (!CanPeek(feet, lean, observer)) return false;
-			}
-			Consider(new Position { stop = feet, peek = feet, lean = lean, hasCover = true });
+
+			// Keep the firing angle but tuck the resting stance farther around the corner.
+			Vector3 deeper = feet - across * 0.38f;
+			if (!TrySample(feet, deeper, 0.12f, out NavMeshHit hit) ||
+			    NavMesh.Raycast(feet, hit.position, out _, NavMesh.AllAreas) ||
+			    !CanStand(hit.position) || !Hidden(hit.position, observer) ||
+			    !CanTraverse(feet, hit.position)) return false;
+			Consider(FindEdge(hit.position, feet, observer));
 			return true;
+		}
+
+		private bool TryLean(Vector3 feet, Vector3 side, Vector3 head, out Vector3 lean)
+		{
+			lean = side * (LeanDistance * 0.7f);
+			if (CanPeek(feet, lean, head)) return true;
+			lean = side * LeanDistance;
+			return CanPeek(feet, lean, head);
 		}
 
 		private Position FindEdge(Vector3 back, Vector3 open, Vector3 observer)
 		{
 			Position bestPeek = new() { stop = back, peek = open, hasCover = true };
 			Vector3 side = Vector3.ProjectOnPlane(open - back, Vector3.up).normalized;
-			Vector3 lean = side * LeanDistance;
-			if (CanPeek(back, lean, observer))
+			if (TryLean(back, side, observer, out Vector3 lean))
 				return new Position { stop = back, peek = back, lean = lean, hasCover = true };
 			Vector3 blocked = back;
 			// Bisect the traversable step to find the least exposed firing stance.
@@ -812,7 +829,7 @@ namespace Anaglyph.LaserTag.NPCs
 				Vector3 probe = (blocked + bestPeek.peek) * 0.5f;
 				if (!TrySample(back, probe, 0.12f, out NavMeshHit hit) ||
 				    NavMesh.Raycast(back, hit.position, out _, NavMesh.AllAreas) ||
-				    !CanStand(hit.position) || !CanPeek(hit.position, lean, observer))
+				    !CanStand(hit.position) || !TryLean(hit.position, side, observer, out lean))
 				{
 					blocked = probe;
 					continue;
@@ -822,8 +839,6 @@ namespace Anaglyph.LaserTag.NPCs
 			}
 			if (bestPeek.lean == Vector3.zero && !CanShoot(open, Vector3.zero, observer))
 				return new Position { stop = back, peek = back, hasCover = true, retreatOnly = true };
-			if (bestPeek.lean != Vector3.zero && CanPeek(bestPeek.peek, lean * 0.7f, observer))
-				bestPeek.lean *= 0.7f;
 			return bestPeek;
 		}
 
@@ -864,6 +879,7 @@ namespace Anaglyph.LaserTag.NPCs
 			}
 			if ((needsShot && candidate.retreatOnly) || !squad.Available(self, candidate)) return;
 			float range = Mathf.Min(Range(candidate.stop, observer), Range(candidate.peek, observer));
+			if (!guardBase.HasValue && range + 0.1f < Mathf.Min(candidate.hasCover ? 3 : 4.5f, Range(origin, observer))) return;
 			if (otherThreat.HasValue) range = Mathf.Min(range, Range(candidate.peek, otherThreat.Value));
 			float score = Random.Range(0f, 2f);
 			score -= RouteRisk(origin, candidate.peek) * 10;
@@ -876,13 +892,13 @@ namespace Anaglyph.LaserTag.NPCs
 			if (candidate.hasCover)
 			{
 				candidate.concealed = Hidden(candidate.stop, observer);
-				score += candidate.concealed ? 36 : 20;
+				score += candidate.concealed ? 40 : 12;
 				if (candidate.retreatOnly) score -= 11;
 				score += candidate.peekDepth * 4;
-				if (candidate.lean != Vector3.zero) score += 2;
+				if (candidate.lean != Vector3.zero) score += 7;
 				score -= Vector3.Distance(candidate.peek, candidate.stop) * 2;
 				Vector3 shoulder = candidate.peek + up * ShoulderHeight(candidate.peekDepth) * scale;
-				Vector3 side = Vector3.Cross(Vector3.up, observer - shoulder).normalized * (0.21f * scale);
+				Vector3 side = Vector3.Cross(Vector3.up, observer - shoulder).normalized * (ShoulderHalfWidth * scale);
 				if (!Clear(observer, shoulder + side)) score += 1;
 				if (!Clear(observer, shoulder - side)) score += 1;
 			}
