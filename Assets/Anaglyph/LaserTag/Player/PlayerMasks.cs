@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.IO;
 using Anaglyph.Debugging;
+using Anaglyph.LaserTag.Matches;
 using Anaglyph.Netcode;
 using Anaglyph.XR;
 using Anaglyph.XR.DepthKit.Occlusion;
@@ -373,13 +374,14 @@ namespace Anaglyph.LaserTag.Player
 			using AndroidTrace trace = new("PlayerMasks.LateUpdate");
 			planes.Clear();
 			long now = HeadPoseHistory.MonotonicNs();
+			bool preview = ShowSegmentation && MatchReferee.State == MatchState.NotPlaying;
 			foreach (PlayerMask player in players)
 			{
 				if (!player.avatar || !player.avatar.CanInteract) continue;
 				bool shown = player.Usable(now, view.transform.position, false);
 				Recording?.View(now, player, shown);
 				if (!shown) continue;
-				player.Draw(ShowSegmentation, view);
+				player.Draw(preview, view);
 				planes.Add(player.material);
 			}
 			DepthKitEnvironmentOcclusionFeature.SetPlanes(view, planes);

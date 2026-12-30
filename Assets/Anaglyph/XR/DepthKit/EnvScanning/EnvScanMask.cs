@@ -35,6 +35,7 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 		}
 
 		private int maskLayer;
+		private bool previewAllowed = true;
 
 		public Renderer Renderer { get; private set; }
 
@@ -72,7 +73,13 @@ namespace Anaglyph.XR.DepthKit.EnvScanning
 			gameObject.layer = maskLayer;
 		}
 
-		private void UpdateLayer() => gameObject.layer = showPreview ? 0 : maskLayer;
+		public void SetPreviewAllowed(bool allowed)
+		{
+			previewAllowed = allowed;
+			if (isActiveAndEnabled) UpdateLayer();
+		}
+
+		private void UpdateLayer() => gameObject.layer = showPreview && previewAllowed ? 0 : maskLayer;
 
 		/// <summary>
 		/// Places a primitive capsule (radius 0.5, height 2) around segment a-b. Shrinks the radius to keep

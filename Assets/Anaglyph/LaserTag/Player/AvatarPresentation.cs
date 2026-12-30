@@ -1,10 +1,12 @@
+using Anaglyph.LaserTag.Matches;
+using Anaglyph.XR.DepthKit.EnvScanning;
 using UnityEngine;
 
 namespace Anaglyph.LaserTag.Player
 {
 	/// <summary>
 	/// Hides spatial features without disabling the NetworkObject or any NetworkBehaviours.
-	/// Renderer.enabled remains owned by components such as DontRenderIfOwner.
+	/// Gameplay renderers keep their own enabled state, including DontRenderIfOwner.
 	///
 	/// An avatar stands in for a person in the room, so another player's is drawn only when
 	/// it lands on them: both headsets in the same frame. That is this peer's view alone,
@@ -39,9 +41,38 @@ namespace Anaglyph.LaserTag.Player
 			Refresh();
 		}
 
-		private void LateUpdate() => Refresh();
+		private void Start() => Subscribe();
 
-		private void OnDisable() => lastPresence = null;
+		private void OnEnable()
+		{
+			if (didStart) Subscribe();
+		}
+
+		private void Subscribe()
+		{
+			MatchReferee.StateChanged += HandleMatchStateChange;
+			HandleMatchStateChange(MatchReferee.State);
+		}
+
+		private void OnDisable()
+		{
+			MatchReferee.StateChanged -= HandleMatchStateChange;
+			lastPresence = null;
+		}
+
+		private void HandleMatchStateChange(MatchState state)
+		{
+			bool allowDebug = state == MatchState.NotPlaying;
+			foreach (Renderer renderer in renderers)
+			{
+				if (renderer.TryGetComponent(out EnvScanMask mask))
+					mask.SetPreviewAllowed(allowDebug);
+				else if (renderer.TryGetComponent<ActivateIfDebug>(out _))
+					renderer.enabled = allowDebug;
+			}
+		}
+
+		private void LateUpdate() => Refresh();
 
 		private void Refresh() => RefreshFor(PlayerHeadsetStatus.LocalViewAligned);
 
