@@ -53,38 +53,39 @@ namespace Anaglyph.XR.VisualLocalization
 		}
 
 		/// <summary>
-		/// Schedules the worker's layers spread over <paramref name="frames"/> frames, so no
-		/// one frame carries the whole network: on the GPU that keeps the dispatches from
-		/// crowding out rendering, on the CPU the Burst jobs from crowding out the game.
-		/// Spread by frames rather than layers per frame, since the networks differ a lot in
-		/// layer count (XFeat 38, LighterGlue ~460 mostly tiny ones). 1 or less schedules
-		/// everything at once.
-		///
-		/// On the GPU, give <paramref name="commands"/>: left to itself the worker submits a
-		/// command buffer after every layer, ~100 submissions a frame for LighterGlue. With it
-		/// the layers are recorded there and submitted once per frame.
+		/// Spreads inference over frames. On the GPU a shared command buffer batches the dispatches.
+		/// A profiled schedule counts iterator steps. Layers that fall back to the CPU
+		/// run inside a step, so the final batch drains the iterator.
 		/// </summary>
-		public static async Awaitable ScheduleAsync(Worker worker, CommandBuffer commands, int layerCount, int frames, string traceName)
+		public static async Awaitable ScheduleAsync(Worker worker, CommandBuffer commands, int layerCount, int frames,
+			string traceName, int[] batchEnds = null)
 		{
 			IEnumerator layers = commands != null ? commands.ScheduleWorkerIterable(worker) : worker.ScheduleIterable();
 			int perFrame = frames <= 1 ? int.MaxValue : math.max(1, (layerCount + frames - 1) / frames);
-			bool completed = false;
+			bool balanced = batchEnds != null && batchEnds[^1] == layerCount;
+			int scheduled = 0;
 			try
 			{
-				while (ScheduleBatch(layers, perFrame, traceName))
+				for (int frame = 0; ; frame++)
 				{
+					int count = perFrame;
+					if (balanced)
+					{
+						int end = batchEnds[frame];
+						count = end == layerCount ? int.MaxValue : end - scheduled;
+						scheduled = end;
+					}
+
+					bool more = ScheduleBatch(layers, count, traceName);
 					Submit(commands);
+					if (!more) return;
 					await Awaitable.NextFrameAsync();
 				}
-
-				completed = true;
 			}
-			finally
+			catch
 			{
-				// the rest, before any output is read back. A run cut short leaves nothing
-				// recorded for the next run to execute
-				if (completed) Submit(commands);
-				else commands?.Clear();
+				commands?.Clear();
+				throw;
 			}
 		}
 
@@ -587,6 +588,15 @@ namespace Anaglyph.XR.VisualLocalization
 		/// <summary>Below this many keypoints on either side there is nothing worth matching.</summary>
 		public const int MinKeypoints = 16;
 
+		// Cumulative iterator steps balanced by GPU time on Quest 3. Each table ends with
+		// the imported layer count so other model sizes keep the default schedule.
+		private static readonly int[] urgentGpuBatchEnds = { 60, 108, 142, 193, 243, 274, 319, 380, 410, 459 };
+		private static readonly int[] gpuBatchEnds =
+		{
+			37, 41, 57, 67, 90, 108, 118, 134, 149, 174, 179, 199, 205, 223,
+			246, 256, 272, 285, 312, 317, 335, 343, 361, 384, 395, 410, 425, 459,
+		};
+
 		private readonly Worker worker;
 		private readonly CommandBuffer commands;
 		private readonly int layerCount;
@@ -641,7 +651,15 @@ namespace Anaglyph.XR.VisualLocalization
 					uploadedQuery = queryToken;
 				}
 				inputB.Set(worker, b, countB, bIndices);
-				await XFeatModels.ScheduleAsync(worker, commands, layerCount, framesPerRun ?? FramesPerRun, "LighterGlue.ScheduleBatch");
+
+				int frames = framesPerRun ?? FramesPerRun;
+				int[] ends = commands == null ? null : frames switch
+				{
+					10 => urgentGpuBatchEnds,
+					30 => gpuBatchEnds,
+					_ => null,
+				};
+				await XFeatModels.ScheduleAsync(worker, commands, layerCount, frames, "LighterGlue.ScheduleBatch", ends);
 				if (disposed) return (null, null);
 
 				// Both downloads must finish before the worker can reuse its outputs, even if one fails.
