@@ -53,6 +53,7 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 		}
 
 		public ShotData Shot { get; private set; }
+		public static event Action<Bullet, Vector3, Vector3> Travelled = delegate { };
 		public ulong OwnerClientId { get; private set; }
 		public ushort ShotId { get; private set; }
 		public float MetersPerSecond => metersPerSecond;
@@ -68,6 +69,13 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 		private BulletVisuals visuals;
 		private float releaseAt;
 		private float travelDistance;
+
+		[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+		private static void ResetStatics()
+		{
+			Travelled = delegate { };
+			frameCollidersWereSynced = -1;
+		}
 
 		private void Awake() => visuals = GetComponent<BulletVisuals>();
 
@@ -106,7 +114,9 @@ namespace Anaglyph.LaserTag.Weapons.Bullets
 			Vector3 position = Shot.ray.GetPoint(travelDistance);
 			transform.SetPositionAndRotation(position, FlightRotation);
 
-			if (TryCastAlongFlight(prevPos, position, out RaycastHit physHit, out Component target))
+			bool collided = TryCastAlongFlight(prevPos, position, out RaycastHit physHit, out Component target);
+			if (position != prevPos) Travelled.Invoke(this, prevPos, collided ? physHit.point : position);
+			if (collided)
 			{
 				IProjectileDamageReceiver receiver = target.GetComponentInParent<IProjectileDamageReceiver>();
 				bool damageable = receiver != null || target.GetComponentInParent<IDamageable>() != null;

@@ -96,7 +96,7 @@ namespace Anaglyph.LaserTag.NPCs
 		{
 			guardBase = null;
 			this.urgent = urgent;
-			needsShot = !urgent && squad.InEngagement(self);
+			needsShot = !urgent && (squad.InEngagement(self) || (self.Target && squad.LastAlive));
 			this.origin = origin;
 			this.observer = observer;
 			this.otherThreat = otherThreat;
@@ -166,6 +166,16 @@ namespace Anaglyph.LaserTag.NPCs
 		{
 			float near = Mathf.Max(0, 5 - range);
 			return near * near * 1.65f + Mathf.Max(0, range - 7) * 0.35f;
+		}
+
+		// Prefer one oblique run to a destination, even when walking straight in would be shorter.
+		public static float DirectApproachCost(Vector3 start, Vector3 end, Vector3 head)
+		{
+			Vector3 step = Vector3.ProjectOnPlane(end - start, Vector3.up);
+			Vector3 toward = Vector3.ProjectOnPlane(head - start, Vector3.up).normalized;
+			float forward = Vector3.Dot(step, toward);
+			float sideways = Mathf.Abs(Vector3.Dot(step, Vector3.Cross(Vector3.up, toward)));
+			return Mathf.Clamp(forward - sideways * 1.5f, 0, 4) * 3;
 		}
 
 		public float RouteRisk(Vector3 start, Vector3 end)
@@ -477,12 +487,18 @@ namespace Anaglyph.LaserTag.NPCs
 				bool canShoot = CanShoot(point, Vector3.zero, head);
 				bool protectedStop = Hidden(point, head);
 				if (requireCover && !protectedStop) continue;
+				if (!canShoot && protectedStop)
+				{
+					Vector3 across = Vector3.Cross(Vector3.up, offset).normalized;
+					canShoot = CanPeek(point, across * LeanDistance, head) || CanPeek(point, -across * LeanDistance, head);
+				}
 				if (!canShoot && (!closing || !protectedStop)) continue;
 				if (!protectedStop && offset.magnitude < Mathf.Min(5, range)) continue;
 
 				float score = gain * angleValue - travel * 0.45f - RangeCost(offset.magnitude);
 				score -= RouteRisk(start, point) * 5 + squad.Memory.Familiarity(point) * 2;
-				if (Vector3.Dot(offset, side) < 0) score -= 4;
+				score -= DirectApproachCost(start, point, head);
+				if (Vector3.Dot(offset, side) < 0) score -= 7;
 				if (!canShoot) score -= 15;
 				else if (protectedStop) score += 9;
 				else if (offset.magnitude < 3.5f) continue;
@@ -908,7 +924,7 @@ namespace Anaglyph.LaserTag.NPCs
 				Vector3 eye = candidate.stop + Vector3.up * (EyeHeight * scale);
 				if (candidate.hasCover && Sheltered(candidate.stop, Vector3.MoveTowards(eye, observer, 2.5f))) score += 12;
 			}
-			else score -= RangeCost(range);
+			else score -= RangeCost(range) + DirectApproachCost(origin, candidate.stop, observer);
 			candidate.score = score - Vector3.Distance(candidate.stop, origin) * 0.2f;
 
 			int index = count;
@@ -1012,6 +1028,7 @@ namespace Anaglyph.LaserTag.NPCs
 			{
 				float exposure = ExposureSeconds(agent, length, distance, observer);
 				candidate.score -= exposure * 2 + Mathf.Max(0, exposure - 1) * 10;
+				candidate.score -= DirectApproachCost(origin, corners[1], observer) * Mathf.Clamp01(exposure);
 			}
 
 			if ((forecastHead - observer).sqrMagnitude > 0.16f)

@@ -81,6 +81,7 @@ namespace Anaglyph.LaserTag.NPCs
 			PlayerAvatar.RosterChanged += squad.Forget;
 			PlayerAvatar.BotShotLanded += squad.Memory.Learning.ConfirmHit;
 			bullets.ShotLaunched += HandleShot;
+			Bullet.Travelled += HandleBulletTravel;
 		}
 
 		private void OnDisable()
@@ -91,6 +92,7 @@ namespace Anaglyph.LaserTag.NPCs
 				PlayerAvatar.RosterChanged -= squad.Forget;
 				PlayerAvatar.BotShotLanded -= squad.Memory.Learning.ConfirmHit;
 				bullets.ShotLaunched -= HandleShot;
+				Bullet.Travelled -= HandleBulletTravel;
 			}
 			Clear();
 			respawns.Clear();
@@ -104,12 +106,24 @@ namespace Anaglyph.LaserTag.NPCs
 			Clear();
 		}
 
-		private void HandleShot(ulong owner, Bullet.ShotData shot)
+		private PlayerAvatar Shooter(ulong owner, Bullet.ShotData shot)
 		{
 			if (shot.fromBot || shot.hitsShooter || bots.Count == 0 || !SyncBus.IsAuthority ||
 			    !PlayerAvatar.All.TryGetValue(owner, out PlayerAvatar player) || player.Team == team ||
-			    !player.CanInteract || !player.IsRoundParticipant) return;
-			squad.ObserveShot(player, shot.ray, BotCover.ObstacleMask);
+			    !player.CanInteract || !player.IsRoundParticipant) return null;
+			return player;
+		}
+
+		private void HandleShot(ulong owner, Bullet.ShotData shot)
+		{
+			PlayerAvatar player = Shooter(owner, shot);
+			if (player) squad.HearShot(player, shot.ray.origin);
+		}
+
+		private void HandleBulletTravel(Bullet bullet, Vector3 start, Vector3 end)
+		{
+			PlayerAvatar player = Shooter(bullet.OwnerClientId, bullet.Shot);
+			if (player) squad.ObserveFlight(player, bullet.Shot.ray, start, end);
 		}
 
 		private void Clear()
