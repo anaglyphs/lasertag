@@ -35,8 +35,10 @@ require_android_keystore_passwords() {
 	export RELEASE_KEYSTORE_PASS RELEASE_KEYALIAS_PASS
 
 	local keystore
-	keystore="$(sed -n "s/.*AndroidKeystoreName: \(.*\)'$/\1/p" "$project_dir/$PLATFORM_PROFILE")"
-	[ -f "$keystore" ] || fail "keystore not found at '$keystore' (set in $PLATFORM_PROFILE)"
+	keystore="$(git -C "$project_dir" show "$commit:$PLATFORM_PROFILE" |
+		sed -n 's/^[[:space:]]*AndroidKeystoreName: *//p')" || fail "couldn't read the committed $PLATFORM_PROFILE"
+	[ -n "$keystore" ] || fail "set AndroidKeystoreName in $PLATFORM_PROFILE and commit it"
+	[ -f "$keystore" ] || fail "keystore not found at '$keystore' (from the committed $PLATFORM_PROFILE)"
 	"$unity_app/../PlaybackEngines/AndroidPlayer/OpenJDK/bin/keytool" -list -keystore "$keystore" -storepass:env RELEASE_KEYSTORE_PASS >/dev/null 2>&1 \
 		|| fail "the Keychain's lasertag-android-keystore password doesn't open $keystore"
 }
