@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Anaglyph.XR;
 using Anaglyph.XR.DepthKit.EnvScanning;
 using UnityEngine;
+using UnityEngine.Experimental.Rendering;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.RenderGraphModule;
 using UnityEngine.Rendering.RenderGraphModule.Util;
@@ -106,13 +107,15 @@ namespace Anaglyph.LaserTag.MapEditor
 		private sealed class ScanCoveragePass : ScriptableRenderPass
 		{
 			private static readonly int ViewProjectionId = Shader.PropertyToID("_ScanBorderVP");
-			private static readonly int DepthId = Shader.PropertyToID("_ScanBorderDepth");
+			private static readonly int OutlineId = Shader.PropertyToID("_ScanOutline");
+			private static readonly int OutlineSizeId = Shader.PropertyToID("_ScanOutlineSize");
 			private readonly Dictionary<RenderTexture, RTHandle> maskTargets = new();
 			private int maskLayerId;
 			private readonly ShaderTagId shaderTag = new("ScanBorderDepth");
 			public int LayerMask { get; } = UnityEngine.LayerMask.GetMask(EnvMesher.EnvironmentMeshLayerName);
 
 			private readonly Material material;
+			private readonly int outlinePass;
 			private readonly int maskPass;
 			private readonly int fallbackPass;
 			private double? maskMissingSince;
@@ -121,6 +124,7 @@ namespace Anaglyph.LaserTag.MapEditor
 			public ScanCoveragePass(Material material)
 			{
 				this.material = material;
+				outlinePass = material.FindPass("ScanOutline");
 				maskPass = material.FindPass("ScanMask");
 				fallbackPass = material.FindPass("UnscannedBackground");
 				renderPassEvent = RenderPassEvent.BeforeRenderingOpaques;
@@ -130,6 +134,7 @@ namespace Anaglyph.LaserTag.MapEditor
 			private sealed class DepthData
 			{
 				public RendererListHandle surfaces;
+				public Vector4 outlineSize;
 				public readonly Matrix4x4[] viewProjection = new Matrix4x4[2];
 			}
 
@@ -158,6 +163,7 @@ namespace Anaglyph.LaserTag.MapEditor
 
 				RendererListHandle borders = graph.CreateRendererList(new RendererListParams(rendering.cullResults, drawing, filter));
 				RecordDepth(graph, camera, borders, depth, stereo);
+				RecordOutline(graph, depth);
 
 				if (camera.camera != MainXRRig.Camera) return;
 				if (stereo) RecordMask(graph, frameData.Get<UniversalResourceData>(), depth, width, height);
@@ -167,8 +173,10 @@ namespace Anaglyph.LaserTag.MapEditor
 			private static void RecordDepth(RenderGraph graph, UniversalCameraData camera, RendererListHandle surfaces,
 				TextureHandle depth, bool stereo)
 			{
-				using IRasterRenderGraphBuilder builder = graph.AddRasterRenderPass<DepthData>("Scan borders", out DepthData data);
+				TextureDesc desc = depth.GetDescriptor(graph);
+				using IRasterRenderGraphBuilder builder = graph.AddRasterRenderPass<DepthData>("Scan depth", out DepthData data);
 				data.surfaces = surfaces;
+				data.outlineSize = new Vector4(1f / desc.width, 1f / desc.height, desc.width, desc.height);
 				// The eye buffer and the offscreen depth texture can have opposite Y orientations.
 				for (int eye = 0; eye < data.viewProjection.Length; eye++)
 				{
@@ -180,12 +188,24 @@ namespace Anaglyph.LaserTag.MapEditor
 				builder.UseRendererList(data.surfaces);
 				builder.SetRenderAttachmentDepth(depth, AccessFlags.Write);
 				builder.AllowGlobalStateModification(true);
-				builder.SetGlobalTextureAfterPass(depth, DepthId);
 				builder.SetRenderFunc(static (DepthData pass, RasterGraphContext ctx) =>
 				{
 					ctx.cmd.SetGlobalMatrixArray(ViewProjectionId, pass.viewProjection);
+					ctx.cmd.SetGlobalVector(OutlineSizeId, pass.outlineSize);
 					ctx.cmd.DrawRendererList(pass.surfaces);
 				});
+			}
+
+			private void RecordOutline(RenderGraph graph, TextureHandle depth)
+			{
+				TextureDesc desc = depth.GetDescriptor(graph);
+				desc.name = "Scan outline";
+				desc.format = GraphicsFormat.R8G8B8A8_UNorm;
+				desc.clearBuffer = false;
+				TextureHandle outline = graph.CreateTexture(desc);
+				RenderGraphUtils.BlitMaterialParameters blit = new(depth, outline, material, outlinePass);
+				using IBaseRenderGraphBuilder builder = graph.AddBlitPass(blit, passName: "Scan outline", returnBuilder: true);
+				builder.SetGlobalTextureAfterPass(outline, OutlineId);
 			}
 
 			private void RecordMask(RenderGraph graph, UniversalResourceData resources, TextureHandle depth, int width, int height)

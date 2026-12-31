@@ -22,6 +22,7 @@ Shader "Anaglyph/Lasertag/Scan Overlay"
 		#include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 
 		float4x4 _ScanBorderVP[2];
+		float4 _ScanOutlineSize;
 
 		CBUFFER_START(UnityPerMaterial)
 			half4 _UnscannedColor;
@@ -32,6 +33,7 @@ Shader "Anaglyph/Lasertag/Scan Overlay"
 		struct Attributes
 		{
 			float3 positionOS : POSITION;
+			float3 normalOS : NORMAL;
 			UNITY_VERTEX_INPUT_INSTANCE_ID
 		};
 
@@ -40,6 +42,7 @@ Shader "Anaglyph/Lasertag/Scan Overlay"
 			float4 positionCS : SV_POSITION;
 			float3 positionWS : TEXCOORD0;
 			float4 borderCS : TEXCOORD1;
+			half3 gridWeights : TEXCOORD2;
 			UNITY_VERTEX_OUTPUT_STEREO
 		};
 
@@ -51,6 +54,31 @@ Shader "Anaglyph/Lasertag/Scan Overlay"
 			output.positionWS = TransformObjectToWorld(input.positionOS);
 			output.positionCS = TransformWorldToHClip(output.positionWS);
 			output.borderCS = mul(_ScanBorderVP[unity_StereoEyeIndex], float4(output.positionWS, 1));
+			float3 normal = TransformObjectToWorldNormal(input.normalOS, false);
+			float3 weights = normal * normal;
+			weights *= weights;
+			output.gridWeights = weights / max(weights.x + weights.y + weights.z, 1e-8);
+			return output;
+		}
+
+		struct FullscreenInput
+		{
+			uint id : SV_VertexID;
+			UNITY_VERTEX_INPUT_INSTANCE_ID
+		};
+
+		struct PositionVaryings
+		{
+			float4 positionCS : SV_POSITION;
+			UNITY_VERTEX_OUTPUT_STEREO
+		};
+
+		PositionVaryings FullscreenVert(FullscreenInput input)
+		{
+			PositionVaryings output;
+			UNITY_SETUP_INSTANCE_ID(input);
+			UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);
+			output.positionCS = GetFullScreenTriangleVertexPosition(input.id);
 			return output;
 		}
 
@@ -68,10 +96,13 @@ Shader "Anaglyph/Lasertag/Scan Overlay"
 			#pragma fragment Depth
 			#pragma multi_compile_instancing
 
-			Varyings BorderVert(Attributes input)
+			PositionVaryings BorderVert(Attributes input)
 			{
-				Varyings output = Vert(input);
-				output.positionCS = output.borderCS;
+				PositionVaryings output;
+				UNITY_SETUP_INSTANCE_ID(input);
+				UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);
+				float3 positionWS = TransformObjectToWorld(input.positionOS);
+				output.positionCS = mul(_ScanBorderVP[unity_StereoEyeIndex], float4(positionWS, 1));
 				return output;
 			}
 
@@ -90,55 +121,28 @@ Shader "Anaglyph/Lasertag/Scan Overlay"
 			#pragma fragment Frag
 			#pragma multi_compile_instancing
 
-			TEXTURE2D_X_FLOAT(_ScanBorderDepth);
-
-			float EyeDepth(float depth)
-			{
-				return IsPerspectiveProjection() ? LinearEyeDepth(depth, _ZBufferParams) : LinearDepthToEyeDepth(depth);
-			}
-
-			float ScanDepth(float2 uv)
-			{
-				float depth = SAMPLE_TEXTURE2D_X_LOD(_ScanBorderDepth, sampler_PointClamp, uv, 0).r;
-				return EyeDepth(depth);
-			}
+			TEXTURE2D_X_HALF(_ScanOutline);
 
 			half InsideBorder(float4 borderCS)
 			{
-				float3 ndc = borderCS.xyz / borderCS.w;
-				float2 uv = ndc.xy * 0.5 + 0.5;
+				float2 uv = borderCS.xy / borderCS.w * 0.5 + 0.5;
 				#if UNITY_UV_STARTS_AT_TOP
 					uv.y = 1 - uv.y;
 				#endif
-				#if !UNITY_REVERSED_Z
-					ndc.z = ndc.z * 0.5 + 0.5;
-				#endif
-				float2 stepUV = _BorderWidth / GetScaledScreenParams().xy;
-				float center = EyeDepth(ndc.z);
-				float farX = max(ScanDepth(uv + float2(stepUV.x, 0)), ScanDepth(uv - float2(stepUV.x, 0)));
-				float farY = max(ScanDepth(uv + float2(0, stepUV.y)), ScanDepth(uv - float2(0, stepUV.y)));
-
-				// Allow for the surface slope and half a texel of point-sampling error.
-				float2 slope = abs(float2(ddx(center), ddy(center)));
-				float2 drop = float2(farX, farY) - center - (_BorderWidth + 1) * slope;
-				float threshold = max(0.04, 0.015 * center);
-				return smoothstep(threshold, threshold * 2.5, max(drop.x, drop.y));
+				half4 coverage = SAMPLE_TEXTURE2D_X_LOD(_ScanOutline, sampler_PointClamp, uv, 0);
+				float2 quadrant = frac(uv * _ScanOutlineSize.zw);
+				half2 row = quadrant.y < 0.5 ? coverage.xy : coverage.zw;
+				return quadrant.x < 0.5 ? row.x : row.y;
 			}
 
-			half SurfaceGrid(float3 positionWS)
+			half SurfaceGrid(float3 positionWS, half3 weights)
 			{
 				float3 cell = positionWS / _GridSpacing;
 				float3 pixel = max(fwidth(cell), 1e-5);
 				float3 edge = abs(frac(cell + 0.5) - 0.5);
-				float3 lines = 1 - smoothstep(0.1, 1.1, edge / pixel);
-				lines *= 1 - smoothstep(0.08, 0.25, pixel);
-
-				// Blend world-aligned grids so changes in surface slope don't cause seams.
-				float3 normal = normalize(cross(ddx(positionWS), ddy(positionWS)));
-				float3 weights = normal * normal;
-				weights *= weights;
-				float3 grids = max(lines.yzx, lines.zxy);
-				return dot(grids, weights) / (weights.x + weights.y + weights.z);
+				half3 lines = saturate((0.975h - (half3)(edge / pixel)) / 0.75h);
+				lines *= saturate((0.23h - (half3)pixel) / 0.13h);
+				return dot(max(lines.yzx, lines.zxy), weights);
 			}
 
 			half4 Frag(Varyings input) : SV_Target
@@ -148,7 +152,7 @@ Shader "Anaglyph/Lasertag/Scan Overlay"
 				float range = distance(p, _WorldSpaceCameraPos);
 				half visibility = smoothstep(0.18, 0.5, range) * (1 - 0.8 * smoothstep(4, 10, range));
 
-				half grid = _GridOpacity * SurfaceGrid(p);
+				half grid = _GridOpacity * SurfaceGrid(p, input.gridWeights);
 				half alpha = max(grid, _Border * InsideBorder(input.borderCS)) * visibility * _Opacity;
 				// Only the closest surface contributes premultiplied color to passthrough.
 				return half4(alpha, alpha, alpha, alpha);
@@ -199,29 +203,81 @@ Shader "Anaglyph/Lasertag/Scan Overlay"
 
 			HLSLPROGRAM
 			#pragma target 3.5
-			#pragma vertex BackgroundVert
+			#pragma vertex FullscreenVert
 			#pragma fragment BackgroundFrag
 			#pragma multi_compile_instancing
-
-			struct BackgroundInput
-			{
-				uint id : SV_VertexID;
-				UNITY_VERTEX_INPUT_INSTANCE_ID
-			};
-
-			Varyings BackgroundVert(BackgroundInput input)
-			{
-				Varyings output = (Varyings)0;
-				UNITY_SETUP_INSTANCE_ID(input);
-				UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);
-				output.positionCS = GetFullScreenTriangleVertexPosition(input.id);
-				return output;
-			}
 
 			half4 BackgroundFrag() : SV_Target
 			{
 				half alpha = _UnscannedColor.a * _Opacity;
 				return half4(_UnscannedColor.rgb * alpha, alpha);
+			}
+			ENDHLSL
+		}
+
+		Pass
+		{
+			Name "ScanOutline"
+			Tags { "LightMode" = "ScanOutline" }
+			Cull Off
+			ZWrite Off
+			ZTest Always
+
+			HLSLPROGRAM
+			#pragma target 3.5
+			#pragma vertex FullscreenVert
+			#pragma fragment OutlineFrag
+			#pragma multi_compile_instancing
+
+			TEXTURE2D_X_FLOAT(_BlitTexture);
+
+			float ScanDepth(float2 uv)
+			{
+				return SAMPLE_TEXTURE2D_X_LOD(_BlitTexture, sampler_PointClamp, uv, 0).r;
+			}
+
+			float2 DepthThresholds(float depth)
+			{
+				bool perspective = IsPerspectiveProjection();
+				float eyeDepth = perspective ? LinearEyeDepth(depth, _ZBufferParams) : LinearDepthToEyeDepth(depth);
+				float2 meters = max(0.04, 0.015 * eyeDepth) * float2(1, 2.5);
+				if (!perspective) return meters / (_ProjectionParams.z - _ProjectionParams.y);
+				return meters / (abs(_ZBufferParams.z) * eyeDepth * (eyeDepth + meters));
+			}
+
+			half4 EdgeCoverage(float2 uv, float2 offset, float center, float2 thresholds)
+			{
+				float2 dx = float2(offset.x, 0);
+				float2 dy = float2(0, offset.y);
+				float4 drop = float4(ScanDepth(uv - dx), ScanDepth(uv + dx),
+					ScanDepth(uv - dy), ScanDepth(uv + dy)) - center;
+				#if UNITY_REVERSED_Z
+					drop = -drop;
+				#endif
+				// Raw depth varies linearly across a plane. Cancel its slope using the opposite sample.
+				drop += min(drop.yxwz, 0);
+				// RGBA holds the four pixels of a 2x2 block so a one-pixel line stays one pixel wide.
+				return smoothstep(thresholds.x, thresholds.y, max(drop.xyxy, drop.zzww));
+			}
+
+			half4 OutlineFrag(PositionVaryings input) : SV_Target
+			{
+				UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
+				float2 texel = _ScanOutlineSize.xy;
+				float2 uv = input.positionCS.xy * texel;
+				float center = ScanDepth(uv);
+				UNITY_BRANCH if (center == UNITY_RAW_FAR_CLIP_VALUE) return 0;
+
+				float2 thresholds = DepthThresholds(center);
+				float whole = floor(_BorderWidth * 0.5);
+				half extra = _BorderWidth - whole * 2;
+				half4 inner = 0;
+				UNITY_BRANCH if (whole > 0) inner = EdgeCoverage(uv, whole * texel, center, thresholds);
+				half4 outer = inner;
+				UNITY_BRANCH if (extra > 0) outer = EdgeCoverage(uv, (whole + 1) * texel, center, thresholds);
+
+				// The nearer side of each pixel pair reaches the next depth texel one pixel earlier.
+				return max(lerp(inner, outer, saturate(extra)), lerp(inner.wzyx, outer.wzyx, saturate(extra - 1)));
 			}
 			ENDHLSL
 		}
