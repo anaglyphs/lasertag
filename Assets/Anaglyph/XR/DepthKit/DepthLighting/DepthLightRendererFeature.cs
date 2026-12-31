@@ -1,3 +1,4 @@
+using Anaglyph.XR;
 using Anaglyph.XR.DepthKit;
 using UnityEngine;
 using UnityEngine.Experimental.Rendering;
@@ -64,7 +65,7 @@ namespace Anaglyph.LaserTag.Shaders
 			if (irradiancePass == null || !globallyEnabled || !DepthKitDriver.DepthAvailable) return;
 			if (renderingData.cameraData.cameraType != CameraType.Game ||
 			    renderingData.cameraData.renderType != CameraRenderType.Base ||
-			    renderingData.cameraData.targetTexture != null) return;
+			    renderingData.cameraData.camera != MainXRRig.Camera) return;
 			if (!AnyLightReachesEnvironment(renderingData.lightData)) return;
 			bool stereo = renderingData.cameraData.xr.enabled && renderingData.cameraData.xr.singlePassEnabled;
 			if (!DepthKitDriver.Instance.PrepareNormals(stereo)) return;
