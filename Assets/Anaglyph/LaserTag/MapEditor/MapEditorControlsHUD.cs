@@ -116,10 +116,12 @@ namespace Anaglyph.LaserTag.MapEditor
 			string stick = tool.HoldingNode ? "controls.callout.distance"
 				: tool.IsGrabbing ? "controls.callout.stick"
 				: MapEditorTool.CurrentMode == MapEditorTool.Mode.Place ? "controls.callout.turn" : null;
-			string action = tool.HoldingWithTrigger ? "controls.callout.release" : tool.IsGrabbing ? null : tool.Trigger switch
+			string action = tool.HoldingWithTrigger ? "controls.callout.release" : tool.Trigger switch
 			{
 				MapEditorTool.TriggerAction.Grab => "controls.callout.grab",
 				MapEditorTool.TriggerAction.Place => "controls.place.title",
+				MapEditorTool.TriggerAction.None when MapEditorTool.CurrentMode is MapEditorTool.Mode.Place or MapEditorTool.Mode.Wall
+					=> "controls.place.title",
 				MapEditorTool.TriggerAction.Draw => "controls.callout.draw",
 				MapEditorTool.TriggerAction.Split => "controls.callout.split",
 				MapEditorTool.TriggerAction.Join => "controls.callout.join",
