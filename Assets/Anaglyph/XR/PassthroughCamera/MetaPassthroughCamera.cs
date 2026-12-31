@@ -4,7 +4,8 @@ using UnityEngine.XR.ARSubsystems;
 using UnityEngine;
 using UnityEngine.XR.OpenXR.Features.Meta;
 #endif
-#if UNITY_ANDROID && !UNITY_EDITOR
+#if META_OPENXR_2_6_OR_NEWER && UNITY_ANDROID && !UNITY_EDITOR
+using Unity.XR.CompositionLayers.Services;
 using UnityEngine.Android;
 #endif
 
@@ -177,6 +178,10 @@ namespace Anaglyph.XR.PassthroughCamera
 			Debug.Log($"[{nameof(MetaPassthroughCamera)}] camera permission granted after launch: restarting the camera");
 			cameraManager.enabled = false;
 			cameraManager.enabled = true;
+
+			// OpenXR clears the scene's blend flags when removing passthrough, then applies queued layer changes.
+			CompositionLayerManager layerManager = CompositionLayerManager.Instance;
+			layerManager.CompositionLayerStateChanged(layerManager.DefaultSceneCompositionLayer);
 			return true;
 		}
 #endif
