@@ -236,7 +236,7 @@ BuildProfilePlayerSettings:
   - {fileID: 11400000, guid: bebda2618156943b4ba086a8ee9fe278, type: 2}
   - {fileID: 9205790515618713437, guid: 39eb1620d1ea28241ae4d408867e1b94, type: 2}
   - {fileID: -5574393724243830966, guid: 568712877a5cd4080a229058df37ed7a, type: 2}
-  - {fileID: 11400000, guid: 86637c99a31b247199c13ae5c8ebcad8, type: 2}
+  - {fileID: 11400000, guid: 8fab75906c4e043edb9c16c983674bab, type: 2}
   metroInputSource: 0
   wsaTransparentSwapchain: 0
   xboxOneDisableKinectGpuReservation: 1
