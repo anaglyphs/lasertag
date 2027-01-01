@@ -27,13 +27,15 @@ VisualElement {}
     --font-bold-italic: url("project://database/Assets/Resources/Fonts/DINishCondensed-BoldItalic.ttf");
 }
 
-/* SquareType B has one face. The shared score display requests the expanded family. */
+/* The shared score display requests the expanded family. */
 .player-ui,
 .player-ui .din-expanded,
 .camera-mode,
+.camera-mode-message,
 #handheld-delete-object,
 #handheld-weapon-picker {
-    --font-regular: url("project://database/Assets/Resources/Fonts/SquareTypeB%20SDF.asset");
+    --font-body: url("project://database/Assets/Resources/Fonts/Audiowide-Regular%20SDF.asset");
+    --font-regular: var(--font-body);
     --font-nav-title: var(--font-regular);
     --font-light: var(--font-regular);
     --font-bold: var(--font-regular);

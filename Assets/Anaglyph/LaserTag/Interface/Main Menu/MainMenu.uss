@@ -1,6 +1,9 @@
 .main-menu,
 .gate-panel,
-.secrets-panel {
+.secrets-panel,
+#handheld-camera,
+.camera-mode,
+.camera-mode-message {
 	--ink: #0b0b24;
 	--ivory: #fffbf6;
 	--signal: #ff653d;
@@ -57,7 +60,6 @@
 }
 
 .player-ui {
-	--font-body: url("project://database/Assets/Resources/Fonts/Audiowide-Regular%20SDF.asset");
 	--action-size: 64px;
 	--action-height: 64px;
 	--action-inset: 42px;
@@ -478,6 +480,11 @@
 	width: 24px;
 	height: 20px;
 	translate: -50% -50%;
+	color: var(--lilac);
+}
+
+#handheld-camera:active > .menu-icon {
+	color: var(--signal);
 }
 
 #handheld-camera:active,
@@ -596,8 +603,6 @@
 /* Camera mode: a phone filming the game */
 
 .camera-mode {
-	--primary: rgb(200, 200, 200);
-	--secondary: rgb(20, 20, 20);
 	position: absolute;
 	left: 0;
 	top: 0;
@@ -623,15 +628,22 @@
 	justify-content: center;
 }
 
-.camera-mode-done {
-	min-width: 96px;
-	min-height: var(--control-min-height, 46px);
+.camera-mode .camera-mode-done {
+	width: 80px;
+	height: 48px;
 	margin: 0;
-	border-width: var(--panel-border-width, 2px);
-	border-color: var(--primary);
-	background-color: var(--secondary);
-	color: white;
+	padding: 0;
+	border-radius: 24px;
+	background-color: var(--ink);
+	color: var(--lilac);
+	font-size: 18px;
 	-unity-text-align: middle-center;
+}
+
+.camera-mode .camera-mode-done:active,
+.camera-mode-status > .camera-mode-chip--switchable:active {
+	background-color: var(--signal);
+	color: var(--ink);
 }
 
 .camera-mode-record {
@@ -640,21 +652,23 @@
 	align-items: center;
 	justify-content: center;
 	border-width: 4px;
-	border-color: white;
-	background-color: rgba(0, 0, 0, 0.4);
+	border-radius: 50%;
+	border-color: var(--ivory);
+	background-color: var(--ink);
 }
 
 .camera-mode-record-core {
 	width: 52px;
 	height: 52px;
-	background-color: rgb(255, 0, 38);
-	transition-property: width, height;
+	border-radius: 26px;
+	background-color: var(--signal);
+	transition-property: scale, border-radius;
 	transition-duration: 0.12s;
 }
 
 .camera-mode-record--recording > .camera-mode-record-core {
-	width: 26px;
-	height: 26px;
+	scale: 0.5;
+	border-radius: 8px;
 }
 
 .camera-mode-record--busy {
@@ -669,28 +683,65 @@
 }
 
 .camera-mode-status > .chip {
-	margin-left: var(--spacing-small, 4px);
-	font-size: var(--font-size-body, 20px);
+	width: 84px;
+	height: 48px;
+	margin: 0;
+	padding: 0 8px;
+	border-radius: 24px;
+	background-color: var(--ink);
+	color: var(--ivory);
+	-unity-text-auto-size: best-fit 12px 16px;
+}
+
+#camera-mode-time {
+	margin-right: 8px;
+	flex-shrink: 0;
+}
+
+#camera-mode-size {
+	width: 116px;
+	min-width: 100px;
+	flex-shrink: 1;
+	border-radius: 24px 0 0 24px;
+	border-right-width: 1px;
+	border-right-color: var(--rule);
+}
+
+#camera-mode-microphone {
+	border-radius: 0 24px 24px 0;
+}
+
+.camera-mode-status > .chip--critical {
+	background-color: var(--signal);
+	color: var(--ink);
 }
 
 .camera-mode-status > .camera-mode-chip--switchable {
-	padding-top: var(--spacing-medium, 8px);
-	padding-bottom: var(--spacing-medium, 8px);
-	padding-left: var(--spacing-large, 12px);
-	padding-right: var(--spacing-large, 12px);
-	background-color: var(--secondary);
-	border-width: var(--panel-border-width, 2px);
-	border-color: var(--primary);
-	color: white;
+	color: var(--lilac);
+}
+
+.camera-mode-status > .chip--low {
+	width: 112px;
+	min-width: 100px;
+	flex-shrink: 1;
+	color: var(--signal);
+	-unity-text-auto-size: best-fit 12px 14px;
+	white-space: normal;
 }
 
 .camera-mode-message {
 	position: absolute;
-	left: 0;
-	right: 0;
+	left: 50%;
 	top: 50%;
-	color: white;
-	font-size: var(--font-size-body, 20px);
-	-unity-font-definition: var(--font-bold);
+	translate: -50% -50%;
+	max-width: 288px;
+	max-height: 56%;
+	margin: 0;
+	padding: 12px 16px;
+	border-radius: 24px;
+	background-color: var(--ink);
+	color: var(--ivory);
+	-unity-text-auto-size: best-fit 12px 18px;
+	white-space: normal;
 	-unity-text-align: middle-center;
 }
